@@ -43,19 +43,27 @@ describe("0040: disabling the printed QR link", () => {
   });
 
   it("the platform owner may (positive control), and the link can be reactivated", async () => {
-    const { error } = await owner.from("qr_links").update({ status: "disabled" }).eq("id", QR.A);
-    expect(error?.message ?? null, "owner/disable primary").toBeNull();
-    expect(await readColumn("qr_links", QR.A, "status")).toBe("disabled");
-    const { error: back } = await owner.from("qr_links").update({ status: "active" }).eq("id", QR.A);
-    expect(back?.message ?? null, "owner/reactivate").toBeNull();
-    expect(await readColumn("qr_links", QR.A, "status")).toBe("active");
+    try {
+      const { error } = await owner.from("qr_links").update({ status: "disabled" }).eq("id", QR.A);
+      expect(error?.message ?? null, "owner/disable primary").toBeNull();
+      expect(await readColumn("qr_links", QR.A, "status")).toBe("disabled");
+      const { error: back } = await owner.from("qr_links").update({ status: "active" }).eq("id", QR.A);
+      expect(back?.message ?? null, "owner/reactivate").toBeNull();
+      expect(await readColumn("qr_links", QR.A, "status")).toBe("active");
+    } finally {
+      // Later files depend on tag A being active (0042: a document is public only through an eligible asset).
+      await serviceClient().from("qr_links").update({ status: "active" }).eq("id", QR.A);
+    }
   });
 
   it("a trusted server context (no signed-in user) is unaffected", async () => {
     const admin = serviceClient();
-    const { error } = await admin.from("qr_links").update({ status: "disabled" }).eq("id", QR.A);
-    expect(error?.message ?? null, "service role/disable primary").toBeNull();
-    await admin.from("qr_links").update({ status: "active" }).eq("id", QR.A);
+    try {
+      const { error } = await admin.from("qr_links").update({ status: "disabled" }).eq("id", QR.A);
+      expect(error?.message ?? null, "service role/disable primary").toBeNull();
+    } finally {
+      await admin.from("qr_links").update({ status: "active" }).eq("id", QR.A);
+    }
   });
 });
 

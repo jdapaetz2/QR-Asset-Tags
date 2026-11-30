@@ -11,6 +11,7 @@ import {
   MAX_DELETE_CAP,
   MIN_AGE_HOURS,
   classifyObject,
+  contentLibraryReport,
   declaredTargetProblem,
   deletionRefusal,
   formatBytes,
@@ -387,5 +388,32 @@ describe("formatBytes", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(2048)).toBe("2.0 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+});
+
+describe("contentLibraryReport (E4A, report only)", () => {
+  const id = "0b5f3e3e-1111-4111-8111-111111111111";
+  const org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const old = "2026-01-01T00:00:00Z";
+  const now = Date.parse("2026-11-30T00:00:00Z");
+
+  it("counts objects with a row as referenced, and reports old row-less objects without ever making them candidates", () => {
+    const objects = [
+      { bucket: "content-library", path: `library/${id}.pdf`, size: 10, createdAt: old },
+      { bucket: "content-library", path: `org/${org}/content/${id}.pdf`, size: 10, createdAt: old },
+      { bucket: "content-library", path: `library/${id.replace("0b5f", "0c5f")}.pdf`, size: 10, createdAt: old },
+      { bucket: "content-library", path: `library/${id.replace("0b5f", "0d5f")}.pdf`, size: 10, createdAt: new Date(now - 3600_000).toISOString() },
+      { bucket: "content-library", path: "quarantine/20261130/whatever.pdf", size: 10, createdAt: old },
+    ];
+    const { report, rowless } = contentLibraryReport({
+      objects,
+      filePaths: new Set([`library/${id}.pdf`, `org/${org}/content/${id}.pdf`]),
+      now,
+      olderThanHours: 48,
+    });
+    expect(report).toEqual({ scanned: 5, referenced: 2, rowless: 1, rowlessTooNew: 1, unmanaged: 1 });
+    expect(rowless).toEqual([`library/${id.replace("0b5f", "0c5f")}.pdf`]);
+    // The bucket is not one of the deletion buckets at all.
+    expect(planCleanup({ objects: [], refs: { documentPaths: new Set(), publicAssetPaths: new Set(), submissionMedia: new Map() }, now, olderThanHours: 48 }).candidates).toEqual([]);
   });
 });

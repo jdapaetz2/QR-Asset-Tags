@@ -15,6 +15,13 @@ import { sanitizeReturnTo, withReturnTo } from "@/lib/nav/return-to";
 import { AssetSubnav } from "@/components/assets/asset-subnav";
 import { signPaths } from "@/lib/storage/signed-urls";
 import { documentFileFormat, documentOpensInBrowser, formatFileSize } from "@/lib/documents/upload";
+import {
+  LIBRARY_BUCKET,
+  libraryMeta,
+  libraryOriginLabel,
+  servedObjectPath,
+  type OrgDocumentContentRow,
+} from "@/lib/documents/library";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const DOCUMENTS_BUCKET = "documents";
@@ -52,9 +59,12 @@ type DocumentRow = {
   link_status: string;
   url: string | null;
   storage_path: string | null;
+  content_revision_id: string | null;
   created_at: string;
   last_checked_at: string | null;
 };
+
+type DocumentLink = { id: string; href: string | null; label: string; notes: string[]; linked: boolean };
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -89,37 +99,64 @@ export default async function DocumentsPage({
     .maybeSingle();
   if (!asset) notFound();
 
-  const { data } = await supabase
-    .from("documents")
-    .select(
-      "id, title, document_type, visibility, link_status, url, storage_path, created_at, last_checked_at"
-    )
-    .eq("asset_id", assetId)
-    .order("created_at", { ascending: false });
+  const [{ data }, { data: libraryData }] = await Promise.all([
+    supabase
+      .from("documents")
+      .select(
+        "id, title, document_type, visibility, link_status, url, storage_path, content_revision_id, created_at, last_checked_at"
+      )
+      .eq("asset_id", assetId)
+      .order("created_at", { ascending: false }),
+    // E4A: library-linked documents of this asset (own organization only; migration 0042).
+    supabase.rpc("org_document_content", { p_asset_id: assetId }),
+  ]);
   const documents = (data ?? []) as DocumentRow[];
+  const libraryById = new Map(
+    ((libraryData ?? []) as OrgDocumentContentRow[]).map((row) => [row.document_id, row])
+  );
 
-  // Short-lived signed URLs for hosted files (private bucket). External docs use url.
-  // C4: one batch request for the hosted paths instead of one per document.
+  // Short-lived signed URLs for hosted files (private buckets). External docs use url.
+  // C4: one batch request per bucket instead of one per document.
   const hostedPaths = documents.filter((d) => d.storage_path).map((d) => d.storage_path as string);
-  const [signedByPath, sizeByPath] = await Promise.all([
+  const libraryPaths = Array.from(libraryById.values())
+    .filter((row) => row.review_status === "approved")
+    .map(servedObjectPath)
+    .filter((path): path is string => Boolean(path));
+  const [signedByPath, sizeByPath, signedLibrary] = await Promise.all([
     signPaths(supabase, DOCUMENTS_BUCKET, hostedPaths, 3600, "asset-documents"),
     hostedFileSizes(supabase, hostedPaths),
+    signPaths(supabase, LIBRARY_BUCKET, libraryPaths, 3600, "asset-library-documents"),
   ]);
-  const links = documents.map((doc) => {
-    if (!doc.storage_path) return { id: doc.id, href: doc.url, hosted: false, label: "Open", fileLabel: null };
+  const links: DocumentLink[] = documents.map((doc) => {
+    if (doc.content_revision_id) {
+      // A library document: the operator chose the revision; members can retitle, hide or remove it here.
+      const row = libraryById.get(doc.id);
+      if (!row) return { id: doc.id, href: null, label: "Open", notes: ["From the library"], linked: true };
+      const path = servedObjectPath(row);
+      const href =
+        row.review_status !== "approved" ? null : row.delivery === "link" ? row.url : path ? signedLibrary.get(path) ?? null : null;
+      return {
+        id: doc.id,
+        href,
+        label: "Open",
+        notes: [libraryOriginLabel(row), ...(libraryMeta(row)?.lines ?? [])],
+        linked: true,
+      };
+    }
+    if (!doc.storage_path) return { id: doc.id, href: doc.url, label: "Open", notes: [], linked: false };
     const size = sizeByPath.get(doc.storage_path);
+    const fileLabel = [documentFileFormat(doc.storage_path), size === undefined ? null : formatFileSize(size)]
+      .filter(Boolean)
+      .join(" · ");
     return {
       id: doc.id,
       // `?? null` keeps the previous contract: a hosted doc that could not be signed has no href, and
       // never falls back to the raw storage path.
       href: signedByPath.get(doc.storage_path) ?? null,
-      hosted: true,
       // HEIC/HEIF originals display only in Safari: say plainly that the link downloads the original.
       label: documentOpensInBrowser(doc.storage_path) ? "Download" : "Download original",
-      fileLabel:
-        [documentFileFormat(doc.storage_path), size === undefined ? null : formatFileSize(size)]
-          .filter(Boolean)
-          .join(" · ") || null,
+      notes: fileLabel ? [fileLabel] : [],
+      linked: false,
     };
   });
   const linkById = new Map(links.map((l) => [l.id, l]));
@@ -198,9 +235,11 @@ export default async function DocumentsPage({
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
-                      {link?.fileLabel ? (
-                        <span className="block text-xs text-muted-foreground">{link.fileLabel}</span>
-                      ) : null}
+                      {link?.notes.map((note) => (
+                        <span key={note} className="block text-xs text-muted-foreground">
+                          {note}
+                        </span>
+                      ))}
                     </td>
                     <td className="px-4 py-2 text-muted-foreground">
                       {formatDate(doc.created_at)}
@@ -220,7 +259,8 @@ export default async function DocumentsPage({
                           action={deleteDocument.bind(null, assetId, doc.id)}
                           variant="outline"
                         >
-                          Delete
+                          {/* Removing a library document deletes only this asset's link; the shared file stays. */}
+                          {link?.linked ? "Remove from this asset" : "Delete"}
                         </ActionButton>
                       </div>
                     </td>

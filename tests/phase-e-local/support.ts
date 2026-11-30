@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -72,6 +72,24 @@ export function runTool(script: string, args: string[], env: Record<string, stri
     timeout: 300_000,
   });
   return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+}
+
+/** As runTool, without blocking: E4A starts two identical ingests at the same moment. */
+export function runToolAsync(script: string, args: string[], env: Record<string, string> = {}): Promise<{ status: number | null; out: string }> {
+  const clean: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of STRIPPED_ENV) delete clean[name];
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(REPO, script), ...args], { cwd: REPO, env: { ...clean, ...env } });
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.stderr.on("data", (chunk) => (out += chunk));
+    const timer = setTimeout(() => child.kill(), 300_000);
+    child.on("error", reject);
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      resolve({ status, out });
+    });
+  });
 }
 
 /** A fresh directory outside the repository and outside OneDrive (the OS temp folder). */

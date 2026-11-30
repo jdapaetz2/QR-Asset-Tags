@@ -21,6 +21,12 @@
 > its file, and deleting an asset removes its managed cover. Since Engineering Phase D4.1 the abandoned-upload tool
 > reports (and, only when explicitly confirmed, removes) unreferenced objects in `submissions`, `documents` and the
 > cover/logo folders of `public-assets` — see [`ORPHAN_MEDIA_CLEANUP.md`](ORPHAN_MEDIA_CLEANUP.md).
+>
+> **Shared library documents (Engineering Phase E4A, migration 0042).** A rights-cleared manual is stored once in the
+> private `content-library` bucket and linked from many assets; removing one asset's link deletes only that
+> `documents` row, never the file. Library files are never deleted in E4A (withdrawing a revision stops it being
+> served), and the cleanup tool only reports that bucket. Deduplication cuts stored bytes by the assets-per-model
+> factor. Rules, lifecycle and the cost worksheet: [`phase-e/CONTENT_LIBRARY.md`](phase-e/CONTENT_LIBRARY.md).
 
 ## Consumer photo formats (Engineering Phase D4.1)
 

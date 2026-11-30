@@ -1408,3 +1408,117 @@ A scratch capture (`qa-artifacts/focus-gap/`, gitignored) opened EXCAVATOR-017's
 ### Next command
 
 - **Stop:** E4A starts only when the operator runs it, never automatically.
+
+## E4A — content library (2026-11-30, built locally; rollout pending)
+
+A small curated library of equipment documents: one approved revision is stored once and pinned by many assets; rights decide what is hosted, shared or only linked; removing one asset's link never removes a file. The rules, the model, the procedures and the cost worksheet are in [CONTENT_LIBRARY.md](CONTENT_LIBRARY.md).
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-11-27 | The E4A prompt ("Controlled manual hosting, versioned reuse and safe deduplication") | Pasted by the operator |
+| 2026-11-27 | Host both Big Tex owner's manuals, credited "Big Tex Trailer Manufacturing, LLC", on Big Tex's reply of 2026-11-03. The Bobcat E20 and Cat 301.5 manuals stay links | "Host them, with credit" |
+| 2026-11-30 | E4A plan approved: build and test locally; staging, Production and the showcase links each on their own approval | Plan mode, ExitPlanMode |
+
+### What was built
+
+- **Migration `0042_content_library.sql`** (SHA-256 `95a688ecbce7634ebb9051adb92096d3c3d0cd8ba08b6ad171d8b4a364bfb976`):
+  - `content_files`, `content_revisions`, `documents.content_revision_id` and the private `content-library` bucket;
+  - 3 triggers, so the reviewed catalog is now **24**, and the read functions;
+  - the constraints that close the three earlier gaps: anon reads now apply the scan page's checks; a document belongs to its asset's organization; a stored path sits in its own organization's folder.
+  - Ledger row added.
+- **App:**
+  - The scan page merges an asset's own documents with its eligible library documents, signs each bucket once and orders them deterministically. Under a hosted manual it shows two short muted lines, rendered on the server: "PDF · 4.1 MB · Rev. March 2020" and "Courtesy of …".
+  - The dashboard's Documents tab, edit page and page preview show library documents. A URL is refused on hosted and library documents. "Remove from this asset" deletes only the link.
+  - Exports name the revision, never a shared path. The owner's production counts skip documents that can't be served.
+- **Operator tool:** `npm run content:<local|staging|production> -- <command>`.
+  - Commands: ingest, approve, link, unlink, withdraw, quarantine, report, archive, verify-archive, restore-archive.
+  - Every write is planned first; staging and Production apply only with `--approved-plan`.
+  - The guarded fetcher (`scripts/lib/content-fetch.mjs`) and the content checks (`content-inspect.mjs` and its worker) were built by a delegated agent to a written spec, then reviewed here.
+- **Phase E tooling:**
+  - the graph is regenerated (`a91a7c6d…`);
+  - archives carry the organization's own content files and, as `library.json`, the library rows and files its documents use;
+  - restores insert shared rows and files only when missing;
+  - the reset planner reads library rows and never writes them;
+  - the cleanup tool reports the new bucket (report only).
+- **Docs:** CONTENT_LIBRARY.md (new); DATA_MODEL, SECURITY_MODEL, STORAGE_MEDIA_LIFECYCLE, ORPHAN_MEDIA_CLEANUP, MIGRATION_LEDGER, PRODUCTION_DEPLOYMENT_RUNBOOK, DEMO_RECOVERY_RUNBOOK and the packs README.
+- **Library manifest:** `docs/phase-e/library/library-manifest.json` (SHA-256 `e54ad932…688f`). It holds the two hosted Big Tex manuals (the exact bytes the E2A register recorded) and the two link-only manuals.
+
+### Differences from the plan
+
+1. **The content checks are stricter than planned.**
+   - The plan named scripts, launch, attachments, XFA, rich media and submit actions. A PDF is now also refused for:
+     - import-data actions, additional actions, and an action run on opening;
+     - jumps into other files (`GoToR`/`GoToE`): a network-share path makes Windows send the reader's credentials;
+     - multimedia and 3D;
+     - links that are not web, mail or phone (`file:`, network shares, `javascript:`, other program handlers).
+   - Both Big Tex manuals pass: 75 and 85 pages, no problems, about 0.4 s each.
+2. **Known limit of the PDF checks:** pdf-lib reads a file front to back, so an object that a crafted cross-reference table hides inside stream data is not seen.
+   - Closing that needs a second parser (qpdf or pdf.js).
+   - It matters more for customer files (E4B) than for the operator's curated manuals.
+3. **Old archives:** 0042 changes tables, so older packages restore only into a copy reset to their own migrations, then migrated forward.
+   - That covers packages taken under `f90f1d97…` (0001–0039) and `f4425744…` (0001–0041, including the 2026-11-23 Production package).
+   - As planned, a fresh Production package taken right after 0042 becomes the rollback point.
+   - `tenant-graph.test.mjs` now asserts this.
+4. **The source register stays byte-identical.** The pointer to the library manifest is in `packs/README.md`, not inside the register.
+5. **Fixes found by the local suites:**
+   - the showcase compose step gives the four E2A document rows `content_revision_id: null` (their approved import manifests predate the column);
+   - a tenant restore counts a shared file that is already present as restored;
+   - the library restore uploads each file with its content type, and skips rows of organizations that are not on the stack.
+6. **Local-only options** for the synthetic rehearsal: `ingest --manifest --vault` and `quarantine --older-than-hours`.
+   - Staging and Production refuse them.
+   - The local exporter allowlists two synthetic library tenants.
+7. **Ledger:** the 0040 and 0041 rows said "Not yet applied"; they now record staging 2026-11-04 and Production 2026-11-21.
+
+### Gates (2026-11-30)
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | Pass (the main checkout's only lint warning is in an untracked scratch file) |
+| `npm test` | 226 files, 2,875 tests (main checkout). In the clean worktree: 2,874, plus one cold-start timeout in `packs.test.mjs` (sharp's first load after `npm ci`); that file passed on two reruns |
+| Build (CI's placeholder env, clean worktree), `check:scan-bundle` | Pass; 75 route lines and 17 static media files, as before; ok |
+| `phase-e:intake:build -- --check` | 31 files match |
+| `npm audit` | 2 moderate, unchanged (`uuid` under `exceljs`). The lockfile adds only pdf-lib 1.17.1 and its 3 helpers, published 2020–2021 |
+| `test:security` | 12 files, 160 tests |
+| `test:phase-e-local` | 2 files, 46 tests: the Northridge rehearsal (34) and the new library rehearsal (12) |
+| `test:phase-e-showcase-local` | 13/13 |
+| `test:phase-e-showcase-walkthrough` | 7/7 (2.5 min) |
+| `test:e2e` | 105 passed, 0 failed, 8 skipped (3.2 min; the skips are `public/photo-formats.spec.ts`, as before) |
+| Content checks on the two vault manuals | Pass |
+
+The library rehearsal covers:
+- two concurrent identical ingests converging;
+- one manual served to two tenants from one file;
+- both tenants and the library archived, wiped and restored;
+- one tenant's unlink leaving the other's document served;
+- a stored object with no row reported, quarantined and put back.
+
+### Rollout (each step on the operator's approval)
+
+1. **Staging:**
+   - the read-only preflight (CONTENT_LIBRARY.md §8);
+   - the operator approves 0042 by its SHA-256; apply; push phase-e;
+   - the staging rehearsal: the 35SA manual on QA organizations A and B; cross-organization, unlink and withdraw checks; then staging left as seeded;
+   - `smoke:staging` and the operator's phone check.
+2. **Production:**
+   - the read-only preflight;
+   - the operator's dump and database URL file;
+   - the operator approves 0042; apply and check (`migration list`, 24 triggers);
+   - the operator promotes the phase-e Preview;
+   - `smoke:production` and the health check;
+   - a fresh Production archive (the new rollback point), copied to USB by the operator.
+3. **Showcase:**
+   - a dry-run packet naming the 4 revisions and the 4 manual rows: TRAILER-014 `bd0de054…`, TRAILER-2041 `eb9be6b4…`, EXCAVATOR-017 `058927ca…`, EXCAVATOR-3015 `50d86f32…`;
+   - the operator approves; apply; verify through `/nojs/t/` only.
+4. **Close:** the operator deletes the database URL file; records; stop before E4B.
+
+### Open, operator-pending
+
+1. **Approve applying 0042 to staging** (after the preflight).
+2. **Reset the Production database password** (from E2C).
+3. **The commercial and legal review of the kit 2.0 texts:** unchanged.
+
+### Next command
+
+- The staging read-only preflight, then the operator's approval of 0042 on staging.

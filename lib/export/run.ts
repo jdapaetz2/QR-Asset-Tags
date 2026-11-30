@@ -61,7 +61,7 @@ export async function runExport(
     let q = supabase
       .from("documents")
       .select(
-        "title, document_type, visibility, link_status, storage_path, url, asset:assets(asset_code)"
+        "title, document_type, visibility, link_status, storage_path, url, content_revision_id, asset:assets(asset_code)"
       );
     if (orgId) q = q.eq("organization_id", orgId);
     const { data } = await q.order("title", { ascending: true });
@@ -72,6 +72,7 @@ export async function runExport(
       link_status: string | null;
       storage_path: string | null;
       url: string | null;
+      content_revision_id: string | null;
       asset: { asset_code: string } | null;
     }[]).map<DocumentExportRow>((d) => ({
       title: d.title,
@@ -80,6 +81,7 @@ export async function runExport(
       link_status: d.link_status,
       storage_path: d.storage_path,
       external_url: d.url,
+      content_revision_id: d.content_revision_id,
       asset: d.asset,
     }));
     return { filename: `documents-${date}.csv`, csv: buildDocumentsCsv(rows) };

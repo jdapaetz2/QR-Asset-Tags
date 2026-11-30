@@ -179,6 +179,8 @@ const STORAGE_GRAMMARS = [
   ["cover", new RegExp(`^org/(${UUID})/asset/(${UUID})/cover/[^/]+$`)],
 ];
 const LOGO_GRAMMAR = new RegExp(`^org/(${UUID})/logo/[^/]+$`);
+/** E4A (0042): an organization's own content-library file, named by its content_files row id. */
+const CONTENT_GRAMMAR = new RegExp(`^org/(${UUID})/content/${UUID}\\.(pdf|png|jpg|webp)$`);
 const ASSET_SCOPED = new RegExp(`^org/(${UUID})/asset/(${UUID})/`);
 
 /** Which managed object a Storage path is, and for which asset. The path itself never leaves this function. */
@@ -189,6 +191,8 @@ export function classifyStorageObject(objectPath, orgId) {
   }
   const logo = LOGO_GRAMMAR.exec(objectPath);
   if (logo) return { kind: "logo", inOrg: logo[1].toLowerCase() === orgId, assetId: null };
+  const content = CONTENT_GRAMMAR.exec(objectPath);
+  if (content) return { kind: "content", inOrg: content[1].toLowerCase() === orgId, assetId: null };
   const scoped = ASSET_SCOPED.exec(objectPath);
   if (scoped) return { kind: "other", inOrg: scoped[1].toLowerCase() === orgId, assetId: scoped[2].toLowerCase() };
   return { kind: "other", inOrg: objectPath.startsWith(`org/${orgId}/`), assetId: null };

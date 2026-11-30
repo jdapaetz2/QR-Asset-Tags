@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireOrgId } from "@/lib/auth/session";
 import { saveEquipmentPage } from "@/lib/assets/equipment-actions";
 import { toPreviewDocuments, type DocRow } from "@/lib/public/documents";
+import { previewLibraryEntries, type OrgDocumentContentRow } from "@/lib/documents/library";
 import {
   resolveReturnTemplateKey,
   returnTemplateName,
@@ -58,13 +59,20 @@ export default async function EquipmentPageEditor({
 
   // Public documents only (visibility='public') → inert preview docs. Private docs and
   // storage paths never reach the client; preview links don't navigate.
-  const { data: docRows } = await supabase
-    .from("documents")
-    .select("id, title, document_type, url, storage_path, link_status")
-    .eq("asset_id", assetId)
-    .eq("visibility", "public")
-    .order("document_type", { ascending: true });
-  const previewDocuments = toPreviewDocuments((docRows ?? []) as DocRow[]);
+  const [{ data: docRows }, { data: libraryRows }] = await Promise.all([
+    supabase
+      .from("documents")
+      .select("id, title, document_type, url, storage_path, link_status, content_revision_id")
+      .eq("asset_id", assetId)
+      .eq("visibility", "public")
+      .order("document_type", { ascending: true }),
+    // E4A: library-linked documents of this asset (own organization only), for the same detail the public page shows.
+    supabase.rpc("org_document_content", { p_asset_id: assetId }),
+  ]);
+  const previewDocuments = toPreviewDocuments(
+    (docRows ?? []) as DocRow[],
+    previewLibraryEntries((libraryRows ?? []) as OrgDocumentContentRow[])
+  );
 
   // First QR link for this asset → drives the "Open public page" link + readiness.
   const { data: qr } = await supabase

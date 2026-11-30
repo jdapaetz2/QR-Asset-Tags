@@ -102,6 +102,40 @@ export function referencedProfileIds(graph, tables) {
   return [...ids].filter((id) => !own.has(id)).sort();
 }
 
+/**
+ * E4A (0042): content-library revisions the tenant's rows point at that are not the tenant's own (library rows have no
+ * organization). They are shared records, like a platform owner's profile: read with the tenant, never written by
+ * the reset planner, and inserted by a restore only when missing.
+ */
+export function referencedLibraryRevisionIds(tables) {
+  const own = new Set((tables.content_revisions ?? []).map((r) => r.id));
+  const ids = new Set();
+  for (const d of tables.documents ?? []) if (d.content_revision_id) ids.add(d.content_revision_id);
+  for (const r of tables.content_revisions ?? []) {
+    if (r.derived_from_revision_id) ids.add(r.derived_from_revision_id);
+    if (r.supersedes_revision_id) ids.add(r.supersedes_revision_id);
+  }
+  return [...ids].filter((id) => !own.has(id)).sort();
+}
+
+const libraryFileIds = (revisions) =>
+  [...new Set(revisions.flatMap((r) => [r.source_file_id, r.presentation_file_id]).filter(Boolean))].sort();
+
+/** The shared library rows (revisions and the files they serve) a tenant uses, through PostgREST. */
+export async function postgrestLibrary(client, tables) {
+  const ids = referencedLibraryRevisionIds(tables);
+  const revisions = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    revisions.push(...(await readAll(client, "content_revisions", (x) => x.in("id", ids.slice(i, i + ID_CHUNK)))));
+  }
+  const fileIds = libraryFileIds(revisions);
+  const files = [];
+  for (let i = 0; i < fileIds.length; i += ID_CHUNK) {
+    files.push(...(await readAll(client, "content_files", (x) => x.in("id", fileIds.slice(i, i + ID_CHUNK)))));
+  }
+  return { ids, revisions: sortRows(revisions), files: sortRows(files) };
+}
+
 export async function postgrestIdentity(client, graph, tables) {
   const ids = referencedProfileIds(graph, tables);
   const identity = [];
@@ -141,4 +175,18 @@ export async function pgIdentity(pgClient, graph, tables) {
   if (ids.length === 0) return { ids, identity: [] };
   const res = await pgClient.query(`select ${IDENTITY_COLUMNS} from public.profiles where id = any($1::uuid[]) order by id`, [ids]);
   return { ids, identity: res.rows };
+}
+
+/** The same shared library rows as postgrestLibrary, through to_jsonb (loopback targets only). */
+export async function pgLibrary(pgClient, tables) {
+  const ids = referencedLibraryRevisionIds(tables);
+  if (ids.length === 0) return { ids, revisions: [], files: [] };
+  const revisions = (
+    await pgClient.query(`select to_jsonb(t) as j from public.content_revisions t where t.id = any($1::uuid[]) order by t.id`, [ids])
+  ).rows.map((r) => r.j);
+  const fileIds = libraryFileIds(revisions);
+  const files = fileIds.length
+    ? (await pgClient.query(`select to_jsonb(t) as j from public.content_files t where t.id = any($1::uuid[]) order by t.id`, [fileIds])).rows.map((r) => r.j)
+    : [];
+  return { ids, revisions, files };
 }

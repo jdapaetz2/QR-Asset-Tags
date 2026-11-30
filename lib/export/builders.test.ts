@@ -70,4 +70,22 @@ describe("buildDocumentsCsv", () => {
     expect(csv).toContain("external link");
     expect(csv).toContain("org/1/manual.pdf");
   });
+
+  it("names a library document's revision and never a shared file's path (E4A)", () => {
+    const csv = buildDocumentsCsv([
+      {
+        title: "Big Tex Owners Manual",
+        document_type: "manual",
+        visibility: "public",
+        link_status: "unknown",
+        storage_path: null,
+        external_url: null,
+        content_revision_id: "0b5f3e3e-1111-4111-8111-111111111111",
+        asset: { asset_code: "TRAILER-014" },
+      },
+    ]);
+    expect(csv).toContain("content library");
+    expect(csv).toContain("revision 0b5f3e3e-1111-4111-8111-111111111111");
+    expect(csv).not.toContain("library/");
+  });
 });

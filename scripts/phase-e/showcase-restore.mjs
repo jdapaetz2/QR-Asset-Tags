@@ -82,6 +82,15 @@ function parseArgs(argv) {
 
 const q = (identifier) => `"${String(identifier).replace(/"/g, '""')}"`;
 
+/** E4A: the columns a shared library row already on the target must match (never a revision's review fields). */
+const LIBRARY_FROZEN = Object.freeze({
+  content_files: ["id", "scope", "organization_id", "object_path", "sha256", "byte_size", "content_type"],
+  content_revisions: [
+    "id", "scope", "organization_id", "ingest_key", "delivery", "source_file_id", "presentation_file_id", "title", "edition",
+    "rights_status", "redistribution",
+  ],
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Standalone container
 // ---------------------------------------------------------------------------------------------------------------------
@@ -182,6 +191,8 @@ function loadPackage(dir) {
     manifestSha: sha256(readFileSync(path.join(dir, "manifest.json"))),
     rows,
     identity: read("identity.json"),
+    // E4A (0042): shared library rows the tenant's documents use (absent from packages taken before the library).
+    library: existsSync(path.join(dir, "library.json")) ? read("library.json") : { revisions: [], files: [] },
     objects: read("objects.json"),
     references: read("references.json"),
     routes: read("routes.json"),
@@ -342,6 +353,22 @@ async function restoreRows(client, pkg, { replaceLocal, failAfter, sqlIdentities
         [i.external.id, i.external.auth_user_id, i.external.organization_id, i.external.role, i.external.status ?? "active"]
       );
     }
+    // E4A: shared library rows (no organization) are inserted only when missing; an existing one must match on the
+    // columns that never change. They are never deleted or rewritten for one tenant.
+    for (const [table, rows] of [["content_files", pkg.library.files], ["content_revisions", pkg.library.revisions]]) {
+      for (const row of rows) {
+        const existing = (await client.query(`select to_jsonb(t) as j from public.${q(table)} t where t.id = $1`, [row.id])).rows[0]?.j;
+        if (existing) {
+          for (const column of LIBRARY_FROZEN[table]) {
+            if (canonicalJson(existing[column] ?? null) !== canonicalJson(row[column] ?? null)) {
+              throw new RestoreStop(`the target's shared ${table} row ${row.id} differs in ${column}`);
+            }
+          }
+          continue;
+        }
+        await client.query(`insert into public.${q(table)} select * from jsonb_populate_record(null::public.${q(table)}, $1::jsonb)`, [JSON.stringify(row)]);
+      }
+    }
     for (const table of GRAPH.insert_order) {
       const rows = pkg.rows[table] ?? [];
       if (rows.length > 0) {
@@ -361,8 +388,9 @@ async function restoreRows(client, pkg, { replaceLocal, failAfter, sqlIdentities
 
 async function restoreStackStorage(admin, client, pkg) {
   const orgId = pkg.manifest.source.organization_id;
-  // Replace any local objects under the organization prefix (local only).
-  for (const bucket of ["submissions", "documents", "public-assets"]) {
+  // Replace any local objects under the organization prefix (local only). Shared library files (library/…) are
+  // outside every organization prefix and are never cleared.
+  for (const bucket of ["submissions", "documents", "public-assets", "content-library"]) {
     const stale = [];
     const pending = [`org/${orgId}`];
     while (pending.length > 0) {
@@ -387,9 +415,22 @@ async function restoreStackStorage(admin, client, pkg) {
   }
   let uploaded = 0;
   let verified = 0;
+  let sharedPresent = 0;
   try {
     for (const object of pkg.objects) {
       const bytes = readFileSync(path.join(pkg.dir, "objects", object.sha256));
+      if (object.shared) {
+        // E4A: a shared library file another tenant's restore may already have put back: re-hash it, never replace it.
+        const present = await admin.storage.from(object.bucket).download(object.path);
+        if (!present.error) {
+          if (sha256(Buffer.from(await present.data.arrayBuffer())) !== object.sha256) {
+            throw new Error(`a shared ${object.bucket} object already on the target does not match its hash`);
+          }
+          sharedPresent++;
+          verified++;
+          continue;
+        }
+      }
       const seconds = /max-age=(\d+)/.exec(String(object.cacheControl ?? ""))?.[1] ?? "3600";
       const { error } = await admin.storage
         .from(object.bucket)
@@ -419,7 +460,7 @@ async function restoreStackStorage(admin, client, pkg) {
     const { data } = await admin.storage.from(ref.bucket).list(folder, { limit: 1000, search: name });
     if (!(data ?? []).some((e) => e.name === name)) stillMissing++;
   }
-  return { mode: "uploaded-and-verified", uploaded, verified, widenedBuckets: widened, rulesReverted: reverted, missingReferences: (pkg.manifest.missing_references ?? []).length, stillMissing };
+  return { mode: "uploaded-and-verified", uploaded, sharedPresent, verified, widenedBuckets: widened, rulesReverted: reverted, missingReferences: (pkg.manifest.missing_references ?? []).length, stillMissing };
 }
 
 function verifyObjectBytes(pkg) {
@@ -511,7 +552,9 @@ async function runRestore(args) {
     const storage = target === "stack" ? await restoreStackStorage(admin, client, pkg) : verifyObjectBytes(pkg);
     const storageOk =
       target === "stack"
-        ? storage.uploaded === pkg.objects.length && storage.verified === pkg.objects.length && storage.stillMissing === storage.missingReferences
+        ? storage.uploaded + storage.sharedPresent === pkg.objects.length &&
+          storage.verified === pkg.objects.length &&
+          storage.stillMissing === storage.missingReferences
         : storage.verified === storage.objects;
     const report = {
       archive_id: pkg.manifest.archive_id,

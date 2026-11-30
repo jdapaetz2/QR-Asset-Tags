@@ -38,6 +38,38 @@ const DOCUMENT_OBJECT_RE = new RegExp(
 const COVER_OBJECT_RE = new RegExp(`^org/(${UUID})/asset/(${UUID})/cover/${UUID}\\.(jpg|png|webp)$`);
 const LOGO_OBJECT_RE = new RegExp(`^org/(${UUID})/logo/${UUID}\\.(jpg|png|webp)$`);
 
+/**
+ * Engineering Phase E4A (migration 0042): the content library. Its objects are named by their content_files row id —
+ * library/{id}.{ext} for the shared library, org/{org}/content/{id}.{ext} for one organization's own files. This bucket
+ * is REPORT-ONLY here: nothing in it is ever a deletion candidate (E4A has no purge). An object with no row is reported;
+ * `npm run content:<target> -- quarantine` can move it aside, reversibly (docs/phase-e/CONTENT_LIBRARY.md).
+ */
+export const CONTENT_LIBRARY_BUCKET = "content-library";
+const CONTENT_OBJECT_RE = new RegExp(`^(?:library|org/${UUID}/content)/${UUID}\\.(pdf|png|jpg|webp)$`);
+
+/**
+ * The content library's report: objects with a row, objects with no row (old enough to report, or too new), and anything
+ * that follows no content-library name. Never a candidate list.
+ * @param {{ objects: StoredObject[], filePaths: Set<string>, now: number, olderThanHours: number }} input
+ */
+export function contentLibraryReport({ objects, filePaths, now, olderThanHours }) {
+  const report = { scanned: objects.length, referenced: 0, rowless: 0, rowlessTooNew: 0, unmanaged: 0 };
+  const rowless = [];
+  for (const object of objects) {
+    if (!CONTENT_OBJECT_RE.test(object.path)) {
+      report.unmanaged++;
+    } else if (filePaths.has(object.path)) {
+      report.referenced++;
+    } else if (!isAtLeastHoursOld(object.createdAt, now, olderThanHours)) {
+      report.rowlessTooNew++;
+    } else {
+      report.rowless++;
+      rowless.push(object.path);
+    }
+  }
+  return { report, rowless: rowless.sort() };
+}
+
 // ---------------------------------------------------------------------------
 // Arguments and target
 // ---------------------------------------------------------------------------

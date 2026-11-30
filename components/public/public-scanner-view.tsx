@@ -316,6 +316,25 @@ export function PublicScannerView({
                   <span className="min-w-0">
                     <span className="font-medium">{doc.title}</span>{" "}
                     <span className="text-xs text-muted-foreground">{label}</span>
+                    {/* E4A: a hosted library document's format, size, edition and credit, rendered on the server. */}
+                    {doc.meta?.lines.map((line) => (
+                      <span key={line} className="block text-xs text-muted-foreground">
+                        {line}
+                      </span>
+                    ))}
+                    {doc.meta?.licence ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {/* An inline text link, like other in-text links (exempt from the 44px button target). */}
+                        <a
+                          href={doc.meta.licence.href}
+                          target="_blank"
+                          rel="noopener noreferrer license"
+                          className="underline underline-offset-4"
+                        >
+                          {doc.meta.licence.label}
+                        </a>
+                      </span>
+                    ) : null}
                   </span>
                   {!openable ? (
                     <span className="shrink-0 text-xs text-muted-foreground">

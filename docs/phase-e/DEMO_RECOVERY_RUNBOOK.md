@@ -138,6 +138,17 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
 - `--replace-local` is needed when the target already holds the organization.
 - `--fail-after=<table>` aborts mid-transaction to prove the rollback.
 - A package taken under a different schema graph is refused: restore into a database reset to the package's migrations, then migrate forward.
+  - **E4A (0042) changed the graph** to `a91a7c6d…`. Packages taken under `f90f1d97…` (0001–0039) or `f4425744…`
+    (0001–0041, including the 2026-11-23 Production package) restore that way only: check out the commit that took
+    them, reset the local copy to its migrations, restore, then apply the later migrations. 0040 and 0041 were
+    function-only, so `f90f1d97…` packages restore directly under `f4425744…`; 0042 adds tables and a column, so it
+    is not.
+  - **The Production rollback point after 0042** is the fresh Production package taken right after 0042 is applied,
+    before any library link (`CONTENT_LIBRARY.md` §7). The reset tool's `restore` manifests also need a package under
+    the current graph.
+- Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
+  (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
+  columns) and uploads a shared file only when it is missing (one already there is re-hashed).
 - Local identities are recreated with the archived `auth_user_id`, `<profile id>@restore.invalid` addresses and a local throwaway password.
 - Bucket rules are widened only for an object that today's rules would refuse, then reverted and compared with the migration values.
 
@@ -282,13 +293,14 @@ The dataset itself sits at or before its anchor by construction, so the planner'
 **Operator live check before E2B.** The repository cannot show something added in the Supabase dashboard that reacts to new rows, such as a Database Webhook (a trigger on a table) or a scheduled database job. One read-only query shows both:
 1. Open the Production SQL editor: `https://supabase.com/dashboard/project/apeiswnkheiwrpvumder/sql/new`.
 2. Paste the query below and click **Run**. It only reads the database catalog.
-3. Send back the single row it returns. The expected row is `21 | none | pg_cron not installed`; `0 job(s)` in the last column is also fine. Anything named under `unexpected_triggers`, or any scheduled job, gets looked at before E2B.
+3. Send back the single row it returns. The expected row is `24 | none | pg_cron not installed` (from migration 0042, E4A; before it, 21); `0 job(s)` in the last column is also fine. Anything named under `unexpected_triggers`, or any scheduled job, gets looked at before E2B.
 
 ```sql
 select
   count(*) as public_triggers,
   coalesce(string_agg(c.relname || '.' || t.tgname, ', ') filter (where t.tgname not in (
     'asset_rental_sessions_set_updated_at', 'assets_enforce_template_org', 'assets_set_updated_at',
+    'content_files_guard', 'content_revisions_guard', 'documents_content_link_guard',
     'documents_set_updated_at', 'equipment_page_templates_set_updated_at', 'equipment_pages_set_updated_at',
     'form_submissions_set_return_session', 'inspection_category_defaults_enforce_template_org',
     'inspection_category_defaults_set_updated_at', 'inspection_templates_enforce_lifecycle',
@@ -305,7 +317,7 @@ join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and not t.tgisinternal;
 ```
 
-The 21 names are the triggers the migrations create; on the local stack the query returns the expected row.
+The 24 names are the triggers the migrations create (`scripts/lib/showcase-target.mjs` `EXPECTED_TRIGGERS`); on the local stack the query returns the expected row.
 
 **Covered without the operator:**
 - **Vercel crons** can be defined only in `vercel.json`. The deployed commit (`93fe39b`) has just the two digest jobs, at 13:00 and 14:00 UTC.

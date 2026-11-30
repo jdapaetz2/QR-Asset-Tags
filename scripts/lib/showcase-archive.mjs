@@ -114,6 +114,8 @@ const ORG_PATH = new RegExp(`^org/(${UUID})/`);
 
 /** Which bucket a bare path stored in this column lives in (null = the column stores URLs or no paths). */
 const BARE_PATH_BUCKET = Object.freeze({
+  // E4A (0042): an organization's own content-library files (org/<org>/content/<file id>.<ext>).
+  "content_files.object_path": "content-library",
   "documents.storage_path": "documents",
   "form_submissions.media_urls": "submissions",
   "form_submissions.submission_data_json": "submissions",

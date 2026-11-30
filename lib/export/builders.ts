@@ -81,6 +81,8 @@ export type DocumentExportRow = {
   link_status: string | null;
   storage_path: string | null;
   external_url: string | null;
+  /** E4A: set for a document pinned to a content-library revision; the shared file's path is never exported. */
+  content_revision_id?: string | null;
   asset: { asset_code: string } | null;
 };
 
@@ -97,16 +99,11 @@ export function buildDocumentsCsv(rows: DocumentExportRow[]): string {
   return toCsv(
     headers,
     rows.map((r) => {
+      const common = [r.asset?.asset_code ?? "", r.title, r.document_type, r.visibility, r.link_status ?? ""];
+      // A library document names its revision, never the shared file's storage path.
+      if (r.content_revision_id) return [...common, "content library", `revision ${r.content_revision_id}`];
       const hosted = Boolean(r.storage_path);
-      return [
-        r.asset?.asset_code ?? "",
-        r.title,
-        r.document_type,
-        r.visibility,
-        r.link_status ?? "",
-        hosted ? "hosted file" : "external link",
-        hosted ? r.storage_path : (r.external_url ?? ""),
-      ];
+      return [...common, hosted ? "hosted file" : "external link", hosted ? r.storage_path : (r.external_url ?? "")];
     })
   );
 }

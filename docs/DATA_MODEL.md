@@ -207,6 +207,29 @@ Added after the MVP baseline above. Authoritative column details + verify querie
 `complete_staff_return` (0028→**0029**), `set_qr_production_primary` (0023), the 4 analytics RPCs (0020/0021), and
 the disabled-/suspension-aware `current_org_id()` (0018→**0019**). See the ledger's supersession chains.
 
+## Content library (migration 0042, Engineering Phase E4A)
+
+A small curated library of equipment documents, stored once and reused by many assets. Full rules:
+`docs/phase-e/CONTENT_LIBRARY.md`.
+
+```
+content_files 1──* content_revisions   (source_file_id; optional presentation_file_id)
+content_revisions 1──* documents       (documents.content_revision_id, optional, on delete restrict)
+content_revisions 1──* content_revisions (derived_from_revision_id, supersedes_revision_id)
+```
+
+| Table / column | Purpose |
+|---|---|
+| `content_files` | Exact stored bytes in the private `content-library` bucket: `scope` (`library` / `tenant`), `organization_id` (tenant only), `object_path` (from the row's random id), `sha256` (unique within the library and within each organization), `byte_size`, `content_type` (PDF/PNG/JPEG/WebP), `status` (`pending` → `active`). Immutable apart from that one step |
+| `content_revisions` | The catalog: what the document is and what it applies to (manufacturer, model, configuration, serial range, model years, notes), document type, title, edition, language, part number, version label; source URL, retrieval date, source last-modified; rights (`rights_status`, `redistribution`, `shareable_across_orgs`, licence URL, attribution, `permission_ref`); `delivery` (`hosted` / `link`); `review_status` (`draft` → `review_required` → `approved` → `withdrawn`), reviewer, date, note; `ingest_key` (unique). Rights are CHECK constraints; approved revisions are frozen and never deleted |
+| `documents.content_revision_id` | Pins one asset's document to one exact approved revision. Every document has exactly one target: `url`, `storage_path` or `content_revision_id` |
+
+Also in 0042: documents reference `assets (id, organization_id)` (a document always belongs to its asset's
+organization); a document's `storage_path` sits under its own `org/<organization_id>/` folder and is unique. Neither new
+table is readable by anon or authenticated; the operator tools (service role) write them. Read functions:
+`public_asset_content(asset)` for visitors, `org_document_content(asset)` and `org_unservable_library_documents(org)`
+for members.
+
 ## Enum reference (string-typed in MVP)
 
 - **role:** platform_owner, customer_admin, customer_staff

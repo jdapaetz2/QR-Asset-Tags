@@ -88,9 +88,13 @@ export function productionDbConfig(env, { readFile = readFileSync } = {}) {
   return databaseConfig(env, "production", readFile);
 }
 
-/** The 21 triggers the migrations create (the same list as the runbook's operator query). */
+/**
+ * The 24 triggers the migrations create (the same list as the runbook's operator query). E4A (0042) added the three
+ * content-library guards: content_files_guard, content_revisions_guard, documents_content_link_guard.
+ */
 export const EXPECTED_TRIGGERS = Object.freeze([
   "asset_rental_sessions_set_updated_at", "assets_enforce_template_org", "assets_set_updated_at",
+  "content_files_guard", "content_revisions_guard", "documents_content_link_guard",
   "documents_set_updated_at", "equipment_page_templates_set_updated_at", "equipment_pages_set_updated_at",
   "form_submissions_set_return_session", "inspection_category_defaults_enforce_template_org",
   "inspection_category_defaults_set_updated_at", "inspection_templates_enforce_lifecycle",

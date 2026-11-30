@@ -372,6 +372,11 @@ export function planReset({ manifest, live, graph, now = new Date() }) {
   const managed = managedColumns(graph);
   const liveById = Object.fromEntries(order.map((t) => [t, new Map((live.tables[t] ?? []).map((r) => [r.id, r]))]));
   const identityById = new Map((live.identity ?? []).map((p) => [p.id, p]));
+  // E4A (0042): shared content-library rows (no organization) that the tenant's documents use. Read, never written.
+  const libraryById = {
+    content_revisions: new Map((live.library?.revisions ?? []).filter((r) => !r.organization_id).map((r) => [r.id, r])),
+    content_files: new Map((live.library?.files ?? []).filter((f) => !f.organization_id).map((f) => [f.id, f])),
+  };
   const desiredById = {};
   const counts = {};
   const changes = {};
@@ -592,7 +597,8 @@ export function planReset({ manifest, live, graph, now = new Date() }) {
       for (const row of desiredById[table].values()) {
         const value = row[col];
         if (value === null || value === undefined) continue;
-        const hit = desiredById[target]?.get(value) ?? (target === "profiles" ? identityById.get(value) : undefined);
+        const hit =
+          desiredById[target]?.get(value) ?? (target === "profiles" ? identityById.get(value) : libraryById[target]?.get(value));
         if (!hit) dangling.push(`${table}.${col} of ${row.id}`);
         else if (target !== "organizations" && hit.organization_id && hit.organization_id !== org) crossOrg.push(`${table}.${col} of ${row.id}`);
       }

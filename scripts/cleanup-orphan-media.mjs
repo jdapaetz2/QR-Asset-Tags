@@ -34,10 +34,12 @@ import { createClient } from "@supabase/supabase-js";
 import { assertTarget } from "./lib/env-target.mjs";
 import {
   BUCKETS,
+  CONTENT_LIBRARY_BUCKET,
   DOCUMENTS_BUCKET,
   PUBLIC_ASSETS_BUCKET,
   SUBMISSIONS_BUCKET,
   classifyObject,
+  contentLibraryReport,
   declaredTargetProblem,
   deletionRefusal,
   expectedConfirmation,
@@ -202,6 +204,29 @@ function printPlan({ summary, report, candidates }, args) {
   }
 }
 
+/**
+ * E4A (0042): the content library, report only. Its objects are never deletion candidates; an object with no row is
+ * named (with --verbose) so the operator can quarantine it with the content tool. A target without the bucket (before
+ * 0042) says so and moves on.
+ */
+async function printContentLibraryReport(supabase, args) {
+  let objects;
+  try {
+    objects = await listBucket(supabase, CONTENT_LIBRARY_BUCKET);
+  } catch {
+    console.log(`${LOG} content library: not present on this target (before migration 0042)`);
+    return;
+  }
+  const filePaths = new Set(await readColumn(supabase, "content_files", "object_path"));
+  const { report, rowless } = contentLibraryReport({ objects, filePaths, now: Date.now(), olderThanHours: args.olderThanHours });
+  console.log(
+    `${LOG} content library (report only; never deleted): ${report.scanned} objects, ${report.referenced} with a row, ` +
+      `${report.rowless} with no row, ${report.rowlessTooNew} with no row but newer than ${args.olderThanHours}h, ` +
+      `${report.unmanaged} unmanaged`
+  );
+  if (args.verbose) for (const p of rowless) console.log(`    ${CONTENT_LIBRARY_BUCKET} ${p} (no row: content:<target> -- quarantine)`);
+}
+
 async function main() {
   const parsed = parseCleanupArgs(process.argv.slice(2));
   if (!parsed.ok) exitWith(2, parsed.error);
@@ -241,6 +266,7 @@ async function main() {
     retentionHolds: loadRetentionHolds(),
   });
   printPlan(plan, args);
+  await printContentLibraryReport(supabase, args);
 
   const count = plan.candidates.length;
   if (!args.delete) {

@@ -87,17 +87,29 @@ export async function getProductionAssets(
     pageByAsset.set(p.asset_id, p.is_published);
   }
 
-  const { data: docData } = await supabase
-    .from("documents")
-    .select("asset_id, document_type")
-    .eq("organization_id", orgId)
-    .eq("visibility", "public");
+  const [{ data: docData }, { data: unservableData }] = await Promise.all([
+    supabase
+      .from("documents")
+      .select("id, asset_id, document_type")
+      .eq("organization_id", orgId)
+      .eq("visibility", "public"),
+    // E4A: a document pinned to a withdrawn (or unapproved) library revision is not an available manual.
+    supabase.rpc("org_unservable_library_documents", { p_organization_id: orgId }),
+  ]);
+  // A set-returning function arrives as plain values or as one-key objects, depending on the API version.
+  const unservable = new Set(
+    ((unservableData ?? []) as unknown[]).map((item) =>
+      typeof item === "string" ? item : String(Object.values((item ?? {}) as Record<string, unknown>)[0] ?? "")
+    )
+  );
   const manualByAsset = new Set<string>();
   const startupByAsset = new Set<string>();
   for (const d of (docData ?? []) as {
+    id: string;
     asset_id: string;
     document_type: string;
   }[]) {
+    if (unservable.has(d.id)) continue;
     if (d.document_type === "manual") manualByAsset.add(d.asset_id);
     if (d.document_type === "startup_guide") startupByAsset.add(d.asset_id);
   }

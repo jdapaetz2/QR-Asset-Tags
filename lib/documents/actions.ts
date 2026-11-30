@@ -192,13 +192,18 @@ export async function createDocument(
   redirect(`/dashboard/assets/${assetId}/documents`);
 }
 
-/** Edit a document's metadata, link status, and (for external docs) URL. */
+/**
+ * Edit a document's metadata, link status, and (for external docs only) URL. Scoped to the asset in the route. A hosted
+ * file or a library document keeps its file: a URL is refused for them (E4A; the database enforces one target too).
+ */
 export async function updateDocument(
+  assetId: string,
   documentId: string,
   _prev: DocumentFormState,
   formData: FormData
 ): Promise<DocumentFormState> {
   await requireProfile();
+  if (!isUuid(assetId) || !isUuid(documentId)) return { error: "Document not found." };
 
   const title = readString(formData, "title");
   const documentType = readString(formData, "document_type");
@@ -223,21 +228,41 @@ export async function updateDocument(
     // Marking status counts as a manual check.
     last_checked_at: new Date().toISOString(),
   };
-  // Only touch the URL when one is provided (external docs); never for hosted files.
+  const supabase = await createClient();
+  // The caller's own client (RLS), within this asset: what kind of document is it?
+  const { data: existing, error: loadError } = await supabase
+    .from("documents")
+    .select("id, url, storage_path, content_revision_id")
+    .eq("id", documentId)
+    .eq("asset_id", assetId)
+    .maybeSingle();
+  if (loadError) return { error: "Could not save the document." };
+  if (!existing) return { error: "Document not found." };
+  const isExternalLink = Boolean(existing.url) && !existing.storage_path && !existing.content_revision_id;
+  if (url && !isExternalLink) {
+    return { error: "Only an external link has a URL. A hosted or library document keeps its file." };
+  }
+  // Only touch the URL when one is provided, for an external link.
   if (url) update.url = url;
 
-  const supabase = await createClient();
   const { data, error } = await supabase
     .from("documents")
     .update(update)
     .eq("id", documentId)
+    .eq("asset_id", assetId)
     .select("asset_id")
     .maybeSingle();
 
-  if (error) return { error: "Could not save the document." };
+  if (error) {
+    // The library link guard (0042) refuses a public document whose revision's rights don't allow it.
+    if (error.code === "23514" && existing.content_revision_id) {
+      return { error: "This library document can't be public: its rights allow private use only." };
+    }
+    return { error: "Could not save the document." };
+  }
   if (!data) return { error: "Document not found." };
 
-  redirect(`/dashboard/assets/${data.asset_id}/documents`);
+  redirect(`/dashboard/assets/${assetId}/documents`);
 }
 
 /** Delete a document (and its hosted file, best-effort). RLS-scoped to own org. */

@@ -59,7 +59,7 @@ describe("staging database proof", () => {
   });
 
   it("requires the staging-only probe row before anything else", async () => {
-    const client = (n) => ({ query: async (sql) => (sql.includes("qr_links") ? { rows: [{ n }] } : { rows: [{ public_triggers: 21, unexpected_triggers: "none", scheduled_jobs: "pg_cron not installed" }] }) });
+    const client = (n) => ({ query: async (sql) => (sql.includes("qr_links") ? { rows: [{ n }] } : { rows: [{ public_triggers: 24, unexpected_triggers: "none", scheduled_jobs: "pg_cron not installed" }] }) });
     await expect(assertStagingDatabase(client(0))).rejects.toThrow(/not staging/);
     await expect(assertStagingDatabase(client(1))).resolves.toMatchObject({ probe: expect.any(String) });
   });
@@ -117,7 +117,7 @@ describe("Production database proof (E2C)", () => {
   const ORG = "11111111-1111-4111-8111-111111111111";
   const ROUTES = [{ qr_link_id: "41111111-1111-4111-8111-111111111101", short_code: "demo-ex017", asset_id: "21111111-1111-4111-8111-111111111101" }];
   const qrRow = { id: ROUTES[0].qr_link_id, short_code: "demo-ex017", asset_id: ROUTES[0].asset_id, organization_id: ORG, status: "active", is_production_primary: true, supersedes_qr_link_id: null };
-  const client = ({ probe = 0, qr = [qrRow], catalog = { public_triggers: 21, unexpected_triggers: "none", scheduled_jobs: "pg_cron not installed" }, status = "suspended" } = {}) => ({
+  const client = ({ probe = 0, qr = [qrRow], catalog = { public_triggers: 24, unexpected_triggers: "none", scheduled_jobs: "pg_cron not installed" }, status = "suspended" } = {}) => ({
     query: async (sql) => {
       if (sql.includes("count(*)::int as n")) return { rows: [{ n: probe }] };
       if (sql.includes("is_production_primary")) return { rows: qr };

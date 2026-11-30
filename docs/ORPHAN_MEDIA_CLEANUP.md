@@ -19,7 +19,13 @@ a form abandoned after uploading, a process killed between upload and save, or a
 | `documents` | `org/{org}/asset/{asset}/documents/{id}/{id}.{ext}` | any `documents.storage_path` | an object no row points at | document rows whose file is missing |
 | `public-assets` | `org/{org}/asset/{asset}/cover/{uuid}.{ext}` | any `assets.cover_image_url` or `organizations.logo_url` naming it | an object no stored URL names (including covers of deleted assets) | — |
 | `public-assets` | `org/{org}/logo/{uuid}.{ext}` | as above | as above | — |
+| `content-library` (E4A) | `library/{file id}.{ext}`, `org/{org}/content/{file id}.{ext}` | a `content_files.object_path` | **never** (report only) | objects with no row, counted (named with `--verbose`); objects with no row that are under 48 h old are counted apart |
 | any | anything else (legacy paths, demo artwork, placeholders) | — | **never** | counted as "outside the managed paths" |
+
+**The content library is report-only.** Its files back approved revisions that many assets may share, so no
+`--delete` run ever considers them. The only action on a stored object with no row is the content tool's reversible
+`npm run content:<target> -- quarantine --object=<path>` (moves it under `quarantine/<date>/`; `--undo` moves it
+back). See [`phase-e/CONTENT_LIBRARY.md`](phase-e/CONTENT_LIBRARY.md) §6.
 
 ## Safety
 

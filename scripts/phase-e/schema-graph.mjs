@@ -132,6 +132,8 @@ function buildGraph(catalog) {
       "auth.users": "referenced by profiles.auth_user_id; never copied — a restore recreates local users with the archived ids",
       "platform-owner profiles": "organization_id null; referenced by tag_requests.platform_viewed_by_profile_id and possibly sessions; archived as identity references only",
       "equipment_page_templates with organization_id null": "system rows; outside every tenant scope",
+      "content_revisions and content_files with organization_id null":
+        "the shared content library (E4A, 0042); referenced by documents.content_revision_id; archived with a tenant as library.json, inserted by a restore only when missing, never written by the reset planner",
       "storage.buckets": "bucket configuration; never copied",
       "supabase_migrations.schema_migrations": "migration history; never copied",
     },

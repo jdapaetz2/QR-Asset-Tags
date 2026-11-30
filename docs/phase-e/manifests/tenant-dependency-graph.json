@@ -42,7 +42,8 @@
     "0038_public_assets_limits",
     "0039_documents_heic_images",
     "0040_qr_primary_disable_guard",
-    "0041_demo_organization_flag"
+    "0041_demo_organization_flag",
+    "0042_content_library"
   ],
   "classes": {
     "activity_log": {
@@ -72,6 +73,20 @@
         "via": "organization_id"
       },
       "nullableOrganization": false
+    },
+    "content_files": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": true
+    },
+    "content_revisions": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": true
     },
     "documents": {
       "class": "tenant",
@@ -171,12 +186,14 @@
   },
   "insert_order": [
     "organizations",
+    "content_files",
     "equipment_page_templates",
     "inspection_templates",
     "notification_digest_runs",
     "profiles",
     "activity_log",
     "assets",
+    "content_revisions",
     "inspection_category_defaults",
     "tag_requests",
     "asset_rental_sessions",
@@ -199,12 +216,14 @@
     "asset_rental_sessions",
     "tag_requests",
     "inspection_category_defaults",
+    "content_revisions",
     "assets",
     "activity_log",
     "profiles",
     "notification_digest_runs",
     "inspection_templates",
     "equipment_page_templates",
+    "content_files",
     "organizations"
   ],
   "deferred_columns": {
@@ -219,10 +238,14 @@
     "auth.users": "referenced by profiles.auth_user_id; never copied — a restore recreates local users with the archived ids",
     "platform-owner profiles": "organization_id null; referenced by tag_requests.platform_viewed_by_profile_id and possibly sessions; archived as identity references only",
     "equipment_page_templates with organization_id null": "system rows; outside every tenant scope",
+    "content_revisions and content_files with organization_id null": "the shared content library (E4A, 0042); referenced by documents.content_revision_id; archived with a tenant as library.json, inserted by a restore only when missing, never written by the reset planner",
     "storage.buckets": "bucket configuration; never copied",
     "supabase_migrations.schema_migrations": "migration history; never copied"
   },
   "storage_reference_columns": {
+    "content_files": [
+      "object_path"
+    ],
     "documents": [
       "storage_path"
     ],
@@ -805,6 +828,14 @@
       ],
       "unique": [
         {
+          "name": "assets_id_organization_id_key",
+          "columns": [
+            "id",
+            "organization_id"
+          ],
+          "predicate": null
+        },
+        {
           "name": "assets_organization_id_asset_code_key",
           "columns": [
             "organization_id",
@@ -839,6 +870,654 @@
             "UPDATE"
           ],
           "function": "public.set_updated_at",
+          "enabled": "O"
+        }
+      ]
+    },
+    "content_files": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "object_path",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "byte_size",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "content_type",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'pending'::text"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "content_files_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "content_files_library_sha256_key",
+          "columns": [
+            "sha256"
+          ],
+          "predicate": "(scope = 'library'::text)"
+        },
+        {
+          "name": "content_files_object_path_key",
+          "columns": [
+            "object_path"
+          ],
+          "predicate": null
+        },
+        {
+          "name": "content_files_tenant_sha256_key",
+          "columns": [
+            "organization_id",
+            "sha256"
+          ],
+          "predicate": "(scope = 'tenant'::text)"
+        }
+      ],
+      "checks": [
+        {
+          "name": "content_files_byte_size_check",
+          "definition": "CHECK (((byte_size > 0) AND (byte_size <= 52428800)))"
+        },
+        {
+          "name": "content_files_content_type_check",
+          "definition": "CHECK ((content_type = ANY (ARRAY['application/pdf'::text, 'image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))"
+        },
+        {
+          "name": "content_files_path_layout",
+          "definition": "CHECK ((object_path = (((\nCASE\n    WHEN (scope = 'library'::text) THEN 'library/'::text\n    ELSE (('org/'::text || (organization_id)::text) || '/content/'::text)\nEND || (id)::text) || '.'::text) ||\nCASE content_type\n    WHEN 'application/pdf'::text THEN 'pdf'::text\n    WHEN 'image/png'::text THEN 'png'::text\n    WHEN 'image/jpeg'::text THEN 'jpg'::text\n    WHEN 'image/webp'::text THEN 'webp'::text\n    ELSE NULL::text\nEND)))"
+        },
+        {
+          "name": "content_files_scope_check",
+          "definition": "CHECK ((scope = ANY (ARRAY['library'::text, 'tenant'::text])))"
+        },
+        {
+          "name": "content_files_scope_org",
+          "definition": "CHECK (((scope = 'library'::text) = (organization_id IS NULL)))"
+        },
+        {
+          "name": "content_files_sha256_check",
+          "definition": "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "content_files_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text])))"
+        }
+      ],
+      "triggers": [
+        {
+          "name": "content_files_guard",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "UPDATE",
+            "DELETE"
+          ],
+          "function": "public.content_files_guard",
+          "enabled": "O"
+        }
+      ]
+    },
+    "content_revisions": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "manufacturer",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "model",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "configuration",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "serial_from",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "serial_to",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "model_years",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "applicability_notes",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "document_type",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "edition",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language",
+          "type": "text",
+          "nullable": false,
+          "default": "'en'::text"
+        },
+        {
+          "name": "part_number",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "version_label",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "retrieved_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_last_modified",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "rights_status",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "redistribution",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "shareable_across_orgs",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "license_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "attribution",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "permission_ref",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "delivery",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source_file_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "presentation_file_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "derivation_note",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "derived_from_revision_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "supersedes_revision_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "review_status",
+          "type": "text",
+          "nullable": false,
+          "default": "'review_required'::text"
+        },
+        {
+          "name": "reviewed_by",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "review_note",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ingest_key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "content_revisions_derived_from_revision_id_fkey",
+          "columns": [
+            "derived_from_revision_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "content_revisions",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "content_revisions_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "content_revisions_presentation_file_id_fkey",
+          "columns": [
+            "presentation_file_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "content_files",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "content_revisions_source_file_id_fkey",
+          "columns": [
+            "source_file_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "content_files",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "content_revisions_supersedes_revision_id_fkey",
+          "columns": [
+            "supersedes_revision_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "content_revisions",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "content_revisions_ingest_key_key",
+          "columns": [
+            "ingest_key"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "content_revisions_applicability_notes_check",
+          "definition": "CHECK (((applicability_notes IS NULL) OR (length(applicability_notes) <= 2000)))"
+        },
+        {
+          "name": "content_revisions_attribution_check",
+          "definition": "CHECK (((attribution IS NULL) OR ((length(btrim(attribution)) >= 1) AND (length(btrim(attribution)) <= 200))))"
+        },
+        {
+          "name": "content_revisions_blocked_never_approved",
+          "definition": "CHECK (((redistribution <> 'blocked'::text) OR (review_status = ANY (ARRAY['draft'::text, 'review_required'::text]))))"
+        },
+        {
+          "name": "content_revisions_cc_attribution",
+          "definition": "CHECK (((rights_status <> ALL (ARRAY['cc-by'::text, 'cc-by-sa'::text])) OR ((attribution IS NOT NULL) AND (license_url IS NOT NULL))))"
+        },
+        {
+          "name": "content_revisions_configuration_check",
+          "definition": "CHECK (((configuration IS NULL) OR (length(configuration) <= 200)))"
+        },
+        {
+          "name": "content_revisions_delivery_check",
+          "definition": "CHECK ((delivery = ANY (ARRAY['hosted'::text, 'link'::text])))"
+        },
+        {
+          "name": "content_revisions_derivation_note",
+          "definition": "CHECK (((presentation_file_id IS NULL) OR (derivation_note IS NOT NULL)))"
+        },
+        {
+          "name": "content_revisions_derivation_note_check",
+          "definition": "CHECK (((derivation_note IS NULL) OR (length(derivation_note) <= 500)))"
+        },
+        {
+          "name": "content_revisions_document_type_check",
+          "definition": "CHECK ((document_type = ANY (ARRAY['manual'::text, 'startup_guide'::text, 'safety_sheet'::text, 'video'::text, 'return_checklist'::text, 'other'::text])))"
+        },
+        {
+          "name": "content_revisions_edition_check",
+          "definition": "CHECK (((edition IS NULL) OR (length(edition) <= 120)))"
+        },
+        {
+          "name": "content_revisions_hosted_file",
+          "definition": "CHECK (((delivery = 'hosted'::text) = (source_file_id IS NOT NULL)))"
+        },
+        {
+          "name": "content_revisions_hosted_library",
+          "definition": "CHECK (((delivery <> 'hosted'::text) OR (scope <> 'library'::text) OR (redistribution = 'public-host'::text)))"
+        },
+        {
+          "name": "content_revisions_ingest_key_check",
+          "definition": "CHECK ((ingest_key ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "content_revisions_language_check",
+          "definition": "CHECK ((language ~ '^[a-z]{2,3}(-[A-Z]{2})?$'::text))"
+        },
+        {
+          "name": "content_revisions_library_rights",
+          "definition": "CHECK (((scope <> 'library'::text) OR (redistribution = ANY (ARRAY['public-host'::text, 'link-only'::text]))))"
+        },
+        {
+          "name": "content_revisions_license_url_check",
+          "definition": "CHECK (((license_url IS NULL) OR (license_url ~* '^https://'::text)))"
+        },
+        {
+          "name": "content_revisions_link_target",
+          "definition": "CHECK (((delivery <> 'link'::text) OR ((source_url IS NOT NULL) AND (presentation_file_id IS NULL))))"
+        },
+        {
+          "name": "content_revisions_manufacturer_check",
+          "definition": "CHECK (((length(btrim(manufacturer)) >= 1) AND (length(btrim(manufacturer)) <= 120)))"
+        },
+        {
+          "name": "content_revisions_model_check",
+          "definition": "CHECK (((model IS NULL) OR ((length(btrim(model)) >= 1) AND (length(btrim(model)) <= 120))))"
+        },
+        {
+          "name": "content_revisions_model_years_check",
+          "definition": "CHECK (((model_years IS NULL) OR (length(model_years) <= 60)))"
+        },
+        {
+          "name": "content_revisions_not_self",
+          "definition": "CHECK (((derived_from_revision_id IS DISTINCT FROM id) AND (supersedes_revision_id IS DISTINCT FROM id)))"
+        },
+        {
+          "name": "content_revisions_part_number_check",
+          "definition": "CHECK (((part_number IS NULL) OR (length(part_number) <= 120)))"
+        },
+        {
+          "name": "content_revisions_permission_ref",
+          "definition": "CHECK (((rights_status <> 'oem-permission'::text) OR (permission_ref IS NOT NULL)))"
+        },
+        {
+          "name": "content_revisions_permission_ref_check",
+          "definition": "CHECK (((permission_ref IS NULL) OR (length(permission_ref) <= 300)))"
+        },
+        {
+          "name": "content_revisions_presentation_distinct",
+          "definition": "CHECK (((presentation_file_id IS NULL) OR (presentation_file_id <> source_file_id)))"
+        },
+        {
+          "name": "content_revisions_public_host_basis",
+          "definition": "CHECK (((redistribution <> 'public-host'::text) OR (rights_status <> ALL (ARRAY['unknown'::text, 'purchased-private'::text]))))"
+        },
+        {
+          "name": "content_revisions_redistribution_check",
+          "definition": "CHECK ((redistribution = ANY (ARRAY['public-host'::text, 'link-only'::text, 'private-only'::text, 'blocked'::text])))"
+        },
+        {
+          "name": "content_revisions_review_note_check",
+          "definition": "CHECK (((review_note IS NULL) OR (length(review_note) <= 2000)))"
+        },
+        {
+          "name": "content_revisions_review_status_check",
+          "definition": "CHECK ((review_status = ANY (ARRAY['draft'::text, 'review_required'::text, 'approved'::text, 'withdrawn'::text])))"
+        },
+        {
+          "name": "content_revisions_reviewed",
+          "definition": "CHECK (((review_status <> ALL (ARRAY['approved'::text, 'withdrawn'::text])) OR ((reviewed_by IS NOT NULL) AND (reviewed_at IS NOT NULL))))"
+        },
+        {
+          "name": "content_revisions_reviewed_by_check",
+          "definition": "CHECK (((reviewed_by IS NULL) OR ((length(btrim(reviewed_by)) >= 1) AND (length(btrim(reviewed_by)) <= 120))))"
+        },
+        {
+          "name": "content_revisions_rights_status_check",
+          "definition": "CHECK ((rights_status = ANY (ARRAY['owned'::text, 'cc0'::text, 'cc-by'::text, 'cc-by-sa'::text, 'oem-permission'::text, 'customer-supplied'::text, 'purchased-private'::text, 'unknown'::text])))"
+        },
+        {
+          "name": "content_revisions_scope_check",
+          "definition": "CHECK ((scope = ANY (ARRAY['library'::text, 'tenant'::text])))"
+        },
+        {
+          "name": "content_revisions_scope_org",
+          "definition": "CHECK (((scope = 'library'::text) = (organization_id IS NULL)))"
+        },
+        {
+          "name": "content_revisions_serial_from_check",
+          "definition": "CHECK (((serial_from IS NULL) OR (length(serial_from) <= 60)))"
+        },
+        {
+          "name": "content_revisions_serial_to_check",
+          "definition": "CHECK (((serial_to IS NULL) OR (length(serial_to) <= 60)))"
+        },
+        {
+          "name": "content_revisions_shareable_library",
+          "definition": "CHECK (((NOT shareable_across_orgs) OR (scope = 'library'::text)))"
+        },
+        {
+          "name": "content_revisions_source_last_modified_check",
+          "definition": "CHECK (((source_last_modified IS NULL) OR (length(source_last_modified) <= 120)))"
+        },
+        {
+          "name": "content_revisions_source_url_check",
+          "definition": "CHECK (((source_url IS NULL) OR (source_url ~* '^https://'::text)))"
+        },
+        {
+          "name": "content_revisions_title_check",
+          "definition": "CHECK (((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200)))"
+        },
+        {
+          "name": "content_revisions_version_label_check",
+          "definition": "CHECK (((version_label IS NULL) OR (length(version_label) <= 120)))"
+        }
+      ],
+      "triggers": [
+        {
+          "name": "content_revisions_guard",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "function": "public.content_revisions_guard",
           "enabled": "O"
         }
       ]
@@ -917,6 +1596,12 @@
           "type": "timestamp with time zone",
           "nullable": false,
           "default": "now()"
+        },
+        {
+          "name": "content_revision_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
         }
       ],
       "primary_key": [
@@ -940,6 +1625,40 @@
           "deferrable": false
         },
         {
+          "name": "documents_asset_same_org_fkey",
+          "columns": [
+            "asset_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "assets",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "documents_content_revision_id_fkey",
+          "columns": [
+            "content_revision_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "content_revisions",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
           "name": "documents_organization_id_fkey",
           "columns": [
             "organization_id"
@@ -956,15 +1675,31 @@
           "deferrable": false
         }
       ],
-      "unique": [],
+      "unique": [
+        {
+          "name": "documents_storage_path_key",
+          "columns": [
+            "storage_path"
+          ],
+          "predicate": "(storage_path IS NOT NULL)"
+        }
+      ],
       "checks": [
         {
           "name": "documents_document_type_check",
           "definition": "CHECK ((document_type = ANY (ARRAY['manual'::text, 'startup_guide'::text, 'safety_sheet'::text, 'video'::text, 'return_checklist'::text, 'other'::text])))"
         },
         {
+          "name": "documents_exactly_one_target",
+          "definition": "CHECK ((num_nonnulls(url, storage_path, content_revision_id) = 1))"
+        },
+        {
           "name": "documents_link_status_check",
           "definition": "CHECK ((link_status = ANY (ARRAY['unknown'::text, 'ok'::text, 'broken'::text, 'needs_review'::text])))"
+        },
+        {
+          "name": "documents_storage_path_in_org",
+          "definition": "CHECK (((storage_path IS NULL) OR (storage_path ~~ (('org/'::text || (organization_id)::text) || '/%'::text))))"
         },
         {
           "name": "documents_visibility_check",
@@ -972,6 +1707,17 @@
         }
       ],
       "triggers": [
+        {
+          "name": "documents_content_link_guard",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "INSERT",
+            "UPDATE"
+          ],
+          "function": "public.documents_content_link_guard",
+          "enabled": "O"
+        },
         {
           "name": "documents_set_updated_at",
           "level": "row",
@@ -2923,5 +3669,5 @@
       ]
     }
   },
-  "graph_sha256": "f4425744b6796f3d33c84e68faaf44428e231ce092a8ae5fd9106a08ce4639ff"
+  "graph_sha256": "a91a7c6d961cf5fe04d6922ad520531800a96da6ca47be1108827b602db43259"
 }

@@ -54,7 +54,9 @@ export function e2aOverlay(importManifests, { apiUrl, repoRoot, createdAt }) {
         }
         overlay.pages.set(op.match.asset_id, fields);
       } else if (op.op === "insert" && op.table === "documents") {
-        overlay.insertDocuments.push({ ...op.row, last_checked_at: null, created_at: createdAt, updated_at: createdAt });
+        // E4A (0042) added documents.content_revision_id; the approved E2A import manifests predate it, so their rows
+        // carry it as null (an E2A document is a plain hosted file or link, never a library link).
+        overlay.insertDocuments.push({ ...op.row, content_revision_id: null, last_checked_at: null, created_at: createdAt, updated_at: createdAt });
         overlay.statuses.push({ pack: im.pack, what: `document ${op.row.document_type}`, status: op.status });
       } else if (op.op === "update" && op.table === "documents") {
         if (Object.keys(op.set ?? {}).join(",") !== "visibility" || op.set.visibility !== "private") throw new Error("E2A document updates only make documents private");

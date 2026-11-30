@@ -60,7 +60,7 @@ import {
 } from "../lib/showcase-reset.mjs";
 import { STAGING_REF, assertProductionDatabase, assertStagingDatabase, productionDbConfig, stagingDbConfig } from "../lib/showcase-target.mjs";
 import { compareWithOpenApi, compatibleGraphShas, openApiTables } from "../lib/tenant-graph.mjs";
-import { fetchOpenApi, pgIdentity, pgTables, postgrestIdentity, postgrestTables, readOnlyClient } from "../lib/tenant-snapshot.mjs";
+import { fetchOpenApi, pgIdentity, pgLibrary, pgTables, postgrestIdentity, postgrestLibrary, postgrestTables, readOnlyClient } from "../lib/tenant-snapshot.mjs";
 
 const TAG = "[reset]";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -193,11 +193,13 @@ async function snapshot(conn, org) {
   if (conn.kind === "pg") {
     const tables = await pgTables(conn.client, GRAPH, org, t0);
     const { identity } = await pgIdentity(conn.client, GRAPH, tables);
-    return { taken_at: t0, tables, identity };
+    const library = await pgLibrary(conn.client, tables);
+    return { taken_at: t0, tables, identity, library };
   }
   const tables = await postgrestTables(conn.client, GRAPH, org, t0);
   const { identity } = await postgrestIdentity(conn.client, GRAPH, tables);
-  return { taken_at: t0, tables, identity };
+  const library = await postgrestLibrary(conn.client, tables);
+  return { taken_at: t0, tables, identity, library };
 }
 
 /**
@@ -462,7 +464,8 @@ async function runApply(args, conn, read, approved) {
     const t0 = new Date().toISOString();
     const tables = await pgTables(client, GRAPH, org, t0, { lock: true });
     const { identity } = await pgIdentity(client, GRAPH, tables);
-    const live = { taken_at: t0, tables, identity };
+    const library = await pgLibrary(client, tables);
+    const live = { taken_at: t0, tables, identity, library };
     if (read.recipe) manifest = composeRecipe(read, live);
     plan = planReset({ manifest, live, graph: GRAPH, now: new Date() });
     if (!plan.ok) throw new ResetStop(`the plan was refused on the locked rows: ${plan.refusals.slice(0, 4).map((r) => r.message).join("; ")}`);

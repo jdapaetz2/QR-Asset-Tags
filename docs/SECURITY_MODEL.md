@@ -32,7 +32,9 @@ The public equipment page is served by an anonymous role. It may read:
 
 - An `equipment_pages` row only where `is_published = true` and the parent asset's `public_status` permits public display.
 - The parent asset's public-safe fields only (name, code, category, photo, support contacts) — never `internal_notes`.
-- `documents` only where `visibility = 'public'`.
+- `documents` only where `visibility = 'public'` and, since migration 0042, only when the asset passes the scan page's
+  own checks (`asset_publicly_eligible`: public, not archived, page published, organization active, an active tag).
+  Library-linked documents are never read directly; visitors get them through `public_asset_content(asset)`.
 - Organization public-branding fields only (name/label, logo, color, support contact, powered-by label, website) — never billing fields.
 
 The public role may **insert** into `form_submissions`, but has **no select/update/delete** on submissions. Since migration 0037 it has **no storage write policy**: public photos reach the private `submissions` bucket only through server-issued, path-bound signed upload URLs. It cannot list or read storage objects.
@@ -160,7 +162,35 @@ own organization through the API. RLS cannot restrict columns, so 0035 uses priv
   always precedes the column grant.
 - **Local test parity.** `tests/security/setup/grants.ts` re-grants hosted default privileges after migrations, so it
   re-runs 0035's own `local-parity` revoke+grant block verbatim; any future migration that revokes from
-  `authenticated` must be added there too.
+  `authenticated` must be added there too (the list is `LOCAL_PARITY_MIGRATIONS` in `scripts/lib/local-stack.mjs`;
+  0042 is on it).
+
+## Content library (migration 0042, Engineering Phase E4A)
+
+Full rules: `docs/phase-e/CONTENT_LIBRARY.md`.
+
+- **Who writes it.** `content_files` and `content_revisions` are revoked from anon and authenticated and written only
+  by the operator tool (`scripts/content/content-library.mjs`, service role, on the operator's machine; no app module
+  gained a service-role import). Members, the platform owner included, can neither read the tables nor set
+  `documents.content_revision_id`: the SECURITY DEFINER trigger `documents_content_link_guard` refuses (42501) any
+  request that carries a signed-in user or the anon role. Members may still retitle a linked document, make it private
+  or remove the link.
+- **Rights are constraints.** Library content is `public-host` or `link-only`; hosted library content is
+  `public-host`; `public-host` needs a rights basis; Creative Commons needs attribution and a licence URL; OEM
+  permission needs a recorded reference; `blocked` is never approved. A document is public only if its revision's
+  rights allow it.
+- **No cross-tenant matching.** sha256 is unique within the library and within one organization only, and only
+  `content_claim_file` (service role) looks bytes up by hash, so a customer's file is never matched, revealed or reused
+  for another organization.
+- **Reads.** Visitors: `public_asset_content(asset)` (eligible asset, approved revision, rights allow, document public)
+  and the `content-library` file rule, which signs only an eligible public library document's served file. Members:
+  `org_document_content(asset)` for their own organization, and the member file rule (files linked from their own
+  documents, and their organization's own files). Nothing lists the bucket.
+- **Three earlier gaps closed in the same migration:** anon document and file reads now apply the scan page's checks;
+  a document must belong to its asset's organization (`documents (asset_id, organization_id)` → `assets (id,
+  organization_id)`); a stored path sits under its own organization folder, is unique, and the public file rule
+  checks the folder too.
+- **Tests:** `tests/security/content-library.test.ts`.
 
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 

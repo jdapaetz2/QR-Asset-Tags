@@ -23,6 +23,7 @@ export const SHARED_TABLES = Object.freeze({
 
 /** Columns that store Storage paths or Storage URLs, by table. The reference scanner also sweeps every text/json value. */
 export const STORAGE_REFERENCE_COLUMNS = Object.freeze({
+  content_files: ["object_path"],
   documents: ["storage_path"],
   form_submissions: ["media_urls", "submission_data_json"],
   assets: ["cover_image_url"],

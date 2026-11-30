@@ -9,7 +9,7 @@ One folder per model, named by its `model_key`. Nothing here is published: E2C i
 | `<model_key>/media/` | Photo derivatives and `media.json` (every edit, crop, credit and hash) | Generated |
 | `<model_key>/guide/` | Original panel and sign artwork (SVG), web renders (`web/`) and the Start-Up Guide PDF | Generated |
 | `<model_key>/import-manifest.json` | Field-level E2C import plan: every change, its current value and its status | Generated |
-| `SOURCES_REGISTER.json` | Every source with hash, applicability, rights and availability; [SOURCES.md](SOURCES.md) is the readable copy | Hand |
+| `SOURCES_REGISTER.json` | Every source with hash, applicability, rights and availability; [SOURCES.md](SOURCES.md) is the readable copy. Its entries stay as approved in E2A. **Hosting** is recorded in the E4A library manifest, [`../library/library-manifest.json`](../library/library-manifest.json) (the two Big Tex manuals are hosted on Big Tex's permission; see [CONTENT_LIBRARY.md](../CONTENT_LIBRARY.md)) | Hand |
 | `MODEL_PACK_INDEX.json`, [`MODEL_PACK_INDEX.md`](MODEL_PACK_INDEX.md) | Reusable index: tier, completeness, reuse limits | Generated |
 | [`EXTENSIONS.md`](EXTENSIONS.md) | App changes the packs would benefit from (not built) | Hand |
 | [`marketing/`](marketing/README.md) | Candidate patches for getmulemark.com (not pushed) | Hand |

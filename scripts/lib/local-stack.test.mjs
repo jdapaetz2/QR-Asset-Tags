@@ -90,8 +90,11 @@ describe("grant parity", () => {
 
   it("reads each migration's local-parity block", () => {
     const blocks = localParityBlocks(REPO);
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0].startsWith("-- local-parity:begin")).toBe(true);
+    // 0035 (tag request columns) and 0042 (the content library tables are service-role only).
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) expect(block.startsWith("-- local-parity:begin")).toBe(true);
+    expect(blocks[1]).toMatch(/revoke all on public\.content_files from anon, authenticated;/);
+    expect(blocks[1]).toMatch(/revoke all on public\.content_revisions from anon, authenticated;/);
   });
 });
 

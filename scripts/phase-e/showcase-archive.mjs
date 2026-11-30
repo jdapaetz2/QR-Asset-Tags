@@ -51,7 +51,7 @@ import {
 } from "../lib/showcase-archive.mjs";
 import { FIXTURE_ORGS, auditRefusal, classifyStorageObject, redactionProblems } from "../lib/showcase-inventory.mjs";
 import { compareWithOpenApi, openApiTables } from "../lib/tenant-graph.mjs";
-import { PAGE, fetchOpenApi, postgrestIdentity, postgrestTables, readOnlyClient } from "../lib/tenant-snapshot.mjs";
+import { PAGE, fetchOpenApi, postgrestIdentity, postgrestLibrary, postgrestTables, readOnlyClient } from "../lib/tenant-snapshot.mjs";
 
 const TAG = "[archive]";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -60,10 +60,18 @@ const PROTECTED = JSON.parse(readFileSync(path.join(REPO, "docs/phase-e/manifest
 /** Public, not a secret (scripts/production/lib/qa-forms.mjs). */
 const KNOWN_STAGING_REF = "kwserenxwjxozztyigmw";
 /** Local stack only: the synthetic rehearsal fixture is built on the seed's Northridge id (tests/phase-e-local). */
-const LOCAL_FIXTURE_ORGS = Object.freeze({ "11111111-1111-4111-8111-111111111111": "northridge-synthetic" });
+const LOCAL_FIXTURE_ORGS = Object.freeze({
+  "11111111-1111-4111-8111-111111111111": "northridge-synthetic",
+  // E4A: the two synthetic tenants of the shared-library restore rehearsal (tests/phase-e-local/library.local.test.ts).
+  "e4a00000-0000-4000-8000-00000000000a": "library-tenant-a-synthetic",
+  "e4a00000-0000-4000-8000-00000000000b": "library-tenant-b-synthetic",
+});
 const MAX_OBJECTS = 20_000;
 const MAX_DEPTH = 8;
-const BUCKETS = ["submissions", "documents", "public-assets"];
+// E4A (0042): content-library holds an organization's own files under org/<org>/content/ (listed here) and the shared
+// library's files under library/ (archived only when this organization's documents use them; see library.json).
+const BUCKETS = ["submissions", "documents", "public-assets", "content-library"];
+const LIBRARY_BUCKET = "content-library";
 
 function refuse(message, code = 1) {
   console.error(`\n${TAG} REFUSING TO RUN\n\n  ${message}\n`);
@@ -225,6 +233,10 @@ async function runExport(args) {
   if (identity.some((p) => p.organization_id && p.organization_id !== orgId)) {
     refuse("the tenant's rows reference a profile in ANOTHER organization; restoring it would need that organization (operator decision)");
   }
+  // E4A: the shared library revisions this tenant's documents use, and the files they serve (shared records).
+  const library = await postgrestLibrary(client, tables);
+  if (library.revisions.length !== library.ids.length) refuse("a library revision the tenant uses no longer exists");
+  if (library.revisions.some((r) => r.organization_id)) refuse("the tenant's rows reference ANOTHER organization's content revision");
 
   // Storage: every object under org/<id>/, every reference in every row, and their joins.
   const references = Object.entries(tables).flatMap(([table, rows]) => scanStorageReferences(table, rows));
@@ -257,6 +269,31 @@ async function runExport(args) {
     b.bytes += content.length;
   }
   if (objectRecords.some((o) => o.etag_md5_match === false)) refuse("a downloaded object does not match its Storage eTag");
+  // E4A: the library files this tenant's documents use, checked against their recorded SHA-256 (shared: a restore
+  // uploads one only when it is missing).
+  for (const file of library.files.filter((f) => f.status === "active")) {
+    const content = await downloadWithRetry(client, LIBRARY_BUCKET, file.object_path);
+    const hash = writeObject(partialDir, content);
+    if (hash !== file.sha256) refuse("a library file does not match its recorded SHA-256");
+    objectRecords.push({
+      bucket: LIBRARY_BUCKET,
+      path: file.object_path,
+      size: content.length,
+      mimetype: file.content_type,
+      cacheControl: "max-age=31536000",
+      eTag: null,
+      created_at: file.created_at,
+      updated_at: null,
+      last_accessed_at: null,
+      sha256: hash,
+      etag_md5_match: null,
+      shared: true,
+    });
+    bytes += content.length;
+    const b = (byBucket[LIBRARY_BUCKET] ??= { objects: 0, bytes: 0 });
+    b.objects++;
+    b.bytes += content.length;
+  }
   const referenceRecords = references.map((ref) => ({
     ...ref,
     status: ref.bucket && listed.has(`${ref.bucket}/${ref.path}`) ? "present" : "missing",
@@ -273,6 +310,7 @@ async function runExport(args) {
 
   for (const [table, rows] of Object.entries(tables)) writeJson(partialDir, `rows/${table}.json`, rows);
   writeJson(partialDir, "identity.json", identity);
+  writeJson(partialDir, "library.json", { revisions: library.revisions, files: library.files });
   writeJson(partialDir, "objects.json", objectRecords);
   writeJson(partialDir, "references.json", referenceRecords);
   const protectedQr = new Set([...PROTECTED.routes.map((r) => r.qr_link_id), ...PROTECTED.other_northridge_qr_rows.map((r) => r.qr_link_id)]);
@@ -305,6 +343,7 @@ async function runExport(args) {
     references: { total: referenceRecords.length, present: referenceRecords.length - missing.length, missing: missing.length },
     missing_references: missing.map((r) => ({ table: r.table, id: r.id, column: r.column, pointer: r.pointer, bucket: r.bucket, path: r.path })),
     identity: { profiles_in_tenant: (tables.profiles ?? []).length, external_profiles: identity.length },
+    library: { revisions: library.revisions.length, files: library.files.length },
     protected: {
       routes: routes.filter((r) => r.protected).length,
       qr_link_ids: routes.filter((r) => r.protected).map((r) => r.qr_link_id),
