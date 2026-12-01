@@ -138,8 +138,13 @@ app's servers.
 - **No eager bytes:** the page shows the title and two short muted lines ("PDF · 4.1 MB · Rev. March 2020", then
   "Courtesy of Big Tex Trailer Manufacturing, LLC"); the file loads only when tapped. No new scan-page JavaScript (the
   lines are rendered on the server). Sizes use the dashboard's binary MB.
-- **Caching:** a library path is used once (a new file is a new path), so uploads carry a one-year cache lifetime. The
-  scan page itself is dynamic and is never shared between visitors.
+- **Caching:** a library path is used once (a new file is a new path), so uploads carry a one-year cache lifetime
+  (Storage records `max-age=31536000`). That does not make downloads cheaper. Measured on staging (2026-11-30):
+  - a signed download reaches the browser as `private, no-cache`;
+  - Supabase's CDN caches per signed link: a repeat of the same link can come from the edge, but a newly signed link
+    does not, and every page view signs again.
+  - So the cost worksheet (§9) counts every download as uncached egress, and that is what happens. The scan page itself
+    is dynamic and is never shared between visitors.
 - **Revocation has limits.** Withdrawing a revision (or making a document private, or unpublishing a page) stops new
   links at once. A link already handed out keeps working until it expires (at most 1 hour), and a file someone already
   downloaded is theirs. Revocation is not a promise to erase copies.
@@ -178,8 +183,14 @@ app's servers.
   restore; both links serve the same bytes; removing one tenant's link leaves the other's served.
 - **The 2026-11-23 Production package** (`northridge-production-20261123T162851Z`, the pre-cutover rollback point) was
   taken under the pre-0042 schema graph. It restores into a local copy reset to its own migrations, then migrated
-  forward (`DEMO_RECOVERY_RUNBOOK.md`); it no longer drives a Production rollback directly. A fresh Production package
-  taken right after 0042, before any link, is the new rollback point.
+  forward (`DEMO_RECOVERY_RUNBOOK.md`); it no longer drives a Production rollback directly.
+- **The rollback point since 0042** is `northridge-production-20261201T002025Z` (manifest `1bb71fc4…`), taken right after
+  0042 and before any link. `northridge-production-20261201T211820Z` (manifest `a30a00b8…`) was taken after the showcase
+  links and carries the library rows and both files in `library.json`. Both are in
+  `%USERPROFILE%\Mulemark-Ops-Archive\e4a\`, with verified copies on the USB backup drive.
+- **Staging's library** keeps the E4A rehearsal's revision of `bigtex-owners-2020` (`f5416767…`), withdrawn, and its
+  file. A repeat ingest of that entry on staging converges on the withdrawn revision, so hosting it there again needs a
+  new manifest entry that supersedes it.
 
 ## 8. Read-only preflight (staging, then Production, before 0042)
 

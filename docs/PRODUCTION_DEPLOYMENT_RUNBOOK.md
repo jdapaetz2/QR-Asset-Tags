@@ -52,12 +52,15 @@ set it manually.
    **no backups**, and Free has no PITR (operator-verified 2026-09-10). Before any schema change, take a manual dump of
    the linked project (`npx supabase db dump` for schema, plus `--data-only` for rows) and store it **outside the
    repository** — it contains customer data. A database dump does **not** include Storage objects (photos, documents).
+   - **Since E2C the CLI stays linked to staging.** Production migrations and dumps pass the session-pooler URL with
+     `--db-url`, read from the gitignored `.env.production-db.local` by a wrapper that keeps it off the command line and
+     out of the output. The database guard also needs `PHASE_E_PRODUCTION_DB_CA_FILE` set to Supabase's root CA file
+     (`prod-ca-2021.crt`, gitignored). E4A's run is in `docs/phase-e/WORK_LOG.md` ("E4A").
 
-Current state (2026-11-30): 0001–0041 are **operator-verified applied** on staging and Production
-(`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21). **0042 (Engineering Phase E4A) is pending on both:** it goes to
-staging first, then to Production under its own approval (with a manual dump) **before** the E4A code is promoted,
-because that code reads `documents.content_revision_id`. Run the read-only preflight in
-`docs/phase-e/CONTENT_LIBRARY.md` §8 on each target first.
+Current state (2026-12-01): 0001–0042 are **operator-verified applied** on staging and Production
+(`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
+Production 2026-12-01 at 00:18 UTC, each after the read-only preflight in `docs/phase-e/CONTENT_LIBRARY.md` §8, and on
+Production after a manual dump). The E4A code was promoted only after that.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

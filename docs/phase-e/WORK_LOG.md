@@ -1409,7 +1409,7 @@ A scratch capture (`qa-artifacts/focus-gap/`, gitignored) opened EXCAVATOR-017's
 
 - **Stop:** E4A starts only when the operator runs it, never automatically.
 
-## E4A — content library (2026-11-30, built locally; rollout pending)
+## E4A — content library (2026-11-27 to 2026-12-01; live on Production)
 
 A small curated library of equipment documents: one approved revision is stored once and pinned by many assets; rights decide what is hosted, shared or only linked; removing one asset's link never removes a file. The rules, the model, the procedures and the cost worksheet are in [CONTENT_LIBRARY.md](CONTENT_LIBRARY.md).
 
@@ -1420,6 +1420,11 @@ A small curated library of equipment documents: one approved revision is stored 
 | 2026-11-27 | The E4A prompt ("Controlled manual hosting, versioned reuse and safe deduplication") | Pasted by the operator |
 | 2026-11-27 | Host both Big Tex owner's manuals, credited "Big Tex Trailer Manufacturing, LLC", on Big Tex's reply of 2026-11-03. The Bobcat E20 and Cat 301.5 manuals stay links | "Host them, with credit" |
 | 2026-11-30 | E4A plan approved: build and test locally; staging, Production and the showcase links each on their own approval | Plan mode, ExitPlanMode |
+| 2026-11-30 | Apply 0042 (SHA-256 `95a688ec…`) to staging, then push and rehearse | "Yes, I approve of applying 0042 to staging." |
+| 2026-11-30 | Phone check of the hosted manual on the staging Preview | "Checked, looks good." |
+| 2026-12-01 | Apply 0042 to Production, provided the preflight is clean and the dump succeeds | "pasted, approve 0042 for Production" |
+| 2026-12-01 | Promote the phase-e Preview of `ef9808b` | The operator promoted it: "Promoted." |
+| 2026-12-01 | The showcase update: 4 library revisions and the 4 manual rows | "The showcase update is approved." |
 
 ### What was built
 
@@ -1470,6 +1475,14 @@ A small curated library of equipment documents: one approved revision is stored 
    - Staging and Production refuse them.
    - The local exporter allowlists two synthetic library tenants.
 7. **Ledger:** the 0040 and 0041 rows said "Not yet applied"; they now record staging 2026-11-04 and Production 2026-11-21.
+8. **The Production dump was taken by me, not the operator.** The CLI stays linked to staging, so a dump needs the database URL. A scratch wrapper passed it with `--db-url` from the gitignored URL file, kept it out of the command line and the output, and checked that neither dump contains it. It was tested on staging first.
+9. **TLS on Production:** the recreated URL file holds only the URL, so the path of Supabase's root CA (`PHASE_E_PRODUCTION_DB_CA_FILE`, `prod-ca-2021.crt`) was passed on the command line. It is not a secret. The first attempt without it was refused ("self-signed certificate in certificate chain").
+10. **The staging rehearsal's documents:** the QA organizations have no link documents to relink.
+    - So `link --asset` created one public library document on each: QA A's STG-QA-PUB and QA B's STG-QB-PUB.
+    - Both assets have no make recorded, so the links used `--accept-applicability`.
+    - Each organization's admin later removed its own copy, as "Remove from this asset" does: a member delete under RLS, run in SQL with the admin's claims.
+    - The withdrawal waited for the operator's phone check, which needed the manual served.
+11. **A second Production archive, after the showcase links:** it backs up the library rows and files, which the pre-link rollback point cannot hold. The USB copies were made by me, because the drive was connected.
 
 ### Gates (2026-11-30)
 
@@ -1494,31 +1507,82 @@ The library rehearsal covers:
 - one tenant's unlink leaving the other's document served;
 - a stored object with no row reported, quarantined and put back.
 
-### Rollout (each step on the operator's approval)
+### Staging rollout (2026-11-30)
 
-1. **Staging:**
-   - the read-only preflight (CONTENT_LIBRARY.md §8);
-   - the operator approves 0042 by its SHA-256; apply; push phase-e;
-   - the staging rehearsal: the 35SA manual on QA organizations A and B; cross-organization, unlink and withdraw checks; then staging left as seeded;
-   - `smoke:staging` and the operator's phone check.
-2. **Production:**
-   - the read-only preflight;
-   - the operator's dump and database URL file;
-   - the operator approves 0042; apply and check (`migration list`, 24 triggers);
-   - the operator promotes the phase-e Preview;
-   - `smoke:production` and the health check;
-   - a fresh Production archive (the new rollback point), copied to USB by the operator.
-3. **Showcase:**
-   - a dry-run packet naming the 4 revisions and the 4 manual rows: TRAILER-014 `bd0de054…`, TRAILER-2041 `eb9be6b4…`, EXCAVATOR-017 `058927ca…`, EXCAVATOR-3015 `50d86f32…`;
-   - the operator approves; apply; verify through `/nojs/t/` only.
-4. **Close:** the operator deletes the database URL file; records; stop before E4B.
+| Step | Result |
+|---|---|
+| Read-only preflight (§8) | Clean: the staging probe row present; latest migrations 0041, 0040, 0039; 21 triggers, none unexpected; every violation count 0; no public document hidden from visitors |
+| 0042 | The dry run listed only `0042_content_library.sql`; applied with the project's CLI (`--db-url`, redacted). `migration list`: 0001–0042 on both sides |
+| Post-check (read-only) | 24 triggers, none unexpected. The bucket is private, 50 MB, PDF/PNG/JPEG/WebP. The new tables have RLS on, are closed to anon and authenticated, and are open to the service role. All 10 functions have exactly 0042's grants and a pinned search path. The 4 constraints and the unique path index are present. Visitors read exactly what the scan page allows |
+| Push | `1f032c1..ef9808b`; the staging Preview served `ef9808b` |
+| `smoke:staging` | 28 pass, 0 fail, 1 skipped (the email check the browser cannot observe), both before linking and with the manual linked (no horizontal overflow) |
+
+- **The rehearsal, with the 35SA manual:**
+  - **Ingest:** `bigtex-owners-2020` became revision `f5416767…` with file `55245052…`. A repeat ingest found the same revision (`already_ingested`). Then approved.
+  - **Linked** as new public documents: `dad16647…` on QA A's STG-QA-PUB and `0d64019a…` on QA B's STG-QB-PUB.
+  - **Checks, 37 pass:** one database transaction, always rolled back, then the no-scan pages.
+    - Visitors get the one shared file on both assets, never read the new tables, and never read linked rows directly.
+    - Each organization's admin:
+      - sees only its own library document and content;
+      - cannot link a document to the library (42501);
+      - cannot attach a document to the other organization's asset (23503);
+      - cannot remove the other's link (0 rows).
+    - Both pages show the title and both detail lines. The signed file is the exact manual: 4,298,192 bytes, in about 1.3–1.6 s.
+  - **B's admin removed B's copy.** The file row and the stored object were untouched, A was still served, and B's admin could no longer read the file.
+  - **The operator's phone check** on STG-QA-PUB: "Checked, looks good."
+  - **Withdrawn:** the page stopped offering the manual at once. A link signed just before kept working, which is the documented limit (at most 1 hour). A's admin could no longer read the file, and A's dashboard sees the document as withdrawn. 36 checks pass.
+  - **A's admin removed A's copy.** Staging is back to its 7 seeded documents, none linked. Its library keeps the withdrawn revision and its file (CONTENT_LIBRARY.md §7).
+- **Finding, staging seed:** the seed's two hosted document rows on STG-QA-PUB have no stored file on staging, so the scan page leaves them out. This predates E4A.
+
+### Production rollout (2026-12-01)
+
+| UTC | Step | Result |
+|---|---|---|
+| 2026-11-30 | The operator reset the database password (open since E2C) | `smoke:production` 13 pass, 0 fail, 1 skipped; health 5/5. The app never uses the database password: no database URL appears in the app code |
+| before 00:18 | Read-only preflight (§8) | Clean: no staging probe row; latest migration 0041; 21 triggers, none unexpected; every violation count 0; no public document hidden from visitors. 11 documents, 5 hosted (the old private files) |
+| 00:18 | Manual dump | `production-schema-20261201T001801Z.sql` (103,409 bytes, `69c87dcb…`) and `production-data-20261201T001801Z.sql` (1,899,048 bytes, `48694243…`), in `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\` |
+| 00:18 | 0042 | The dry run listed only 0042; applied. `migration list`: 0001–0042 on both sides |
+| 00:18–00:20 | Post-check (read-only) | As on staging. Visitors read exactly the 5 public documents the scan page allows |
+| 00:18–00:20 | The live site, old code on the new schema | `smoke:production` 13/0/1; health 5/5 (`d05b143`) |
+| 00:20 | **Rollback archive** | `northridge-production-20261201T002025Z`, verified, manifest `1bb71fc4…`. 11 assets, 11 documents, 12 tags, 1,299 scans, 179 submissions; 281 objects (39,514,942 bytes); 457 references, 0 missing |
+| before 21:13 | The operator promotes the phase-e Preview | `mulemark.io` and `qr-asset-tags.vercel.app` serve `ef9808b` |
+| 21:13 | `smoke:production`, health | 13/0/1; 5/5 |
+| 21:14–21:15 | Showcase update | Below |
+| 21:18 | Post-link archive | `northridge-production-20261201T211820Z`, verified, manifest `a30a00b8…`. 283 objects (49,534,390 bytes); `library.json` holds the 4 approved revisions and the 2 files |
+| 21:20 | USB | Both packages, the dumps and the plan files are in `D:\Mulemark Backup\`. Both packages verify on the drive, and the copies' hashes match |
+
+**The showcase update** (plan files in `%USERPROFILE%\Mulemark-Ops-Archive\e4a\showcase-library-plans\`):
+
+| Row | Asset | Revision | Served as |
+|---|---|---|---|
+| `bd0de054…` "Big Tex Owners Manual" | TRAILER-014 | `f33c3ffd…` Big Tex Trailers Owners Manual, Rev. March 2020 | Hosted: file `ef869559…`, 4,298,192 bytes, 75 pages |
+| `eb9be6b4…` "Big Tex Owners Manual (Dump Trailers)" | TRAILER-2041 | `3a99e9ba…` the same manual's dump-trailer edition, Rev. March 2020 | Hosted: file `0ed39ef8…`, 5,721,256 bytes, 85 pages |
+| `058927ca…` "Bobcat E20 … (sold by Bobcat)" | EXCAVATOR-017 | `b40f6ac7…` E20 Operation & Maintenance Manual, 7255004 ENUS | Link: the same Bobcat URL |
+| `50d86f32…` "Cat 301.5 … M0088895 …" | EXCAVATOR-3015 | `014a7d98…` M0088895-24 (en-us), June 2026 | Link: the same catpublications.com URL |
+
+- **How it was applied:**
+  - every revision was ingested `review_required`, then approved with reviewer "Josh Paetz" and the operator's decisions as notes;
+  - applicability matched on all four links;
+  - each link re-checked the four protected routes before and after;
+  - titles and row ids are unchanged.
+- **Verified** through `/nojs/t/` on both hosts (no scans written):
+  - **Trailer pages:** the hosted copy, with "PDF · 4.1 MB · Rev. March 2020" or "PDF · 5.5 MB · Rev. March 2020" and "Courtesy of Big Tex Trailer Manufacturing, LLC". The old Big Tex link is gone, and the signed files are byte-exact (0.6 s and 0.7 s).
+  - **Excavator pages:** they keep their exact links, with no library lines.
+  - **Health:** 5/5.
+  - **Post-check:** 2 files, 4 revisions, 4 linked rows. Visitors read exactly the 2 servable files.
+  - **`content:production -- report`:** no superseded pins, 0 stale pending files, 0 objects with no row.
+- **Undo:**
+  - **One row:** `npm run content:production -- unlink --document=<row> --restore-url=<its previous link>`. The previous links are in the plan files.
+  - **Takedown everywhere at once:** `withdraw --revision=<id>`.
+
+**Finding, caching:** signed library downloads reach the browser as `private, no-cache`. Supabase's CDN caches per signed link, and every page view signs a new one. So every download is uncached egress, which is what the cost worksheet already assumed. CONTENT_LIBRARY.md §5 now says so.
 
 ### Open, operator-pending
 
-1. **Approve applying 0042 to staging** (after the preflight).
-2. **Reset the Production database password** (from E2C).
-3. **The commercial and legal review of the kit 2.0 texts:** unchanged.
+1. **Delete `.env.production-db.local`.** It was recreated for this rollout and holds the new database password.
+2. **The commercial and legal review of the kit 2.0 texts:** unchanged.
+3. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser (difference 2 above).
 
 ### Next command
 
-- The staging read-only preflight, then the operator's approval of 0042 on staging.
+- **Stop:** E4B starts only when the operator runs it, never automatically.
