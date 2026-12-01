@@ -1579,9 +1579,58 @@ The library rehearsal covers:
 
 ### Open, operator-pending
 
-1. **Delete `.env.production-db.local`.** It was recreated for this rollout and holds the new database password.
+1. **Delete `.env.production-db.local`.** It was recreated for this rollout and holds the new database password. (Done: the file is no longer in the project folder, checked 2026-12-01.)
 2. **The commercial and legal review of the kit 2.0 texts:** unchanged.
 3. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser (difference 2 above).
+
+### Next command
+
+- **Stop:** E4B starts only when the operator runs it, never automatically.
+
+## Database rollout tools (2026-12-01, done)
+
+E4A ran its migrations and the Production dump through scratch wrappers, kept without secrets in `%USERPROFILE%\Mulemark-Ops-Archive\e4a\operator-scripts\`. The operator asked for them to become tracked, tested tools, with `PRODUCTION_DEPLOYMENT_RUNBOOK.md` §3 rewritten around them.
+
+### What changed
+
+- **The tool:** `npm run db:<staging|production> -- list | dry-run | push | dump <absolute folder>` (`scripts/db-rollout.mjs`; the logic is in `scripts/lib/db-rollout.mjs`).
+  - It runs the project's own CLI with the guarded URL as `--db-url`. The CLI stays linked to staging.
+  - The npm scripts load `.env.staging.local` or `.env.production-db.local` if present, so a missing file gets the guard's message.
+- **Differences from the scratch scripts:**
+  - **One module** with a target, rather than three copies.
+  - **Masking works across chunks.** The CLI's output is masked one complete line at a time, so a URL split across two output chunks is still caught; the scratch scripts masked each chunk on its own.
+  - **More forms are masked:** the password as written in the URL and as Go would escape it (the CLI is a Go program), as well as decoded and `encodeURIComponent`'d. Our own messages are masked too, and they never repeat what was typed.
+  - **No minimum length.** The scratch scripts skipped secrets under 4 characters; nothing is skipped now. A URL without a password is refused.
+  - **The dump folder goes through the archive-root rule** (`archiveRootProblems`): absolute, outside the repository, OneDrive and network shares, with junctions resolved. The scratch prefix check also refused a sibling folder whose name starts with the repository's.
+  - **The order is cheapest first:** arguments, then the dump folder, then the URL guard, then the binary. A refusal exits 2 before the CLI starts.
+  - **Both URL variables** are removed from the CLI's environment, not just the target's.
+  - **The binary** is found per platform, the way the npm launcher finds it, rather than a hard-coded Windows path.
+  - **Exit codes are set,** never forced.
+- **The CA file:** these steps don't use `PHASE_E_PRODUCTION_DB_CA_FILE`. The guard only checks that the file can be read when the variable is set, and the CLI makes its own connection.
+  - E4A's "self-signed certificate" refusal (difference 9 above) came from the preflight's own `pg` connection.
+  - §3 still puts both lines in `.env.production-db.local`, so one file serves the reset tools too.
+- **Left in the archive:** the E4A preflight and post-check. Their queries are specific to 0042 (CONTENT_LIBRARY.md §8); the next migration writes its own. The other E4A verifiers stay there as well.
+- **Docs:**
+  - `PRODUCTION_DEPLOYMENT_RUNBOOK.md` §3 now runs in execution order: the address, `list`, `dry-run`, the dump, then `push` with approval. §9's dump reference now points to step 4.
+  - `STAGING_ENVIRONMENT_SETUP.md` (never relink to Production) and `MIGRATION_LEDGER.md` (the Production commands).
+  - The Production hint printed by `scripts/check-linked-project.mjs`.
+
+### Tests and gates (2026-12-01)
+
+| Check | Result |
+|---|---|
+| `scripts/lib/db-rollout.test.mjs` | 23 tests. A stand-in CLI (node with `scripts/lib/fixtures/fake-supabase-cli.mjs`) echoes its arguments and environment and writes the URL in two halves; no database, no network |
+| Do the tests catch a leak? | Masking each chunk on its own (the scratch behaviour) fails 6 of them; keeping the URL variables in the CLI's environment fails 1 |
+| Lint, typecheck | Pass (the one lint warning is in the gitignored `qa-artifacts/focus-gap/` scratch config) |
+| `npm test` | 227 files, 2,898 tests |
+| npm wiring, refusals only | `db:production -- list` without a URL file: "not set", exit 2. `db:staging -- nope`: usage, exit 2. `db:staging -- dump <repo>\qa-artifacts\x`: refused as inside the repository before the URL guard ran, exit 2, no folder created |
+
+**Not run against staging or Production.** The first real use is the next migration, staging first.
+
+### Open, operator-pending
+
+1. **The commercial and legal review of the kit 2.0 texts:** unchanged.
+2. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser.
 
 ### Next command
 

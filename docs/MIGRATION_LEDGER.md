@@ -54,6 +54,8 @@ proof of remote application.
 npx supabase migration list          # local vs remote applied (definitive)
 npx supabase db push --dry-run       # shows migrations not yet applied
 ```
+The CLI stays linked to staging. For Production, without a relink: `npm run db:production -- list` and
+`npm run db:production -- dry-run` (`docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md` §3).
 ```sql
 -- or, on the remote database:
 select version, name from supabase_migrations.schema_migrations order by version;

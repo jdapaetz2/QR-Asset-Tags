@@ -79,12 +79,9 @@ console.log("    npx supabase migration list");
 console.log("    npx supabase db push --dry-run");
 
 if (isProduction) {
-  console.log("\n  PRODUCTION procedure (docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md §3):");
-  console.log("    1. `npx supabase migration list` — confirm the pending set");
-  console.log("    2. `npx supabase db push --dry-run` — show exactly what would apply");
-  console.log("    3. take a backup / confirm PITR");
-  console.log("    4. get EXPLICIT operator approval");
-  console.log("    5. only then `npx supabase db push`");
+  console.log("\n  The CLI should stay linked to staging (since Engineering Phase E2C): relink it to staging.");
+  console.log("  Production runs without a relink (docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md §3):");
+  console.log("    npm run db:production -- list | dry-run | dump <absolute folder> | push");
 } else {
   console.log("\n  STAGING procedure (docs/STAGING_ENVIRONMENT_SETUP.md):");
   console.log("    1. `npx supabase migration list`");

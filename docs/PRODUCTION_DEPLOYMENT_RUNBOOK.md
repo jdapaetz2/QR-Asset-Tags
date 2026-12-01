@@ -41,21 +41,41 @@ credential) — that is a backstop, not a licence to add them.
 `VERCEL_ENV` is set by Vercel automatically (production/preview/development) and drives fail-closed validation — do not
 set it manually.
 
-## 3. Supabase project link + migration verification (read-only; approval-gated)
-1. Confirm the Supabase CLI is linked to the **target** project (`npx supabase projects list` / `supabase link`).
-2. `npx supabase migration list` — Local and Remote must both list 0001–0042 with no unmatched versions.
-3. `npx supabase db push --dry-run` — expect **"Remote database is up to date."**
-4. **If anything is pending:** stop. Show the dry-run output, identify the affected workflows (see the ledger), and get
-   **explicit operator approval before** running `npx supabase db push`. Never edit an applied migration — fix forward
-   with a new migration.
-5. **Backup — there is no automatic one today.** Production is on the Supabase **Free** plan: the dashboard shows
-   **no backups**, and Free has no PITR (operator-verified 2026-09-10). Before any schema change, take a manual dump of
-   the linked project (`npx supabase db dump` for schema, plus `--data-only` for rows) and store it **outside the
-   repository** — it contains customer data. A database dump does **not** include Storage objects (photos, documents).
-   - **Since E2C the CLI stays linked to staging.** Production migrations and dumps pass the session-pooler URL with
-     `--db-url`, read from the gitignored `.env.production-db.local` by a wrapper that keeps it off the command line and
-     out of the output. The database guard also needs `PHASE_E_PRODUCTION_DB_CA_FILE` set to Supabase's root CA file
-     (`prod-ca-2021.crt`, gitignored). E4A's run is in `docs/phase-e/WORK_LOG.md` ("E4A").
+## 3. Database migrations and the pre-change dump (no relink; approval-gated)
+
+**The Supabase CLI stays linked to staging and is never relinked** (since Engineering Phase E2C). Every remote step
+runs the project's own CLI through `npm run db:staging` or `npm run db:production` (`scripts/db-rollout.mjs`), which
+passes the target's database URL as `--db-url`. The URL never goes on your command line, is removed from the CLI's
+environment, and prints as `***` in everything shown, the CLI's own output included. Work staging first, then
+Production; the examples use `db:production`.
+
+1. **The address.** Staging reads `PHASE_E_STAGING_DB_URL` from `.env.staging.local`. For Production, create
+   `.env.production-db.local` in the project folder for the rollout only, and delete it afterwards. It holds two lines:
+   - `PHASE_E_PRODUCTION_DB_URL=` with the Production session-pooler connection string (port 5432, user
+     `postgres.<ref>`; percent-encode `@ / ? #` in the password);
+   - `PHASE_E_PRODUCTION_DB_CA_FILE=prod-ca-2021.crt`, Supabase's root CA (gitignored, in the project folder). The
+     reset tools need it for their own TLS check; this tool only checks that the file can be read.
+
+   Before anything runs, the tool checks the URL with the reset tools' guard (`scripts/lib/showcase-target.mjs`). It
+   refuses the other project's URL, the transaction pooler (6543), any other host or user, TLS turned off, and a URL
+   without a password, and it prints only the host and project ref it checked. A refusal exits with code 2.
+2. `npm run db:production -- list` — Local and Remote must both list 0001–0042 with no unmatched versions.
+3. `npm run db:production -- dry-run` — expect **"Remote database is up to date."** Then there is nothing to apply:
+   stop here.
+4. **If anything is pending: stop, and back up first.** Show the dry-run output and identify the affected workflows
+   (see the ledger). **There is no automatic backup today:** Production is on the Supabase **Free** plan, whose
+   dashboard shows **no backups**, and Free has no PITR (operator-verified 2026-09-10). Take the manual dump:
+   `npm run db:production -- dump "<absolute folder>"` writes `production-schema-<UTC>.sql` and
+   `production-data-<UTC>.sql` (data only), then prints each file's size and SHA-256. The data dump holds customer
+   data, so the folder must be outside the repository and outside OneDrive (E4A used
+   `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\`); the tool refuses any other, and stops if either file contains the
+   address or the password. The CLI runs `pg_dump` in Docker, so Docker Desktop must be running. A database dump does
+   **not** include Storage objects (photos, documents).
+5. **Apply only with explicit operator approval:** `npm run db:production -- push` (`supabase db push --yes`), staging
+   first. Then repeat steps 2–3. Never edit an applied migration — fix forward with a new migration.
+
+The tool exits with the CLI's own code, or 1 when a dump fails its checks. E4A's run, done with scratch versions of
+these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A").
 
 Current state (2026-12-01): 0001–0042 are **operator-verified applied** on staging and Production
 (`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
@@ -166,7 +186,7 @@ explicit, approval-gated operator step (§3).
 3. **A newly applied migration is implicated** → **do not** delete/edit it. Roll the app back to the previous commit
    first (schema is additive/forward-compatible), then author a **forward-fix migration** and re-verify with
    `migration list` + `db push --dry-run` before pushing (approval-gated).
-4. **Data incident** → restore from the pre-change manual dump (§3 step 5); treat as an incident (Phase A5 runbook).
+4. **Data incident** → restore from the pre-change manual dump (§3 step 4); treat as an incident (Phase A5 runbook).
    **Without a manual dump there is nothing to restore from** — the Free plan provides no Supabase backup or PITR.
    Supabase Pro adds automated daily backups.
 

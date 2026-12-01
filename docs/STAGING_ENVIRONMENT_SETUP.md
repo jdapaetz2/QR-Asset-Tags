@@ -107,8 +107,9 @@ npx supabase db push
 The guard is the point: it fails if the CLI is still linked to production. It never relinks, never
 pushes, and never runs `migration repair`.
 
-**Re-link to production afterwards** if you need production CLI access, and re-run the guard with the
-production ref.
+**Never relink to production.** Since Engineering Phase E2C the CLI stays linked to staging; Production
+migrations and dumps go through `npm run db:production` without a relink (`docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md`
+§3). Staging can use `npm run db:staging` the same way.
 
 ### 4. Configure Vercel Preview variables
 
