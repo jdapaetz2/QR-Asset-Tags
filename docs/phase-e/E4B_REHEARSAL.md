@@ -79,10 +79,36 @@ Each was settled once, by the right person:
 
 **The work that remains is authoring:** 16 of the 18 drafted pages come from a category template and wait to be prepared from the manual and the customer's rules. Every templated page is counted this way, and the measurements count it apart from exceptions: the clean 100 and 250 runs had 0 exceptions, and 100 and 250 pages to prepare.
 
-## 4. Staging
+## 4. Staging (2026-12-04)
 
-Runs after migration 0043 is applied to staging: the same 25-machine messy package, in the fictional "Synthetic
-Rehearsal Rentals (staging test)". The results are recorded here then.
+The same kind of package, generated for the fictional "Synthetic Rehearsal Rentals (staging test)": 25 machines, the
+reuse shape, `--dirty`, seed 25, a CSV list. It ran through the real CLI (`onboard:staging`) from a clean tree at
+`6ba7a26`, against the staging database over the network. The company name feeds the generator, so the package
+differs slightly from the local one: 29 files, 1.1 MB, 18 machines drafted in 3 model groups, 2 of them with manual
+links.
+
+| Step | Result | Machine time |
+|---|---|---|
+| Preflight with the photo whose name hides its extension | Refused (exit 1), naming the entry; nothing frozen until it was removed | 2.7 s |
+| Preflight | The report and the one customer email (7 questions, as locally); nothing written to the database | 4.1 s |
+| Plan, twice | The same plan hash both times; the plan records the commit | 2.8 s each |
+| Apply stopped after 8 writes | Exit 2: 3 machines and 2 pages written; batch v1 stopped partway | 5.8 s |
+| Apply resumed | Exit 3, because the 12 manual links wait for review. 18 machines, 16 pages and 11 covers (519 KB uploaded); 0 failed, 0 conflicts | 22.6 s |
+| Review of the 2 model groups | Each approval reached only the test organization's own link revision | 5.9 s in all |
+| Apply | The 12 manual links; batch v1 applied; 111 machine checks pass, 0 fail | 8.7 s |
+| Retry | Nothing created; every count unchanged | 4.1 s |
+| Rollback, dry run | Would remove 18 drafts and keep 0 (nobody had edited one) | 18.8 s |
+| Rollback | Removed 18: every count back to zero, as seeded; v1 rolled back | 51.3 s |
+| The same plan again | Batch v2 applied: everything back, reusing the 2 approved link revisions; 111 pass, 0 fail | 28.6 s |
+
+- **Throughout:** no QR row, no public machine, no published page, and no batch row outside the test organization.
+- **Network round trips:** the resumed apply alone took 22.6 s here, against 11.2 s locally for the whole stopped and
+  resumed apply. The rollback checks and deletes item by item, so it is the slowest step.
+- **Found and fixed:** the report's draft-preview links pointed at an older Preview, which lacks the route. They now open
+  the Preview the staging smoke verifies (`f68c319`); re-running `report` rewrote all 21 links.
+- **Left on staging:** version 2's drafts, for the operator's phone check and later rehearsals; `rollback` removes them.
+  Version 1's 11 covers are unreferenced files, left for the orphan process.
+- **Reviews** were recorded as `E4B staging rehearsal (assistant)`: the data is fictional.
 
 ## 5. Limits of this rehearsal
 

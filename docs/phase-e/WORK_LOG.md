@@ -1636,7 +1636,7 @@ E4A ran its migrations and the Production dump through scratch wrappers, kept wi
 
 - **Stop:** E4B starts only when the operator runs it, never automatically.
 
-## E4B — onboarding batch (2026-12-01 to 2026-12-04; local)
+## E4B — onboarding batch (2026-12-01 to 2026-12-04; 0043 on staging)
 
 The operator turns a customer's equipment list and files (25–250 machines) into a review-ready **draft** organization: one consolidated question list for the customer, everything else prepared internally, nothing published, invited, emailed or tagged. The model, commands, rules and recovery are in [ONBOARDING_BATCH.md](ONBOARDING_BATCH.md); Josh's one page is [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md); the measured rehearsal is [E4B_REHEARSAL.md](E4B_REHEARSAL.md).
 
@@ -1648,6 +1648,7 @@ The operator turns a customer's equipment list and files (25–250 machines) int
 | 2026-12-01 | The manual finder may search the library and a reviewed list of makers' manual pages (DECISIONS.md) | "Library + makers' pages (Recommended)" |
 | 2026-12-01 | 0043 goes to Production at the end of E4B: dump, approval, fresh archive; no promotion | "Apply at the end (Recommended)" |
 | 2026-12-04 | The E4B plan (the approval card never appeared) | "Proceed as planned." |
+| 2026-12-04 | Migration 0043 on staging, by its SHA-256 `08198b18b29515f2c592db80f5f25643b4ca237f43b5a9ef35c9f9ce350fd55c` | "I approve applying 0043 to staging" |
 
 ### What was built
 
@@ -1700,6 +1701,9 @@ The operator turns a customer's equipment list and files (25–250 machines) int
    - Package-freeze refusals exit 1 (refused), not 2 (error).
 7. **The staging test organization** is fictional, tracked in the guard's list, and created only by its own insert-only seed script ("Synthetic Rehearsal Rentals (staging test)", 100 tags).
 8. **Measurements** count the page review that every templated page gets by design (`page-seeded`) separately from real exceptions. Otherwise every machine would show as an exception.
+9. **Review links on staging** (found by the staging rehearsal; fixed in `f68c319`). The report's draft-preview links used `NEXT_PUBLIC_SITE_URL` from the staging env file, which names an older Preview without the route.
+   - `reviewBaseUrl` (scripts/lib/onboarding-target.mjs) now points them at the Preview the staging smoke verifies (`QA_BASE_URL`); `ONBOARDING_REVIEW_BASE_URL` overrides it on any target.
+   - Tests in `batch-guard.test.mjs`; ONBOARDING_BATCH.md §7.
 
 ### Gates (2026-12-04)
 
@@ -1716,4 +1720,20 @@ The operator turns a customer's equipment list and files (25–250 machines) int
 | `test:phase-e-showcase-walkthrough` | 7/7 (2.0 min) |
 | `test:e2e` | 108 passed, 0 failed, 8 skipped (2.9 min). The new owner draft preview passes its 3 tests; the skips are `public/photo-formats.spec.ts`, as before |
 | Secret patterns in the added lines | No credential. The generic-key rule's 9 hits are model keys (`bigtex.35sa.12`) and code that names an environment variable, the same shapes as in the last commit |
-| Build (CI's placeholder env, clean worktree), `check:scan-bundle`, `verify:production-config` | Run on the commit; recorded with the staging rollout |
+| Clean worktree at `6ba7a26` (`npm ci`) | `verify:production-config`: 0 fail, 5 pass, 3 warnings for values unset in a local shell. Build with CI's placeholder env: pass, with the new owner preview route. `check:scan-bundle`: ok. `npm test`: 239 files, 3,163 passed, 1 skipped |
+| `f68c319` (the review-link fix) | Lint, typecheck; `npm test`: 239 files, 3,166 passed, 1 skipped |
+
+### Staging rollout (2026-12-04)
+
+| Step | Result |
+|---|---|
+| Read-only preflight | Clean: the staging probe row present; latest migrations 0042, 0041, 0040; 24 triggers, none unexpected; no 0043 object yet; `org_document_content` blind to the owner, with 0042's grants |
+| 0043 | The dry run listed only `0043_onboarding_batches.sql`. Applied at 19:56 UTC with the project's CLI (`--db-url`, redacted), after checking the file still had the approved SHA-256 and the tree was clean at `6ba7a26` |
+| Post-check (read-only) | PASS. Latest 0043; 24 triggers. Both tables have RLS on and no policies, are closed to anon and authenticated, and are open to the service role. Both partial unique indexes and the 4 constraints are present; the old one-row-per-plan constraint is not. The lease functions are service-role only, with a pinned search path. `org_document_content` answers the owner, with 0042's grants |
+| Push | `324fc30..6ba7a26`, then the review-link fix `6ba7a26..f68c319`. The staging Preview served `6ba7a26`, then `f68c319` (`/api/version`) |
+| Test organization | `npm run onboard:seed-rehearsal-org -- --confirm` created "Synthetic Rehearsal Rentals (staging test)" (Standard, 100 tags); every count zero |
+| The 25-machine messy rehearsal | As locally: refusal, preflight, plan, interrupted and resumed apply, review, links, report, retry, rollback to as-seeded, and the same plan again as version 2; 111 machine checks pass, 0 fail. Measured in [E4B_REHEARSAL.md](E4B_REHEARSAL.md) §4 |
+| `smoke:staging` | 29 checks: 28 pass, 0 fail, 1 skipped (the email check the browser cannot observe). Run twice; the second run against the Preview confirmed to serve `6ba7a26` before and after |
+
+- **Reviews in the rehearsal** were recorded as `E4B staging rehearsal (assistant)`: the data is fictional, and each approval reached only the test organization's own link revision.
+- **Left on staging:** version 2's drafts in the test organization (18 private machines, unpublished pages, no QR rows), for the operator's phone check and later rehearsals. `rollback` removes them.
