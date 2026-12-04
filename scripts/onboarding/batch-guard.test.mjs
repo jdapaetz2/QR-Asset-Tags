@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { ONBOARDING_TEST_ORGS, onboardingRefusal } from "../lib/onboarding-target.mjs";
+import { ONBOARDING_TEST_ORGS, onboardingRefusal, reviewBaseUrl } from "../lib/onboarding-target.mjs";
 import { PROTECTED } from "../lib/qa-targets.mjs";
 
 // Engineering Phase E4B structural checks for the onboarding batch: the runner guards the target before any TypeScript
@@ -117,5 +117,31 @@ describe("onboardingRefusal", () => {
   it("refuses a missing organization or id", () => {
     expect(onboardingRefusal({ target: "local", organizationId: "nope", organization: null })).toMatch(/--org/);
     expect(onboardingRefusal({ target: "local", organizationId: ORG, organization: null })).toMatch(/no such organization/);
+  });
+});
+
+describe("reviewBaseUrl: where the report's draft-preview links point", () => {
+  // Fictional hosts only.
+  const STAGING_PREVIEW = "https://example-git-phase-e.vercel.app";
+  const OLD_PREVIEW = "https://example-git-older-branch.vercel.app";
+  const SITE = "https://site.example.com";
+
+  it("staging: the Preview the staging smoke verifies, not an older one named by NEXT_PUBLIC_SITE_URL", () => {
+    expect(reviewBaseUrl("staging", { QA_BASE_URL: STAGING_PREVIEW, NEXT_PUBLIC_SITE_URL: OLD_PREVIEW })).toBe(STAGING_PREVIEW);
+    expect(reviewBaseUrl("staging", { QA_BASE_URL: " ", NEXT_PUBLIC_SITE_URL: OLD_PREVIEW })).toBe(OLD_PREVIEW);
+    expect(reviewBaseUrl("staging", {})).toBeNull();
+  });
+
+  it("production: the site itself; locally: the dev server", () => {
+    expect(reviewBaseUrl("production", { QA_BASE_URL: STAGING_PREVIEW, NEXT_PUBLIC_SITE_URL: SITE })).toBe(SITE);
+    expect(reviewBaseUrl("production", {})).toBeNull();
+    expect(reviewBaseUrl("local", {})).toBe("http://localhost:3000");
+    expect(reviewBaseUrl("local", { ONBOARDING_SITE_URL: "http://127.0.0.1:3100" })).toBe("http://127.0.0.1:3100");
+  });
+
+  it("ONBOARDING_REVIEW_BASE_URL wins on every target", () => {
+    for (const target of ["local", "staging", "production"]) {
+      expect(reviewBaseUrl(target, { ONBOARDING_REVIEW_BASE_URL: SITE, QA_BASE_URL: STAGING_PREVIEW, NEXT_PUBLIC_SITE_URL: OLD_PREVIEW })).toBe(SITE);
+    }
   });
 });

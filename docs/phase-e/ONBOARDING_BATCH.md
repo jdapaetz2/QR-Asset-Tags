@@ -141,6 +141,11 @@ manual, page text, return checklist, support contact). Each group and machine li
 (`/owner/organizations/<org>/assets/<asset>/preview`): the scan page's own view, inert. Automation cannot certify
 operating or safety information.
 
+The links open the app that runs against the target's database: the site itself on Production; on staging, the
+Preview in `QA_BASE_URL` (the one the staging smoke verifies; `NEXT_PUBLIC_SITE_URL` in the staging env file can name
+an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW_BASE_URL` overrides this on any target
+(`reviewBaseUrl`, scripts/lib/onboarding-target.mjs). Re-run `report` to rewrite the links.
+
 ## 8. Recovery
 
 - **Interrupted or aborted:** run `apply` again; the same version resumes from the ledger. Unattached uploads go to

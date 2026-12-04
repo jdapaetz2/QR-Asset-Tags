@@ -46,17 +46,30 @@ export function onboardingRefusal({ target, organizationId, organization }) {
   return null;
 }
 
-/** A service-role client for the target, after the target check. */
+/**
+ * Where the report's draft-preview links point: the app that runs against the target's database.
+ * ONBOARDING_REVIEW_BASE_URL wins on every target. Then: locally, the dev server; on staging, QA_BASE_URL, the
+ * Preview the staging smoke proves is backed by the staging database (NEXT_PUBLIC_SITE_URL in the staging env file
+ * can name an older Preview that lacks the route); on Production, the site itself.
+ */
+export function reviewBaseUrl(target, env = process.env) {
+  const pick = (...values) => values.map((v) => String(v ?? "").trim()).find(Boolean) ?? null;
+  if (target === "local") return pick(env.ONBOARDING_REVIEW_BASE_URL, env.ONBOARDING_SITE_URL, "http://localhost:3000");
+  if (target === "staging") return pick(env.ONBOARDING_REVIEW_BASE_URL, env.QA_BASE_URL, env.NEXT_PUBLIC_SITE_URL);
+  return pick(env.ONBOARDING_REVIEW_BASE_URL, env.NEXT_PUBLIC_SITE_URL);
+}
+
+/** A service-role client for the target, after the target check, and where its review links point. */
 export function connectTarget(target, { repoRoot, env = process.env } = {}) {
   if (target === "local") {
     const status = readLocalStackStatus(repoRoot);
-    return { supabase: client(status.apiUrl, status.serviceRoleKey), siteUrl: env.ONBOARDING_SITE_URL ?? "http://localhost:3000" };
+    return { supabase: client(status.apiUrl, status.serviceRoleKey), reviewBaseUrl: reviewBaseUrl(target, env) };
   }
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = env.SUPABASE_SERVICE_ROLE_KEY ?? "";
   if (!supabaseUrl || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required (never printed)");
   assertTarget(target, { supabaseUrl, expectedStagingRef: STAGING_REF });
-  return { supabase: client(supabaseUrl, key), siteUrl: env.NEXT_PUBLIC_SITE_URL ?? null };
+  return { supabase: client(supabaseUrl, key), reviewBaseUrl: reviewBaseUrl(target, env) };
 }
 
 function client(url, key) {

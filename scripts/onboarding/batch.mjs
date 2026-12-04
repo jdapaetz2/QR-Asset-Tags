@@ -77,7 +77,7 @@ async function main() {
   const batchDir = batchDirFor(company, flags);
   const organizationId = organizationFor(batchDir, target, flags);
 
-  const { supabase, siteUrl } = connectTarget(target, { repoRoot: REPO });
+  const { supabase, reviewBaseUrl } = connectTarget(target, { repoRoot: REPO });
   const { data: organization, error } = await supabase
     .from("organizations")
     .select("id, name, slug, status, plan_key")
@@ -106,7 +106,7 @@ async function main() {
       supabase,
       git,
       flags,
-      reviewBaseUrl: process.env.ONBOARDING_REVIEW_BASE_URL ?? siteUrl ?? null,
+      reviewBaseUrl,
       log,
     });
   } catch (err) {
