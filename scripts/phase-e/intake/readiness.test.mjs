@@ -91,6 +91,17 @@ describe("asset rules", () => {
     expect(r.assets.every((a) => !a.draftImport)).toBe(true);
   });
 
+  it("asks about a unit number typed with a look-alike character, and holds only that one back", () => {
+    const r = assessIntake(base({ assets: [{ ...GOOD_ASSET, "asset.code": "EX-1" }, { ...GOOD_ASSET, "asset.code": "EX-１" }] }), { prepared: PREPARED_CLEARED });
+    const plain = asset(r, "EX-1");
+    const odd = asset(r, "EX-１");
+    expect(codes(odd.own)).toContain("code-lookalike:customer");
+    expect(odd.own.find((x) => x.code === "code-lookalike").message).toMatch(/^EX-１: looks like EX-1 on your list/);
+    expect(odd.draftImport).toBe(false);
+    expect(codes(plain.own)).not.toContain("code-lookalike:customer");
+    expect(plain.draftImport).toBe(true);
+  });
+
   it("asks to confirm a code stored as a number before tags, and holds it out of the draft import", () => {
     const r = assessIntake(base({ assets: [{ values: { ...GOOD_ASSET, "asset.code": "412" }, numeric: { "asset.code": true } }] }), { prepared: PREPARED_CLEARED });
     expect(codes(r.assets[0].own)).toContain("code-number:customer");
@@ -245,6 +256,24 @@ describe("model rules", () => {
     const messages = r.upload.reasons.map((x) => x.message);
     expect(messages).toContain("inbox\\fleet.xls: an old Excel or text export the check can't read. Open it in Excel, Save As .xlsx into inbox\\, then run the check again.");
     expect(messages.some((m) => m.startsWith("inbox\\Company\\rules.docx: a document the app can't show. Copy what renters need onto the CALL SHEET"))).toBe(true);
+  });
+
+  it("lists what the inbox listing refused as Mulemark's, and never counts it as a file that's there (E4B)", () => {
+    const refused = [
+      { path: "Photos/00412/IMG_2.jpg ", bytes: 0, refused: "inbox-unsafe-name", why: "a dot or a space at the end" },
+      { path: "Photos/00999/a.jpg.", bytes: 0, refused: "inbox-unsafe-name", why: "a dot or a space at the end" },
+      { path: "Company/logo<U+202E>gnp.exe", bytes: 0, refused: "inbox-unsafe-name", why: "an invisible or text-direction character" },
+      { path: "Model documents/Big Tex 35SA", bytes: 0, refused: "inbox-link" },
+      { path: "Model documents/pipe", bytes: 0, refused: "inbox-not-a-file" },
+    ];
+    const r = assessIntake(base({ assets: [{ ...GOOD_ASSET, "asset.photo": null }] }), { upload: refused, prepared: PREPARED_CLEARED });
+    expect(codes(r.upload.reasons)).toEqual(["inbox-unsafe-name:mulemark", "inbox-unsafe-name:mulemark", "inbox-unsafe-name:mulemark", "inbox-link:mulemark", "inbox-not-a-file:mulemark"]);
+    const messages = r.upload.reasons.map((x) => x.message);
+    expect(messages[2]).toBe(String.raw`inbox\Company\logo<U+202E>gnp.exe: its name has an invisible or text-direction character, so it wasn't read. Rename it to a plain name, then run the check again.`);
+    expect(messages[3]).toBe(String.raw`inbox\Model documents\Big Tex 35SA is a link to somewhere else (a shortcut, junction or symbolic link), so it wasn't read. Save the real file in inbox\ instead.`);
+    expect(messages[4]).toBe(String.raw`inbox\Model documents\pipe isn't a normal file or folder, so it wasn't read. Remove it from inbox\.`);
+    // Never indexed: no stray-folder item for Photos\00999\, and the machine's only photo, refused, isn't counted.
+    expect(codes(asset(r).own)).toEqual(["no-photo:warning"]);
   });
 
   it("asks once to confirm plain-number unit numbers while the fill's note is there, and stops when it's deleted", () => {

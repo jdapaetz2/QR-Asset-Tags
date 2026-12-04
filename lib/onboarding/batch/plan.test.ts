@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+
+import { assetIdFor, pageIdFor, uuidV5 } from "@/lib/onboarding/batch/ids";
+import { buildPlan, pageTemplateForCategory, type ContractManifest, type PlanInputs } from "@/lib/onboarding/batch/plan";
+import type { OrgSnapshot, SnapshotAsset } from "@/lib/onboarding/batch/snapshot";
+import { IMPORT_COLUMNS } from "@/lib/onboarding/import";
+import { planHash } from "@/scripts/lib/content-library.mjs";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const SHA = (n: number) => n.toString(16).padStart(64, "0");
+
+function csv(rows: Partial<Record<(typeof IMPORT_COLUMNS)[number], string>>[]): string {
+  return [IMPORT_COLUMNS.join(","), ...rows.map((r) => IMPORT_COLUMNS.map((c) => r[c] ?? "").join(","))].join("\n") + "\n";
+}
+
+function snapshot(overrides: Partial<OrgSnapshot> = {}): OrgSnapshot {
+  return {
+    organization: { id: ORG, name: "Synthetic Rentals", slug: "synthetic-rentals", status: "active", plan_key: "standard", asset_limit: 100, support_phone: "604-555-0100", support_email: "rentals@example.com" },
+    assets: [],
+    pages: [],
+    documents: [],
+    qrAssetIds: [],
+    orgTemplates: new Map(),
+    categoryDefaults: [],
+    categories: [],
+    people: [],
+    tenantRevisions: [],
+    libraryRevisions: [],
+    ...overrides,
+  };
+}
+
+const MANIFEST: ContractManifest = {
+  organization: { name: "Synthetic Rentals" },
+  sources: [
+    { source_id: "src-35sa-manual", kind: "oem-manual", title: "Big Tex 35SA manual", url: "https://www.bigtextrailers.com/manual.pdf", rights: { status: "unknown", redistribution: "link-only" } },
+    { source_id: "src-e20-manual", kind: "customer-file", title: "E20 manual.pdf", rights: { status: "unknown", redistribution: "public-host" } },
+    { source_id: "src-photos-00101", kind: "photo", title: "Photos/00101/", rights: { status: "customer-supplied", redistribution: "public-host" } },
+  ],
+  models: [
+    { model_key: "bigtex.35sa", manufacturer: "Big Tex", model: "35SA", category: "Utility trailer", manual: { source_id: "src-35sa-manual", delivery: "link" }, review: { status: "READY_WITH_WARNINGS" } },
+    { model_key: "bobcat.e20", manufacturer: "Bobcat", model: "E20", category: "Compact excavator", manual: { source_id: "src-e20-manual", delivery: "hosted" }, review: { status: "READY" } },
+  ],
+  assets: [
+    { asset_code: "00101", model_key: "bigtex.35sa", qr: { create: true }, photo: { source_id: "src-photos-00101" }, review: { status: "READY_WITH_WARNINGS" } },
+    { asset_code: "00102", model_key: "bigtex.35sa", qr: { create: true }, review: { status: "READY_WITH_WARNINGS" } },
+    { asset_code: "EX-1", model_key: "bobcat.e20", qr: { create: false }, review: { status: "READY" } },
+  ],
+};
+
+const IMPORT = csv([
+  { asset_code: "00101", asset_name: "Trailer 101", category: "Utility trailer", make: "Big Tex", model: "35SA", publish_asset: "true" },
+  { asset_code: "00102", asset_name: "Trailer 102", category: "Utility trailer", make: "Big Tex", model: "35SA" },
+  { asset_code: "EX-1", asset_name: "Excavator 1", category: "Compact excavator", make: "Bobcat", model: "E20" },
+]);
+
+const FILES = [
+  { path: "inbox/Photos/00101/IMG_1.jpg", role: "inbox", bytes: 1000, sha256: SHA(1) },
+  { path: "inbox/Model documents/Bobcat E20/E20 manual.pdf", role: "inbox", bytes: 2000, sha256: SHA(2) },
+];
+
+function inputs(over: Partial<PlanInputs> = {}): PlanInputs {
+  return {
+    target: "local",
+    organizationId: ORG,
+    intakeRef: "synthetic-rentals/batch-1",
+    packageSha256: SHA(99),
+    packageFiles: FILES,
+    manifest: MANIFEST,
+    importCsv: IMPORT,
+    snapshot: snapshot(),
+    commit: null,
+    retrievedAt: "2026-12-04T00:00:00Z",
+    ...over,
+  };
+}
+
+describe("buildPlan", () => {
+  it("drafts every valid machine with deterministic ids, private and unpublished, whatever the file asks", () => {
+    const plan = buildPlan(inputs());
+    expect(plan.counts).toMatchObject({ machines: 3, create: 3, conflict: 0, skip: 0, models: 2 });
+    const a = plan.assets.find((x) => x.code === "00101")!;
+    expect(a.target_id).toBe(assetIdFor(ORG, "00101"));
+    expect(a.values).toMatchObject({ organization_id: ORG, asset_code: "00101", public_status: "private" });
+    expect(a.page?.values.is_published).toBe(false);
+    expect(a.page?.target_id).toBe(pageIdFor(ORG, "00101"));
+    expect(a.cover).toMatchObject({ package_path: "inbox/Photos/00101/IMG_1.jpg", sha256: SHA(1) });
+  });
+
+  it("is reproducible: the same inputs give the same plan hash", () => {
+    expect(planHash(buildPlan(inputs()))).toBe(planHash(buildPlan(inputs())));
+  });
+
+  it("stays the same after a partial apply (the batch's own rows and categories do not change it)", () => {
+    const before = buildPlan(inputs());
+    const created: SnapshotAsset[] = before.assets.map((a) => ({
+      id: a.target_id,
+      asset_code: a.code,
+      asset_name: String(a.values.asset_name),
+      make: null,
+      model: null,
+      category: String(a.values.category),
+      public_status: "private",
+      archived_at: null,
+      cover_image_url: null,
+      serial_number: null,
+      year: null,
+      updated_at: "2026-12-04T00:00:00Z",
+    }));
+    const after = buildPlan(
+      inputs({
+        snapshot: snapshot({
+          assets: created,
+          categories: ["Utility trailer", "Compact excavator"],
+          pages: [{ id: pageIdFor(ORG, "00101"), asset_id: assetIdFor(ORG, "00101"), updated_at: "2026-12-04T00:00:00Z" }],
+        }),
+      })
+    );
+    expect(planHash(after)).toBe(planHash(before));
+  });
+
+  it("an exact code that exists and is not the batch's own is a conflict, unless adopted", () => {
+    const foreign = { id: "99999999-9999-4999-8999-999999999999", asset_code: "EX-1", asset_name: "Old", make: null, model: null, category: null, public_status: "public", archived_at: null, cover_image_url: null, serial_number: null, year: null, updated_at: "x" };
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [foreign] }) }));
+    expect(plan.assets.find((a) => a.code === "EX-1")).toMatchObject({ action: "conflict", review_state: "MULEMARK_REVIEW" });
+    const adopted = buildPlan(inputs({ snapshot: snapshot({ assets: [foreign] }), adopt: ["EX-1"] }));
+    expect(adopted.assets.find((a) => a.code === "EX-1")).toMatchObject({ action: "adopt", target_id: foreign.id });
+  });
+
+  it("a near-match is never auto-corrected: skipped for review until confirmed", () => {
+    const foreign = { id: "99999999-9999-4999-8999-999999999999", asset_code: "ex-1", asset_name: "Old", make: null, model: null, category: null, public_status: "private", archived_at: null, cover_image_url: null, serial_number: null, year: null, updated_at: "x" };
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [foreign] }) }));
+    const row = plan.assets.find((a) => a.code === "EX-1")!;
+    expect(row.action).toBe("skip");
+    expect(row.reasons.map((r) => r.code)).toContain("code-near-match");
+    expect(buildPlan(inputs({ snapshot: snapshot({ assets: [foreign] }), distinct: ["EX-1"] })).assets.find((a) => a.code === "EX-1")?.action).toBe("create");
+  });
+
+  it("a look-alike of another code in the same list waits for the customer; the plain one is drafted", () => {
+    const withTwin = csv([
+      { asset_code: "EX-1", asset_name: "Excavator 1", category: "Compact excavator", make: "Bobcat", model: "E20" },
+      { asset_code: "EX-１", asset_name: "Excavator 1b", category: "Compact excavator", make: "Bobcat", model: "E20" },
+    ]);
+    const plan = buildPlan(inputs({ importCsv: withTwin }));
+    expect(plan.assets.find((a) => a.code === "EX-1")?.action).toBe("create");
+    const odd = plan.assets.find((a) => a.code === "EX-１")!;
+    expect(odd).toMatchObject({ action: "skip", review_state: "CUSTOMER_INPUT_REQUIRED" });
+    expect(odd.reasons.map((r) => r.code)).toContain("code-lookalike");
+    expect(buildPlan(inputs({ importCsv: withTwin, distinct: ["EX-１"] })).assets.find((a) => a.code === "EX-１")?.action).toBe("create");
+  });
+
+  it("counts tags against the plan's coverage and blocks the organization on a shortfall", () => {
+    const plan = buildPlan(inputs({ snapshot: snapshot({ organization: { ...snapshot().organization, asset_limit: 1 } }) }));
+    expect(plan.tags).toMatchObject({ requested: 2, limit: 1, remaining: 1, shortfall: 1 });
+    expect(plan.organization_reasons.map((r) => r.code)).toContain("plan-coverage-short");
+    expect(plan.organization_reasons.find((r) => r.code === "plan-coverage-short")?.message).toMatch(/needs 2 new tags; the plan covers 1 more \(1 short\)/);
+  });
+
+  it("one manual per model group: a link for the maker's copy, a staff-only hosted file without a rights basis", () => {
+    const plan = buildPlan(inputs());
+    const trailer = plan.models.find((m) => m.model_key === "bigtex.35sa")!;
+    const excavator = plan.models.find((m) => m.model_key === "bobcat.e20")!;
+    expect(trailer.manual).toMatchObject({ kind: "link", url: "https://www.bigtextrailers.com/manual.pdf", visibility: "public" });
+    expect(excavator.manual).toMatchObject({ kind: "hosted", package_path: "inbox/Model documents/Bobcat E20/E20 manual.pdf", visibility: "private" });
+    expect(excavator.reasons.map((r) => r.code)).toContain("manual-staff-only");
+    // Two trailers share one link revision: two document links, one ingest key.
+    const docs = plan.documents.filter((d) => d.model_key === "bigtex.35sa");
+    expect(docs.map((d) => d.asset_id).sort()).toEqual([assetIdFor(ORG, "00101"), assetIdFor(ORG, "00102")].sort());
+  });
+
+  it("a package for another company stops the whole batch", () => {
+    const plan = buildPlan(inputs({ manifest: { ...MANIFEST, organization: { name: "Another Rentals" } } }));
+    expect(plan.organization_reasons.find((r) => r.code === "organization-mismatch")?.severity).toBe("blocker");
+  });
+
+  it("refuses codes with hidden characters through the shared importer validation", () => {
+    const plan = buildPlan(inputs({ importCsv: csv([{ asset_code: "EX‮1", asset_name: "Spoof", category: "Compact excavator" }]) }));
+    expect(plan.assets[0]).toMatchObject({ action: "skip" });
+    expect(plan.assets[0].reasons[0].message).toMatch(/hidden or control character/);
+  });
+
+  it("lists categories new to the organization", () => {
+    expect(buildPlan(inputs()).new_categories.sort()).toEqual(["Compact excavator", "Utility trailer"]);
+    expect(buildPlan(inputs({ snapshot: snapshot({ assets: [{ id: "x", asset_code: "Z", asset_name: "z", make: null, model: null, category: "Utility trailer", public_status: "private", archived_at: null, cover_image_url: null, serial_number: null, year: null, updated_at: "x" }] }) })).new_categories).toEqual(["Compact excavator"]);
+  });
+});
+
+describe("pageTemplateForCategory", () => {
+  it("maps categories to the page templates the app has", () => {
+    expect(pageTemplateForCategory("Utility trailer")).toBe("utility_trailer");
+    expect(pageTemplateForCategory("Scissor lift")).toBe("scissor_lift");
+    expect(pageTemplateForCategory("Skid steer")).toBe("skid_steer");
+    expect(pageTemplateForCategory("Widget")).toBeNull();
+  });
+});
+
+describe("uuidV5", () => {
+  it("is RFC 4122 version 5 and stable", () => {
+    const id = uuidV5("asset:x");
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(uuidV5("asset:x")).toBe(id);
+    expect(uuidV5("asset:y")).not.toBe(id);
+    // The DNS namespace test vector from RFC 4122 / common implementations.
+    expect(uuidV5("www.example.com", "6ba7b810-9dad-11d1-80b4-00c04fd430c8")).toBe("2ed6657d-e927-568b-95e1-2665a8aea6a2");
+  });
+});

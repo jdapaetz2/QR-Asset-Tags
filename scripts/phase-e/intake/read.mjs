@@ -4,7 +4,11 @@
  *
  * Untrusted input rules (the customer's list is untrusted; so is anything pasted from it into the workbook):
  *  - The .xlsx is checked from its ZIP directory before parsing (zip.mjs inspectWorkbookZip): macros refuse the file,
- *    size and unpack caps apply, external links are noted and never opened.
+ *    size and unpack caps apply, external links are noted and never opened. Then every part is really unpacked under
+ *    those caps and re-packed (zip.mjs safeWorkbookBuffer), so exceljs never inflates anything unmeasured. A CSV over
+ *    10 MB is refused before it is decoded. Refusals are Errors with a code (zip-…, csv-too-large, no-visible-sheet).
+ *  - Hidden sheets are never read silently: a customer's list is read from its first visible sheet, the hidden ones are
+ *    named in a reader note (no visible sheet: refused), and hidden rows and columns are read like the rest but named.
  *  - Formulas are never evaluated. A formula in an input cell is flagged and its value held back; error cells are
  *    flagged, and so are dates outside the CALL SHEET's date fields. Hyperlinks keep only http(s) targets.
  *  - A value that would run as a formula when opened in a spreadsheet (= + - @ ...) is held back, except phone-shaped
@@ -14,7 +18,8 @@
  */
 import { createRequire } from "node:module";
 
-import { decodeCsv, isPhoneShaped, looksLikeFormula, parseCsv } from "./csv.mjs";
+import { rangeSummary } from "./codes.mjs";
+import { CSV_MAX_BYTES, decodeCsv, isPhoneShaped, looksLikeFormula, parseCsv } from "./csv.mjs";
 import {
   ASSET_COLUMNS,
   COMPANY_SECTIONS,
@@ -27,9 +32,41 @@ import {
   normalizeHeader,
 } from "./field-mapping.mjs";
 import { KIT, LISTS, UNKNOWN } from "./kit-config.mjs";
-import { inspectWorkbookZip } from "./zip.mjs";
+import { inspectWorkbookZip, safeWorkbookBuffer } from "./zip.mjs";
 
 const require = createRequire(import.meta.url);
+
+/** A file the reader refuses: "<file> was not read: <why>", with a code for tools. */
+const refusal = (file, code, detail) => Object.assign(new Error(`${file} was not read: ${detail}`), { code });
+
+/**
+ * Open untrusted .xlsx bytes in exceljs: the ZIP directory checks first (macros, declared sizes), then the real
+ * unpacking under the caps, and only the re-packed bytes are parsed. Returns { wb, notes }.
+ */
+async function openWorkbook(buffer, file) {
+  const check = inspectWorkbookZip(buffer);
+  if (!check.ok) throw refusal(file, check.codes[0] ?? "workbook-refused", check.problems.join(" "));
+  let safe;
+  try {
+    safe = safeWorkbookBuffer(buffer);
+  } catch (error) {
+    throw refusal(file, error.code ?? "zip-unreadable", error.message);
+  }
+  const ExcelJS = require("exceljs");
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(safe);
+  return { wb, notes: [...check.notes] };
+}
+
+const isHidden = (ws) => ws.state === "hidden" || ws.state === "veryHidden";
+const sheetLabel = (ws) => `"${ws.name}"${ws.state === "veryHidden" ? " (very hidden)" : ""}`;
+
+/** Spreadsheet column letters: 1 = A, 27 = AA. */
+function colLetter(n) {
+  let s = "";
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+}
 
 const COMPANY_FIELDS = COMPANY_SECTIONS.flatMap((s) => s.fields);
 const FREE_TEXT_KEYS = new Set([
@@ -225,16 +262,21 @@ function workbookVersion(wb) {
   return null;
 }
 
-/** Read a filled intake workbook (.xlsx bytes). Refuses unsafe files with an Error listing the problems. */
+/**
+ * Read a filled intake workbook (.xlsx bytes). Refuses unsafe files with an Error listing the problems (and a code).
+ * Its tabs are found by name, hidden or not; a hidden tab or any other hidden sheet is named in a reader note.
+ */
 export async function readWorkbook(buffer, { file = "workbook.xlsx" } = {}) {
-  const check = inspectWorkbookZip(buffer);
-  if (!check.ok) throw new Error(`${file} was not read: ${check.problems.join(" ")}`);
-  const ExcelJS = require("exceljs");
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
+  const { wb, notes } = await openWorkbook(buffer, file);
   const version = workbookVersion(wb);
-  const intake = newIntake({ source: "xlsx", file, workbook_version: version, mapping_version: KIT.mappingVersion, notes: check.notes });
+  const intake = newIntake({ source: "xlsx", file, workbook_version: version, mapping_version: KIT.mappingVersion, notes });
   if (version && version !== KIT.workbookVersion) intake.issues.push({ kind: "version", detail: `Workbook version ${version}; this reader expects ${KIT.workbookVersion}. Labels were matched by name.` });
+  const kitTabs = new Set(Object.values(TABS).map(normalizeHeader));
+  const hidden = wb.worksheets.filter(isHidden);
+  const hiddenTabs = hidden.filter((ws) => kitTabs.has(normalizeHeader(ws.name)));
+  const hiddenOther = hidden.filter((ws) => !kitTabs.has(normalizeHeader(ws.name)));
+  if (hiddenTabs.length) intake.meta.notes.push(`Hidden tabs, read as usual: ${hiddenTabs.map(sheetLabel).join(", ")}. Unhide them in Excel to see what was checked.`);
+  if (hiddenOther.length) intake.meta.notes.push(`Hidden sheets, not read: ${hiddenOther.map(sheetLabel).join(", ")}. Nothing on them is used.`);
   const tab = (name) => wb.getWorksheet(name) ?? wb.worksheets.find((w) => normalizeHeader(w.name) === normalizeHeader(name));
 
   const company = tab(TABS.company);
@@ -322,26 +364,36 @@ function mostCommon(values) {
 }
 
 /**
- * A customer's own equipment list (CSV bytes, or .xlsx bytes: first sheet). Columns are matched through the alias list,
- * and the header row may sit below a few title lines; nothing is guessed: unmapped columns are reported.
+ * A customer's own equipment list (CSV bytes, or .xlsx bytes: its first visible sheet). Columns are matched through the
+ * alias list, and the header row may sit below a few title lines; nothing is guessed: unmapped columns are reported.
+ * Each machine keeps its row in their list (`row`; meta.sheet and meta.sheet_count say which sheet, for the questions).
  *
  * Machines are grouped into MODELS rows by make and model, ignoring case, spaces and punctuation in the model (the most
  * common spelling names the row). A machine with a make but no model gets no model (it becomes a question), with the
  * make kept in its notes; a category that looks like a rental-software code (TRL-UTIL) isn't used. The merges and the
- * codes left out are reported in meta, for the fill's report.
+ * codes left out are reported in meta, for the fill's report. Hidden sheets, rows and columns are named in meta.notes.
  */
 export async function readFleetExport(buffer, { file = "fleet.csv" } = {}) {
   const intake = newIntake({ source: "fleet", file, workbook_version: null, mapping_version: KIT.mappingVersion, notes: [] });
   const fields = [...ASSET_COLUMNS, ...MODEL_COLUMNS.filter((f) => f.key === "model.make" || f.key === "model.model")];
   let rows;
   let numericCells = new Set();
+  let sheet = null;
   if (/\.xlsx$/i.test(file)) {
-    const check = inspectWorkbookZip(buffer);
-    if (!check.ok) throw new Error(`${file} was not read: ${check.problems.join(" ")}`);
-    const ExcelJS = require("exceljs");
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buffer);
-    const ws = wb.worksheets[0];
+    const { wb, notes } = await openWorkbook(buffer, file);
+    intake.meta.notes.push(...notes);
+    // Never the first sheet blindly: a hidden one is skipped, and every hidden sheet is named.
+    const sheets = wb.worksheets;
+    const ws = sheets.find((w) => !isHidden(w));
+    if (!ws) throw refusal(file, "no-visible-sheet", `every sheet in it is hidden (${sheets.map(sheetLabel).join(", ") || "none"}). Ask the customer for the list with its sheet showing.`);
+    const hidden = sheets.filter(isHidden);
+    if (hidden.length) {
+      const which = sheets.indexOf(ws) > 0 ? `Their list's first sheet is hidden, so the first visible one, "${ws.name}", was read.` : `Read the sheet "${ws.name}".`;
+      intake.meta.notes.push(`${which} Hidden sheets, not read: ${hidden.map(sheetLabel).join(", ")}. Check with the customer that "${ws.name}" holds their whole list.`);
+    }
+    intake.meta.sheet = ws.name;
+    intake.meta.sheet_count = sheets.length;
+    sheet = ws;
     rows = [];
     for (let r = 1; r <= ws.rowCount; r++) {
       const cells = rowCells(ws, r);
@@ -355,7 +407,10 @@ export async function readFleetExport(buffer, { file = "fleet.csv" } = {}) {
       rows.push(row);
     }
   } else {
+    if (buffer.length > CSV_MAX_BYTES) throw refusal(file, "csv-too-large", `it's ${buffer.length} bytes, and a CSV list may be up to ${CSV_MAX_BYTES} (10 MB). Ask the customer for the machines only, or for an Excel file.`);
     rows = parseCsv(decodeCsv(buffer));
+    intake.meta.sheet = null;
+    intake.meta.sheet_count = 1;
   }
 
   // The header row: the first of the top lines with a unit-number column.
@@ -364,6 +419,19 @@ export async function readFleetExport(buffer, { file = "fleet.csv" } = {}) {
   if (skip < 0) throw new Error(`${file}: no header row with a unit number column (like "Unit #" or "Equipment ID") in its first ${HEADER_SEARCH_ROWS} lines.`);
   if (skip > 0) intake.meta.notes.push(`Skipped ${skip} line${skip === 1 ? "" : "s"} above the header row.`);
   const codeCol = rows[skip].findIndex((h) => codeHeaders.has(normalizeHeader(h)));
+  if (sheet) {
+    // Hidden rows and columns (filtered out, grouped, or hidden by hand) are read like the rest, never dropped: named.
+    const filled = (row, c) => String(row?.[c - 1] ?? "") !== "";
+    const hiddenRows = [];
+    for (let r = skip + 1; r <= rows.length; r++) if (sheet.getRow(r).hidden && rows[r - 1].some((v) => v !== "")) hiddenRows.push(r);
+    const width = rows.slice(skip).reduce((w, row) => Math.max(w, row.length), 0);
+    const hiddenCols = [];
+    for (let c = 1; c <= width; c++) if (sheet.getColumn(c).hidden && rows.slice(skip).some((row) => filled(row, c))) hiddenCols.push(c);
+    const parts = [];
+    if (hiddenRows.length) parts.push(`${hiddenRows.length === 1 ? "row" : "rows"} ${rangeSummary(hiddenRows)}`);
+    if (hiddenCols.length) parts.push(`${hiddenCols.length === 1 ? "column" : "columns"} ${hiddenCols.map((c) => (filled(rows[skip], c) ? `${colLetter(c)} ("${rows[skip][c - 1]}")` : colLetter(c))).join(", ")}`);
+    if (parts.length) intake.meta.notes.push(`Hidden in their list, and read like the rest: ${parts.join("; ")}. Ask the customer whether what's hidden belongs on the list.`);
+  }
 
   const read = [];
   intake.meta.unmapped_columns = csvTable(intake, rows, fields, read, "fleet export", FLEET_ALIASES, skip);

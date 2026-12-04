@@ -146,6 +146,10 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
   - **The Production rollback point after 0042** is the fresh Production package taken right after 0042 is applied,
     before any library link (`CONTENT_LIBRARY.md` §7): `northridge-production-20261201T002025Z`, manifest `1bb71fc4…`
     (2026-12-01). The reset tool's `restore` manifests also need a package under the current graph.
+  - **E4B (0043) changes the graph again**, to `89ad4454…` (two new organization-scoped tables, the onboarding batch
+    ledger). Packages taken under `a91a7c6d…` (0001–0042, including both 2026-12-01 Production packages) then restore
+    the same way: into a copy reset to their own migrations, then migrated forward. A fresh Production package taken
+    right after 0043 is applied becomes the rollback point.
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).

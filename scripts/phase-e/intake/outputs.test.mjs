@@ -6,8 +6,12 @@
  *    conservatively (never shareable across organizations), carries the batch's measurements and holds no real names;
  *  - the to-do list splits the customer's questions from Mulemark's own work; the readiness workbook guards
  *    formula-like text; the questions email carries customer items only; the preview email only ever includes
- *    machines with nothing outstanding.
+ *    machines with nothing outstanding;
+ *  - (E4B) model keys follow the model, never its row; every item has a stable question id; identical questions about
+ *    machines of one model are asked once, keeping their id as machines are answered; a machine is named by its row
+ *    in the customer's own list; a later questions email marks each question new or still open, and lists the answered.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -16,9 +20,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { parseImportRows } from "@/lib/onboarding/import";
 
+import { listRowNote } from "./codes.mjs";
 import { EXAMPLE_BATCH_ID, EXAMPLE_UPLOAD } from "./example-data.mjs";
 import { KIT, PATHS } from "./kit-config.mjs";
 import {
+  briefQuestion,
   buildManifest,
   codeSummary,
   currentImportCsv,
@@ -27,7 +33,10 @@ import {
   fillTemplate,
   missingItems,
   missingItemsMarkdown,
+  questionId,
+  questionsEmailList,
   reportWorkbook,
+  stableModelKeys,
   todoMarkdown,
   validateManifest,
   warningSummary,
@@ -187,7 +196,8 @@ describe("reports and the one request", () => {
     expect(count).toBe(2);
     expect(text).toMatch(/^\*\*Bobcat E20 \(3 machines\)\*\*\n\n1\. E20-03/);
     expect(text).not.toMatch(/ASSETS|MODELS|CALL SHEET/);
-    expect(missingItemsMarkdown(groups, { refs: true }).text).toContain("_(ASSETS, H8)_");
+    // For Mulemark, each item also names its place in the workbook and its stable question id.
+    expect(missingItemsMarkdown(groups, { refs: true }).text).toContain(`_(ASSETS, H8 · ${questionId("model", "bobcat.e20.b3bl-canopy", "serial-needed")})_`);
     expect(fillTemplate("Hi {{a}}, {{b}}", { a: "Dana" })).toBe("Hi Dana, {{b}}");
   });
 
@@ -251,5 +261,123 @@ describe("reports and the one request", () => {
     expect(id("ridgeway-equipment-rental-batch-1")).toBe("intake-ridgeway-equipment-rental-batch-1");
     expect(id("ridgeway-equipment-rental-batch-2")).toBe("intake-ridgeway-equipment-rental-batch-2");
     expect(id(EXAMPLE_BATCH_ID)).toBe("intake-ridgeway-equipment-rental-northridge-example-1");
+  });
+});
+
+describe("stable keys and question ids (E4B)", () => {
+  const KEY_PATTERN = new RegExp(SCHEMA.definitions.model.properties.model_key.pattern);
+  const model = (name, make, mdl, version = null, extra = {}) => ({ name, values: { "model.name": name, "model.make": make, "model.model": mdl, "model.version": version }, ...extra });
+
+  it("derives a model's key from its make, model and configuration, never from its row", () => {
+    const a = model("Bobcat E20", "Bobcat", "E20", "Canopy");
+    const b = model("Cat 301.5", "Caterpillar", "301.5", "Canopy");
+    const c = model("Mystery", "Not sure", null);
+    const keys = stableModelKeys([a, b, c]);
+    expect([...keys.values()]).toEqual(["bobcat.e20.canopy", "caterpillar.301-5.canopy", "unknown.unknown.std"]);
+    expect(stableModelKeys([c, b, a])).toEqual(keys);
+  });
+
+  it("gives a key two models would share a short hash of each one's identity, never a row number, and never changes a pack's key", () => {
+    const one = model("Big Tex 35SA", "Big Tex", "35SA");
+    const two = model("Big Tex 35SA yard", "Big Tex", "35SA");
+    const keys = stableModelKeys([one, two]);
+    expect(keys.get("big tex 35sa")).toMatch(/^big-tex\.35sa\.std-[0-9a-f]{6}$/);
+    expect(keys.get("big tex 35sa yard")).toMatch(/^big-tex\.35sa\.std-[0-9a-f]{6}$/);
+    expect(keys.get("big tex 35sa")).not.toBe(keys.get("big tex 35sa yard"));
+    expect(stableModelKeys([two, one])).toEqual(keys);
+    for (const k of keys.values()) expect(k).toMatch(KEY_PATTERN);
+    // A pack's key is used as given; the derived key that meets it is the one that moves.
+    const pack = model("Utility 12", "Big Tex", "35SA", "12", { prepared: { model_key: "big-tex.35sa.12" } });
+    const typed = model("Big Tex 35SA 12", "Big Tex", "35SA", "12");
+    for (const order of [[pack, typed], [typed, pack]]) {
+      const mixed = stableModelKeys(order);
+      expect(mixed.get("utility 12")).toBe("big-tex.35sa.12");
+      expect(mixed.get("big tex 35sa 12")).toMatch(/^big-tex\.35sa\.12-[0-9a-f]{6}$/);
+    }
+  });
+
+  it("gives every question a stable id: Q- and the first 6 hex of SHA-256 of scope|key|code", () => {
+    const sha = createHash("sha256").update("model|bobcat.e20.b3bl-canopy|serial-needed").digest("hex");
+    expect(questionId("model", "bobcat.e20.b3bl-canopy", "serial-needed")).toBe(`Q-${sha.slice(0, 6)}`);
+    expect(questionId("company", "company", "support-missing")).toMatch(/^Q-[0-9a-f]{6}$/);
+  });
+
+  it("files every item of the example under an id, unique within its list", async () => {
+    const { result } = await exampleResult();
+    for (const who of ["customer", "mulemark"]) {
+      const ids = missingItems(result, who).flatMap((g) => g.items.map((i) => i.id));
+      expect(ids.every((id) => /^Q-[0-9a-f]{6}$/.test(id))).toBe(true);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+});
+
+describe("one question per model group, in the customer's own rows (E4B)", () => {
+  const depends = { ...GOOD_MODEL, "model.manual_depends": "Yes" };
+  const machine = (code, row, extra = {}) => ({ ...GOOD_ASSET, "asset.code": code, "asset.serial": null, "asset.year": null, "asset.notes": row ? listRowNote(row) : null, ...extra });
+  const groupsFor = (assets, models = [depends], who = "customer") => missingItems(assessIntake(intakeOf({ company: GOOD_COMPANY, people: GOOD_PEOPLE, models, assets }), { prepared: PREPARED_CLEARED }), who);
+  const lines = (groups) => groups.flatMap((g) => g.items.map((i) => i.message));
+  const serial = "the Big Tex 35SA manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough.";
+
+  it("asks once about identical questions on several machines of a model, and keeps the model's id as they're answered", () => {
+    const id = questionId("model", "bigtex.35sa.12", "serial-needed");
+    const three = groupsFor([machine("00412", 2), machine("00413", 3), machine("00414", 4)]);
+    expect(lines(three)).toEqual([`3 machines (00412–00414; rows 2–4 of your list): ${serial}`]);
+    expect(three[0].items[0]).toMatchObject({ id, code: "serial-needed", who: "customer", machines: ["00412", "00413", "00414"] });
+    expect(missingItemsMarkdown(three, { refs: true }).text).toContain(`_(ASSETS, rows 6–8 · ${id})_`);
+    const two = groupsFor([machine("00412", 2, { "asset.year": "2022" }), machine("00413", 3), machine("00414", 4)]);
+    expect(lines(two)).toEqual([`2 machines (00413, 00414; rows 3, 4 of your list): ${serial}`]);
+    expect(two[0].items[0].id).toBe(id);
+    const one = groupsFor([machine("00412", 2, { "asset.year": "2022" }), machine("00413", 3, { "asset.serial": "DEMO-413" }), machine("00414", 4)]);
+    expect(lines(one)).toEqual([`00414 (row 4 of your list): ${serial}`]);
+    expect(one[0].items[0].id).toBe(id);
+    // Without the fill's row note, the unit numbers alone (the setup workbook's reference).
+    expect(lines(groupsFor([machine("00412", null), machine("00413", null)]))).toEqual([`2 machines (00412, 00413): ${serial}`]);
+  });
+
+  it("keeps different wordings apart, never merges Mulemark's items, and names a machine without a unit number by its row", () => {
+    const years = groupsFor([machine("A-1", 2, { "asset.year": "20x2" }), machine("A-2", 3, { "asset.year": "19x9" })], [GOOD_MODEL]);
+    expect(lines(years)).toEqual([
+      `A-1 (row 2 of your list): "20x2" isn't a year. Year must be a whole number between 1900 and 2027.`,
+      `A-2 (row 3 of your list): "19x9" isn't a year. Year must be a whole number between 1900 and 2027.`,
+    ]);
+    const [y1, y2] = years[0].items;
+    expect(y1.id).not.toBe(y2.id);
+    const mine = groupsFor([machine("B-1", 2, { "asset.tag": "Already has a Mulemark tag" }), machine("B-2", 3, { "asset.tag": "Already has a Mulemark tag" })], [GOOD_MODEL], "mulemark");
+    expect(lines(mine)).toEqual(["B-1: match it to its existing Mulemark tag record.", "B-2: match it to its existing Mulemark tag record."]);
+    expect(mine[0].items[0].id).not.toBe(mine[0].items[1].id);
+    expect(lines(groupsFor([machine(null, 9, { "asset.name": null })], [GOOD_MODEL]))).toEqual(["The machine on row 9 of your list has no unit number. What is it?", "Row 9 of your list: what do renters call it? For example, Dump trailer 14 ft."]);
+    expect(lines(groupsFor([machine(null, 9, { "asset.name": "Dump trailer" })], [GOOD_MODEL]))).toEqual(['"Dump trailer" (row 9 of your list) has no unit number. What is it?']);
+    expect(lines(groupsFor([machine(null, null, { "asset.name": null })], [GOOD_MODEL]))).toEqual(["A machine on your list has no unit number. What is it?", "ASSETS row 6: what do renters call it? For example, Dump trailer 14 ft."]);
+  });
+
+  it("names the sheet when their file had more than one, and the machine's name where the question gives it", () => {
+    const pc = groupsFor([{ ...GOOD_ASSET, "asset.code": "PC-4", "asset.name": "Plate compactor", "asset.model": null, "asset.notes": `${listRowNote(5, "Fleet")}\nMake on their list: Wacker Neuson` }]);
+    expect(lines(pc)).toEqual(['PC-4 (Plate compactor, row 5 on the "Fleet" sheet of your list): which Wacker Neuson model is it? A photo of the model plate is enough; if it\'s worn off, a photo of the whole machine helps.']);
+  });
+
+  it("marks a later questions email against the one before: new, still open, and the answered listed briefly", () => {
+    const first = questionsEmailList(groupsFor([machine("X-1", null, { "asset.year": "20x2" }), machine("Y-1", null, { "asset.name": null }), machine("Z-1", null)], [GOOD_MODEL]), null);
+    expect(first.text).not.toMatch(/\[New\]|\[Still open\]|Answered/);
+    expect(first.questions.map((q) => q.status)).toEqual(["new", "new"]);
+    const second = questionsEmailList(groupsFor([machine("X-1", null, { "asset.year": "2022" }), machine("Y-1", null, { "asset.name": null }), machine("Z-1", null, { "asset.tag": "Maybe" })], [GOOD_MODEL]), { questions: first.questions });
+    expect(second.questions.map((q) => [q.id, q.status])).toEqual([
+      [first.questions[1].id, "still open"],
+      [questionId("model", "bigtex.35sa.12", "tag-unclear"), "new"],
+    ]);
+    expect(second.resolved).toEqual([{ id: first.questions[0].id, text: first.questions[0].text }]);
+    expect(second.text).toBe(
+      [
+        "**Big Tex 35SA (3 machines)**",
+        "",
+        "1. [Still open] Y-1: what do renters call it? For example, Dump trailer 14 ft.",
+        "2. [New] Z-1: for the tag, pick New tag, Already has a Mulemark tag or No tag for now.",
+        "",
+        "Answered since our last email, thank you:",
+        "",
+        `- X-1: "20x2" isn't a year. Year must be a whole number between 1900 and 2027.`,
+      ].join("\n"),
+    );
+    expect(briefQuestion(`E20-03: ${serial.replace("the Big Tex 35SA", "the Bobcat E20")}`)).toBe("E20-03: the Bobcat E20 manual changes by year or serial. What's its serial number or year?");
   });
 });

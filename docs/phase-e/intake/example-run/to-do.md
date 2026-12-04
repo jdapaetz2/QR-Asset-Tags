@@ -7,32 +7,32 @@ Source: `EXAMPLE-setup-workbook-v2.0.xlsx` (SHA-256 `f329a3bc8bcb1447…`) · in
 
 ## Ask the customer (2)
 
-Ask on the call. Anything still open afterwards is in `questions-email.md`, the one email of questions.
+Ask on the call. Anything still open afterwards is in `questions-email.txt`, the one email of questions.
 
 **Bobcat E20 (3 machines)**
 
-1. E20-03: the Bobcat E20 manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough. _(ASSETS, H8)_
+1. E20-03: the Bobcat E20 manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough. _(ASSETS, H8 · Q-161098)_
 
 **Machines without a model yet**
 
-2. PC-07 (Plate compactor): which model is it? A photo of the model plate is enough; if it's worn off, a photo of the whole machine helps. _(ASSETS, C12)_
+2. PC-07 (Plate compactor): which model is it? A photo of the model plate is enough; if it's worn off, a photo of the whole machine helps. _(ASSETS, C12 · Q-a13465)_
 
 ## Your work (6)
 
 **Big Tex 35SA utility 12 ft (40 machines)**
 
-1. 00112: review "Ramp gate replaced with a 4 ft gate." before it's used on the page. _(ASSETS, J24)_
+1. 00112: review "Ramp gate replaced with a 4 ft gate." before it's used on the page. _(ASSETS, J24 · Q-a721db)_
 
 **Cat 301.5 (2 machines)**
 
-2. Cat 301.5: find the maker's official manual (up to 45 minutes, official sources, no purchases). Not found? Set Manual to Not sure, and it's asked in the one request. _(MODELS, D9)_
-3. Cat 301.5: check whether the manual changes by year or serial. _(MODELS, H9)_
-4. Cat 301.5: look for a permitted photo of this exact model (bounded; no photo work is included). _(MODELS, J9)_
-5. Cat 301.5: prepare the equipment page from the manual and their rules, then review it. _(MODELS, row 9)_
+2. Cat 301.5: find the maker's official manual (up to 45 minutes, official sources, no purchases). Not found? Set Manual to Not sure, and it's asked in the one request. _(MODELS, D9 · Q-e149f4)_
+3. Cat 301.5: check whether the manual changes by year or serial. _(MODELS, H9 · Q-418164)_
+4. Cat 301.5: look for a permitted photo of this exact model (bounded; no photo work is included). _(MODELS, J9 · Q-35af17)_
+5. Cat 301.5: prepare the equipment page from the manual and their rules, then review it. _(MODELS, row 9 · Q-3ef972)_
 
 **Files**
 
-6. "E20 quick reference card.pdf": the maker's file. Link to the maker's own copy, or keep their permission on record, before renters see it. _(FILES & NOTES, D7)_
+6. "E20 quick reference card.pdf": the maker's file. Link to the maker's own copy, or keep their permission on record, before renters see it. _(FILES & NOTES, D7 · Q-b8647c)_
 
 ## Warnings (3)
 

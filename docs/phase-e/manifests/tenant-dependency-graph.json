@@ -43,7 +43,8 @@
     "0039_documents_heic_images",
     "0040_qr_primary_disable_guard",
     "0041_demo_organization_flag",
-    "0042_content_library"
+    "0042_content_library",
+    "0043_onboarding_batches"
   ],
   "classes": {
     "activity_log": {
@@ -137,6 +138,21 @@
       },
       "nullableOrganization": false
     },
+    "onboarding_batch_items": {
+      "class": "tenant-child",
+      "scope": {
+        "via": "parent",
+        "parent": "onboarding_batches",
+        "column": "batch_id"
+      }
+    },
+    "onboarding_batches": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
     "organizations": {
       "class": "organization",
       "scope": {
@@ -190,11 +206,13 @@
     "equipment_page_templates",
     "inspection_templates",
     "notification_digest_runs",
+    "onboarding_batches",
     "profiles",
     "activity_log",
     "assets",
     "content_revisions",
     "inspection_category_defaults",
+    "onboarding_batch_items",
     "tag_requests",
     "asset_rental_sessions",
     "documents",
@@ -215,11 +233,13 @@
     "documents",
     "asset_rental_sessions",
     "tag_requests",
+    "onboarding_batch_items",
     "inspection_category_defaults",
     "content_revisions",
     "assets",
     "activity_log",
     "profiles",
+    "onboarding_batches",
     "notification_digest_runs",
     "inspection_templates",
     "equipment_page_templates",
@@ -2640,6 +2660,360 @@
       ],
       "triggers": []
     },
+    "onboarding_batch_items": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "item_key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "target_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "desired",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "last_written",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_ref",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "review_state",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "reasons",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "attempts",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "last_error",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "result",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "onboarding_batch_items_batch_org_fkey",
+          "columns": [
+            "batch_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "onboarding_batches",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "onboarding_batch_items_key",
+          "columns": [
+            "batch_id",
+            "item_key"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "onboarding_batch_items_attempts_check",
+          "definition": "CHECK ((attempts >= 0))"
+        },
+        {
+          "name": "onboarding_batch_items_desired_check",
+          "definition": "CHECK ((jsonb_typeof(desired) = 'object'::text))"
+        },
+        {
+          "name": "onboarding_batch_items_item_key_check",
+          "definition": "CHECK (((char_length(item_key) >= 3) AND (char_length(item_key) <= 400)))"
+        },
+        {
+          "name": "onboarding_batch_items_kind_check",
+          "definition": "CHECK ((kind = ANY (ARRAY['asset'::text, 'page'::text, 'cover'::text, 'document'::text, 'model'::text])))"
+        },
+        {
+          "name": "onboarding_batch_items_last_error_check",
+          "definition": "CHECK (((last_error IS NULL) OR (char_length(last_error) <= 500)))"
+        },
+        {
+          "name": "onboarding_batch_items_last_written_check",
+          "definition": "CHECK (((last_written IS NULL) OR (jsonb_typeof(last_written) = 'object'::text)))"
+        },
+        {
+          "name": "onboarding_batch_items_reasons_check",
+          "definition": "CHECK ((jsonb_typeof(reasons) = 'array'::text))"
+        },
+        {
+          "name": "onboarding_batch_items_result_check",
+          "definition": "CHECK ((jsonb_typeof(result) = 'object'::text))"
+        },
+        {
+          "name": "onboarding_batch_items_review_state_check",
+          "definition": "CHECK (((review_state IS NULL) OR (review_state = ANY (ARRAY['READY'::text, 'READY_WITH_WARNINGS'::text, 'CUSTOMER_INPUT_REQUIRED'::text, 'MULEMARK_REVIEW'::text]))))"
+        },
+        {
+          "name": "onboarding_batch_items_source_ref_check",
+          "definition": "CHECK ((jsonb_typeof(source_ref) = 'object'::text))"
+        },
+        {
+          "name": "onboarding_batch_items_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'done'::text, 'failed'::text, 'skipped'::text, 'conflict'::text])))"
+        }
+      ],
+      "triggers": []
+    },
+    "onboarding_batches": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "intake_ref",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "package_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "plan_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "commit_sha",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "lease_holder",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "counts",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "onboarding_batches_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "onboarding_batches_id_org_key",
+          "columns": [
+            "id",
+            "organization_id"
+          ],
+          "predicate": null
+        },
+        {
+          "name": "onboarding_batches_one_live_per_plan",
+          "columns": [
+            "organization_id",
+            "plan_sha256"
+          ],
+          "predicate": "(status = ANY (ARRAY['applying'::text, 'partial'::text, 'applied'::text, 'aborted'::text]))"
+        },
+        {
+          "name": "onboarding_batches_one_open_per_org",
+          "columns": [
+            "organization_id"
+          ],
+          "predicate": "(status = ANY (ARRAY['applying'::text, 'partial'::text]))"
+        },
+        {
+          "name": "onboarding_batches_version_key",
+          "columns": [
+            "organization_id",
+            "intake_ref",
+            "version"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "onboarding_batches_commit_sha_check",
+          "definition": "CHECK (((commit_sha IS NULL) OR (commit_sha ~ '^[0-9a-f]{40}$'::text)))"
+        },
+        {
+          "name": "onboarding_batches_counts_check",
+          "definition": "CHECK ((jsonb_typeof(counts) = 'object'::text))"
+        },
+        {
+          "name": "onboarding_batches_intake_ref_check",
+          "definition": "CHECK ((intake_ref ~ '^[a-z0-9-]{1,60}/batch-[0-9]{1,6}$'::text))"
+        },
+        {
+          "name": "onboarding_batches_lease_holder_check",
+          "definition": "CHECK (((lease_holder IS NULL) OR ((char_length(lease_holder) >= 1) AND (char_length(lease_holder) <= 120))))"
+        },
+        {
+          "name": "onboarding_batches_package_sha256_check",
+          "definition": "CHECK ((package_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "onboarding_batches_plan_sha256_check",
+          "definition": "CHECK ((plan_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "onboarding_batches_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['applying'::text, 'partial'::text, 'applied'::text, 'aborted'::text, 'rolled_back'::text, 'superseded'::text])))"
+        },
+        {
+          "name": "onboarding_batches_version_check",
+          "definition": "CHECK (((version >= 1) AND (version <= 10000)))"
+        }
+      ],
+      "triggers": []
+    },
     "organizations": {
       "rls": true,
       "columns": [
@@ -3669,5 +4043,5 @@
       ]
     }
   },
-  "graph_sha256": "a91a7c6d961cf5fe04d6922ad520531800a96da6ca47be1108827b602db43259"
+  "graph_sha256": "89ad44548ad4082fbb8305cddcbee4bee3426ea1673ded4ce6b548624fd414ea"
 }

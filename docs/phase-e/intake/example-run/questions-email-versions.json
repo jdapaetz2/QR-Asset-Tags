@@ -1,0 +1,24 @@
+{
+  "schema": "mulemark-questions-email/1.0",
+  "versions": [
+    {
+      "version": 1,
+      "file": "questions-email-v1.txt",
+      "checked_at": "2026-11-24",
+      "base_sha256": "f996934284d23cff5c1809597e323d956b1208291024eb99996bf7536e5f1695",
+      "questions": [
+        {
+          "id": "Q-161098",
+          "status": "new",
+          "text": "E20-03: the Bobcat E20 manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough."
+        },
+        {
+          "id": "Q-a13465",
+          "status": "new",
+          "text": "PC-07 (Plate compactor): which model is it? A photo of the model plate is enough; if it's worn off, a photo of the whole machine helps."
+        }
+      ],
+      "resolved": []
+    }
+  ]
+}

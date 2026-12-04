@@ -14,6 +14,9 @@
  *   - no cookies, no Authorization, no pooled sockets, no proxy: `agent: false` gives each request a fresh Agent.
  *     https.request never reads HTTP(S)_PROXY itself; with NODE_USE_ENV_PROXY=1, recent Node releases send the GLOBAL
  *     agent through HTTPS_PROXY (seen on Node 24.16), and this module never uses the global agent.
+ *   - a header probe (`headBytes`, Engineering Phase E4B) checks a candidate without downloading it: it asks for the
+ *     first bytes only, keeps at most that many, and closes the connection as soon as it has them, under every guard
+ *     above.
  * Errors carry a stable `code` and may name a host, never a full URL: query strings can hold signed tokens.
  */
 import dns from "node:dns";
@@ -43,13 +46,17 @@ const DECODERS = new Map([
   ["br", zlib.createBrotliDecompress],
 ]);
 
-/** A refusal or a failure, with a stable `code`. The message may name a host, never a full URL. */
+/**
+ * A refusal or a failure, with a stable `code`. The message may name a host, never a full URL. `status` is the HTTP
+ * status for code http_status (so a caller can tell 401/403 from 404), else null.
+ */
 export class ContentFetchError extends Error {
-  /** @param {string} code  @param {string} message */
-  constructor(code, message) {
+  /** @param {string} code  @param {string} message  @param {{ status?: number }} [details] */
+  constructor(code, message, details = {}) {
     super(message);
     this.name = "ContentFetchError";
     this.code = code;
+    this.status = details.status ?? null;
   }
 }
 
@@ -234,28 +241,73 @@ async function resolvePublic(host, lookup) {
   return addresses[0];
 }
 
-/** Read a 2xx body, decoding it as declared, and refuse it the moment the DECODED size passes `maxBytes`. */
-async function readBody(body, headers, { host, maxBytes, signal }) {
-  const encoding = (headerValue(headers, "content-encoding") ?? "").trim().toLowerCase() || "identity";
+/** The response's Content-Encoding token, lower case; "identity" when none is declared. */
+const contentEncoding = (headers) => (headerValue(headers, "content-encoding") ?? "").trim().toLowerCase() || "identity";
+
+/**
+ * A decoder for `encoding`, or null when there is nothing to decode. `truncated`: the body may be cut short (a ranged
+ * read), so its end is flushed instead of refused as incomplete.
+ */
+function createDecoder(encoding, truncated) {
+  const factory = DECODERS.get(encoding);
+  if (!factory) return null;
+  if (!truncated) return factory();
+  const brotli = factory === zlib.createBrotliDecompress;
+  return factory({ finishFlush: brotli ? zlib.constants.BROTLI_OPERATION_FLUSH : zlib.constants.Z_SYNC_FLUSH });
+}
+
+/** "bytes 0-1023/4298192" → { start, end, total } (total null for "/*"); anything else → null. */
+function parseContentRange(value) {
+  const m = /^bytes\s+(\d{1,15})-(\d{1,15})\/(\d{1,15}|\*)$/i.exec((value ?? "").trim());
+  return m ? { start: Number(m[1]), end: Number(m[2]), total: m[3] === "*" ? null : Number(m[3]) } : null;
+}
+
+/**
+ * The whole file's size as the server declares it for a header probe: Content-Range's total, else a 200's
+ * Content-Length. Null when it is not declared, or when the body is content-encoded (the sizes are then not the file's).
+ */
+function declaredTotalBytes(status, headers) {
+  if (contentEncoding(headers) !== "identity") return null;
+  const range = parseContentRange(headerValue(headers, "content-range"));
+  if (range) return range.total;
+  const length = (headerValue(headers, "content-length") ?? "").trim();
+  return status === 200 && /^\d{1,15}$/.test(length) ? Number(length) : null;
+}
+
+/**
+ * Read a 2xx body, decoding it as declared, and refuse it the moment the DECODED size passes `maxBytes`.
+ * With `headBytes`, keep only the first `headBytes` decoded bytes instead and stop there: the pipeline is torn down,
+ * which destroys the response and its socket, so the rest of the file is never read. A probe never refuses for size.
+ */
+async function readBody(body, headers, { host, maxBytes, headBytes = null, signal }) {
+  const encoding = contentEncoding(headers);
   if (!DECODERS.has(encoding)) throw new ContentFetchError("encoding", `${host}: unsupported Content-Encoding`);
   const tooLarge = () => new ContentFetchError("too_large", `${host}: the file is larger than ${maxBytes} bytes`);
   const declared = (headerValue(headers, "content-length") ?? "").trim();
-  if (/^\d+$/.test(declared) && Number(declared) > maxBytes) throw tooLarge();
+  if (!headBytes && /^\d+$/.test(declared) && Number(declared) > maxBytes) throw tooLarge();
 
   const chunks = [];
   let size = 0;
+  const enough = new Error("the head is read"); // this call's own stop signal, never surfaced
   const sink = new Writable({
     write(chunk, _encoding, callback) {
+      if (headBytes) {
+        const part = chunk.subarray(0, headBytes - size);
+        chunks.push(part);
+        size += part.length;
+        return size >= headBytes ? callback(enough) : callback();
+      }
       size += chunk.length;
       if (size > maxBytes) return callback(tooLarge()); // the pipeline then destroys the source, and with it the socket
       chunks.push(chunk);
       callback();
     },
   });
-  const decoder = DECODERS.get(encoding);
+  const decoder = createDecoder(encoding, Boolean(headBytes));
   try {
-    await pipeline(body, ...(decoder ? [decoder()] : []), sink, { signal });
+    await pipeline(body, ...(decoder ? [decoder] : []), sink, { signal });
   } catch (err) {
+    if (err === enough) return Buffer.concat(chunks, size);
     if (signal.aborted) throw signal.reason;
     if (err instanceof ContentFetchError) throw err;
     if (/^(Z_|ERR__)/.test(err?.code ?? "")) {
@@ -310,15 +362,22 @@ function httpsTransport(request) {
  * is the checked URL, `address` the validated IP to connect to, and `body` an AsyncIterable<Buffer> or a Readable.
  * Everything else (checks, DNS, redirects, size, decoding, the deadline) is shared by the real path and the fake one.
  *
+ * `headBytes: n` makes it a header probe: every hop also sends `Range: bytes=0-(n-1)` and `Accept-Encoding: identity`
+ * (so byte positions are the file's own); the final response must be 200 or 206; at most n bytes are kept and the
+ * connection is closed as soon as they arrive; `maxBytes` is not consulted (a probe never reads further). A 206 must
+ * cover the file from byte 0. The result adds `totalBytes`, the file size from Content-Range or a 200's Content-Length,
+ * else null.
+ *
  * @param {string} url
- * @param {{ allowHosts: string[], maxBytes?: number, timeoutMs?: number, maxRedirects?: number,
+ * @param {{ allowHosts: string[], maxBytes?: number, timeoutMs?: number, maxRedirects?: number, headBytes?: number|null,
  *           lookup?: (host: string, options: { all: true, verbatim: true }) => Promise<{ address: string }[]>,
  *           transport?: (request: { url: URL, address: string, headers: Record<string, string>, signal: AbortSignal })
  *             => Promise<{ status: number, headers: Record<string, string|string[]>, body: AsyncIterable<Buffer> }> }} options
- * @returns {Promise<{ bytes: Buffer, finalUrl: string, contentType: string|null, status: number, redirects: string[] }>}
- *   `redirects` lists every redirect target followed, in order.
+ * @returns {Promise<{ bytes: Buffer, finalUrl: string, contentType: string|null, status: number, redirects: string[],
+ *   totalBytes?: number|null }>}
+ *   `redirects` lists every redirect target followed, in order. `totalBytes` is present for a header probe only.
  * @throws {ContentFetchError} a checkUrl code, or dns, non_public_address, network, too_many_redirects,
- *   redirect_without_location, http_status, too_large, encoding, timeout
+ *   redirect_without_location, http_status (with `status`), range, too_large, encoding, timeout
  */
 export async function guardedFetch(url, options = {}) {
   const {
@@ -326,12 +385,19 @@ export async function guardedFetch(url, options = {}) {
     maxBytes = DEFAULT_MAX_BYTES,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxRedirects = DEFAULT_MAX_REDIRECTS,
+    headBytes = null,
     lookup = (host, opts) => dns.promises.lookup(host, opts),
     transport = httpsTransport,
   } = options;
   for (const [name, value, least] of [["maxBytes", maxBytes, 1], ["timeoutMs", timeoutMs, 1], ["maxRedirects", maxRedirects, 0]]) {
     if (!Number.isSafeInteger(value) || value < least) throw new TypeError(`${name} must be a whole number, at least ${least}`);
   }
+  if (headBytes !== null && (!Number.isSafeInteger(headBytes) || headBytes < 1)) {
+    throw new TypeError("headBytes must be a whole number, at least 1");
+  }
+  const requestHeaders = headBytes
+    ? { ...REQUEST_HEADERS, "Accept-Encoding": "identity", Range: `bytes=0-${headBytes - 1}` }
+    : { ...REQUEST_HEADERS };
   let current = checkUrl(url, allowHosts);
   const deadline = new AbortController();
   const timer = setTimeout(() => {
@@ -347,7 +413,7 @@ export async function guardedFetch(url, options = {}) {
       deadline.signal.throwIfAborted();
       let response;
       try {
-        response = await transport({ url: current, address, headers: { ...REQUEST_HEADERS }, signal: deadline.signal });
+        response = await transport({ url: current, address, headers: { ...requestHeaders }, signal: deadline.signal });
       } catch (err) {
         if (err instanceof ContentFetchError) throw err;
         throw new ContentFetchError("network", `${host}: the request failed (${err?.code ?? "no code"})`);
@@ -373,9 +439,14 @@ export async function guardedFetch(url, options = {}) {
           discard(body);
           continue;
         }
-        if (!(status >= 200 && status <= 299)) throw new ContentFetchError("http_status", `${host}: HTTP ${status}`);
-        const bytes = await readBody(body, headers, { host, maxBytes, signal: deadline.signal });
-        return { bytes, finalUrl: current.href, contentType: headerValue(headers, "content-type"), status, redirects };
+        const accepted = headBytes ? status === 200 || status === 206 : status >= 200 && status <= 299;
+        if (!accepted) throw new ContentFetchError("http_status", `${host}: HTTP ${status}`, { status });
+        if (headBytes && status === 206 && (parseContentRange(headerValue(headers, "content-range"))?.start ?? 0) !== 0) {
+          throw new ContentFetchError("range", `${host}: HTTP 206 for a range that does not start at byte 0`);
+        }
+        const bytes = await readBody(body, headers, { host, maxBytes, headBytes, signal: deadline.signal });
+        const result = { bytes, finalUrl: current.href, contentType: headerValue(headers, "content-type"), status, redirects };
+        return headBytes ? { ...result, totalBytes: declaredTotalBytes(status, headers) } : result;
       } catch (err) {
         discard(body);
         throw err;

@@ -1,0 +1,26 @@
+{
+  "schema": "mulemark-oem-sources/1.0",
+  "notes": [
+    "Engineering Phase E4B, bounded enrichment (operator decision 2026-12-01, extending docs/phase-e/DECISIONS.md section 2 and ONBOARDING_DATA_CONTRACT.md section 4). Read by lib/onboarding/batch/enrich.ts, which suggests a manual for each equipment model that has none.",
+    "The helper looks in Mulemark's library of approved revisions first, then only in the index pages listed here (at most 2 per maker), read once per batch on that maker's allow_hosts. It reads only the links on those pages and header-probes (first 1 KB) at most 3 PDF links that name the model. Nothing else is fetched: no search, no crawling, no login or paywall (either one stops the maker for the batch), nothing sent, bought or published.",
+    "make_aliases are matched exactly (case, spaces, hyphens and dots ignored), and they also tell the library which makes are one maker.",
+    "Every suggestion is REVIEW_REQUIRED. A model with no usable source becomes one customer question.",
+    "Adding or changing a maker is an operator review: record who reviewed it and when."
+  ],
+  "makers": [
+    {
+      "maker_key": "bigtex",
+      "make_aliases": ["Big Tex", "Big Tex Trailers", "Big Tex Trailer Manufacturing", "Big Tex Trailer Manufacturing, LLC"],
+      "allow_hosts": ["bigtextrailers.com", "www.bigtextrailers.com"],
+      "index_pages": [
+        {
+          "url": "https://bigtextrailers.com/owners-manuals/",
+          "note": "Official Owners Manuals page. Checked 2026-12-04: https://www.bigtextrailers.com/owners-manuals/ now redirects here, and the manuals are linked as PDFs on bigtextrailers.com (wp-content/uploads)."
+        }
+      ],
+      "rights_hint": "Link to the maker's copy; hosting needs Big Tex's permission (Mulemark has it for the two 2020 owner's manuals in the library)",
+      "note": "Big Tex manuals are maker-wide, not per model: the page lists Owners Manual, Owners Manual (Dump Trailers), Hoist Manual, Plug Contacts and Wiring Diagram, none naming a model. So for Big Tex the library usually answers first, and the index page rarely matches a model.",
+      "reviewed": { "by": "Operator", "at": "2026-12-01" }
+    }
+  ]
+}

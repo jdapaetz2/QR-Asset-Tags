@@ -192,6 +192,33 @@ Full rules: `docs/phase-e/CONTENT_LIBRARY.md`.
   checks the folder too.
 - **Tests:** `tests/security/content-library.test.ts`.
 
+## Onboarding batch (migration 0043, Engineering Phase E4B)
+
+- **Who:** the platform operator, from their own machine (`npm run onboard:<target>`), with the service role. The
+  key never reaches the app or a browser, and no app code imports the batch (`scripts/onboarding/batch-guard.test.mjs`).
+  No public endpoint, no self-signup, no queue.
+- **Guard first** (`scripts/lib/onboarding-target.mjs`): the target's own project; never the Northridge showcase or a
+  Demo-plan organization; during E4B hosted runs only into tracked onboarding test organizations; hosted writes need a
+  clean git tree and an approved plan identical to the one computed now.
+- **Scoping without RLS:** the service role bypasses RLS, so every tenant read and write names the organization
+  explicitly; `lib/onboarding/batch/snapshot.test.ts` fails on an unscoped query. Ledger items carry a composite
+  foreign key to their batch's organization.
+- **Drafts only:** private assets, unpublished pages, no QR rows (codes at release, E5A), documents linked only to
+  approved revisions through the 0042 link guard; nothing published, invited or emailed. Customer-supplied maker PDFs
+  stay staff-only without a rights basis.
+- **Files:** photos re-encoded with metadata stripped (no GPS) to the dashboard's cover profile and verified with the
+  same `verifyClaimedObject` rules; PDFs must pass both parsers (pdf-lib and pdf.js); reader caps against
+  decompression bombs, hidden sheets, formula injection, external links and hostile file names.
+- **Ledger:** `onboarding_batches` / `onboarding_batch_items` are service-role only (RLS on, no policies; revoked from
+  anon and authenticated). `onboarding_take_lease` / `onboarding_release_lease`: service role only.
+- **Owner preview** (`/owner/organizations/[id]/assets/[assetId]/preview`): platform owner only (`requireRole`),
+  read through the owner's own RLS access and filtered by the organization in the URL; inert; public documents only.
+  `org_document_content` answers the platform owner for it (members still see only their own organization).
+- **Dashboard import changes (same engine):** refuses codes with hidden or control characters, reports page and QR
+  failures instead of swallowing them, inserts (never upserts) pages.
+- **Tests:** `tests/security/rls/onboarding.test.ts`, `tests/security/content-library.test.ts` (owner preview read),
+  `lib/onboarding/actions.test.ts`, `lib/onboarding/batch/*.test.ts`, `tests/phase-e-local/onboarding.local.test.ts`.
+
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 
 Recorded accurately for Phase A hardening. **Cross-tenant isolation is enforced in Postgres (RLS): every tenant

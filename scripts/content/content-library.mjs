@@ -63,6 +63,7 @@ import {
   samePlan,
   vaultFile,
 } from "../lib/content-library.mjs";
+import { ContentStoreError, storeRevision } from "../lib/content-store.mjs";
 import { assertTarget } from "../lib/env-target.mjs";
 import { readLocalStackStatus } from "../lib/local-stack.mjs";
 import {
@@ -253,49 +254,19 @@ async function cmdIngest(ctx, flags) {
     return;
   }
 
-  let fileId = null;
-  if (entry.delivery === "hosted") {
-    const claims = await must(
-      ctx.supabase.rpc("content_claim_file", {
-        p_scope: entry.scope,
-        p_organization_id: organizationId,
-        p_sha256: entry.file.sha256,
-        p_byte_size: entry.file.bytes,
-        p_content_type: entry.file.content_type,
-      }),
-      "claiming the file row"
-    );
-    const claim = claims[0];
-    fileId = claim.file_id;
-    log(claim.claimed ? "file row claimed" : `file row already recorded (${claim.status}); reusing it`);
-    if (claim.status !== "active") {
-      const upload = await ctx.supabase.storage
-        .from(LIBRARY_BUCKET)
-        .upload(claim.object_path, bytes, { contentType: entry.file.content_type, upsert: false, cacheControl: "31536000" });
-      if (upload.error && !/exist/i.test(upload.error.message ?? "")) refuse(`upload failed (${upload.error.message})`);
-      // Read back and re-hash: this also proves an object left by an earlier interrupted run.
-      const back = await ctx.supabase.storage.from(LIBRARY_BUCKET).download(claim.object_path);
-      if (back.error) refuse(`reading the stored object back failed (${back.error.message})`);
-      const stored = Buffer.from(await back.data.arrayBuffer());
-      if (sha256(stored) !== entry.file.sha256) refuse("the stored object does not match the manifest; the file stays pending");
-      await must(
-        ctx.supabase.from("content_files").update({ status: "active" }).eq("id", fileId).eq("status", "pending").select("id"),
-        "activating the file"
-      );
-      const now = await must(ctx.supabase.from("content_files").select("status").eq("id", fileId).single(), "re-reading the file");
-      if (now.status !== "active") refuse("the file did not become active");
-    }
+  // The shared store (scripts/lib/content-store.mjs): claim → upload → re-hash → activate → revision.
+  let stored;
+  try {
+    stored = await storeRevision(ctx.supabase, { entry, organizationId, bytes, key, log: (line) => log(line) });
+  } catch (error) {
+    if (error instanceof ContentStoreError) refuse(error.message);
+    throw error;
   }
-
-  const row = revisionRow(entry, { organizationId, sourceFileId: fileId, key });
-  const inserted = await ctx.supabase.from("content_revisions").insert(row).select("id").single();
-  if (inserted.error) {
-    if (inserted.error.code !== "23505") refuse(`inserting the revision failed (${inserted.error.message})`);
-    const again = await must(ctx.supabase.from("content_revisions").select("id").eq("ingest_key", key).single(), "re-reading the revision");
-    log(`another run ingested it first: revision ${again.id}`);
+  if (stored.state === "raced") {
+    log(`another run ingested it first: revision ${stored.revisionId}`);
     return;
   }
-  log(`ingested: revision ${inserted.data.id} (review_required)${fileId ? `, file ${fileId}` : ""}`);
+  log(`ingested: revision ${stored.revisionId} (review_required)${stored.fileId ? `, file ${stored.fileId}` : ""}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

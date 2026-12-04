@@ -541,3 +541,31 @@ was 11 days old. Every other version kept the rule: nothing else that was added 
   *downgrade* it to 3.4.0.
 - **Forcing `uuid` 11 in** with `overrides` is possible. It would need the intake kit's 31-file `--check` to prove that
   nothing changes. Revisit when `exceljs` moves to a fixed `uuid`.
+
+## 2026-12-04 — Engineering Phase E4B: `pdfjs-dist` 6.5.438 (dev), `jiti` and `ajv` pinned
+
+### What and why
+
+| Package | Change | Why | Runs in |
+|---|---|---|---|
+| `pdfjs-dist` 6.5.438 (Apache-2.0, published 2026-11-01) | New dev dependency | The second, cross-reference-driven PDF parser that E4A recorded as required before customer PDFs are ingested (`scripts/lib/content-inspect-pdfjs-worker.mjs`). Parse only, in a capped worker, `isEvalSupported: false` | The operator's onboarding batch and content tool, and tests |
+| `@napi-rs/canvas` | Replaced by an empty local stub (`scripts/vendor-stubs/napi-rs-canvas`, wired with `overrides` and a `file:` dev dependency) | `pdfjs-dist`'s optional rendering dependency: a 38.7 MB native binary whose newest release (1.2.1, 2026-11-25) is under the 14-day rule. Mulemark never renders PDFs; pdf.js only warns that rendering polyfills are missing | Nowhere |
+| `jiti` 2.7.0 | Pinned as a direct dev dependency (already in the lockfile, under the Tailwind toolchain) | Lets the onboarding runner (`scripts/onboarding/batch.mjs`) load the app's own TypeScript importer modules instead of a copy. No new package | The operator's machine |
+| `ajv` 6.15.0 | Pinned as a direct dev dependency (already in the lockfile, under ESLint) | The onboarding contract's permanent validator (ONBOARDING_DATA_CONTRACT.md: "E4B owns the permanent validator"); the kit already validated the manifest with it | The operator's machine, tests |
+
+The lockfile gains 27 lines: `pdfjs-dist`, the stub link and its package entry, and the three direct pins. No other
+package changed.
+
+### New advisories found while installing (not caused by E4B; triage separately)
+
+`npm audit` reported 4 entries on 2026-12-04, up from 2 moderate on 2026-11-27, because new advisories were published
+against packages already in the tree:
+
+| Entry | Advisory | Pulled in by | Runs in |
+|---|---|---|---|
+| `cross-spawn` 7.0.6 | [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) critical: command injection on Windows when spawning batch files; [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh) high: argument injection via backslashes. Fixed in 7.1.0 | `eslint` 9.39.4 (dev) | Lint, on developer machines and CI |
+| `minimatch` 11.0.1 | [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw) high: quadratic compile time for long wildcard patterns; [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) moderate | the lint toolchain (dev) | Lint |
+| `uuid` 8.3.2 / `exceljs` | GHSA-w5hq-g745-h8pq moderate (above; does not apply) | `exceljs` (dev) | The intake kit |
+
+None of these ships to Production. The fix (a `cross-spawn` 7.1.0 and `minimatch` bump within their ranges, once
+those releases are at least two weeks old) is a separate change with its own verification, not part of E4B.

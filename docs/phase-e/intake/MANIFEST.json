@@ -45,6 +45,16 @@
       "sha256": "9ff30cdbcd88c84ddc0c09f319ceb81fcfb3cd9d4f864e92aa6d05ba34f8519b"
     },
     {
+      "file": "example-run/questions-email-v1.txt",
+      "bytes": 726,
+      "sha256": "f996934284d23cff5c1809597e323d956b1208291024eb99996bf7536e5f1695"
+    },
+    {
+      "file": "example-run/questions-email-versions.json",
+      "bytes": 770,
+      "sha256": "ee4c41f6f5e7d71b506d3c8f42240db61fc02bc54395669b99071d30d5ad0f74"
+    },
+    {
       "file": "example-run/questions-email.txt",
       "bytes": 726,
       "sha256": "f996934284d23cff5c1809597e323d956b1208291024eb99996bf7536e5f1695"
@@ -56,8 +66,8 @@
     },
     {
       "file": "example-run/run.json",
-      "bytes": 1154,
-      "sha256": "e580ca16be1fe9eeb723ef5f41a2db9be5546c918b0fe5ae951fa3d575039f64"
+      "bytes": 1353,
+      "sha256": "b5fe24a889a7265ef3bcd88821b072a755bc5f6e834b5ef9259aeab78bb5fc4f"
     },
     {
       "file": "example-run/tag-order.xlsx",
@@ -66,8 +76,8 @@
     },
     {
       "file": "example-run/to-do.md",
-      "bytes": 9533,
-      "sha256": "39962d0e58ad7863ac2bb113ae531f58613a9e19ae1e2ab24d5037f6689a437f"
+      "bytes": 9630,
+      "sha256": "d28cf4c5ccdf5d1bb91a55339652d5d2b8a645867d69b9202eb231255e510778"
     },
     {
       "file": "internal/EXAMPLE-setup-workbook-v2.0.xlsx",

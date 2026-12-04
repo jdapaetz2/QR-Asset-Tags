@@ -104,7 +104,8 @@ The review status is separate from lifecycle (draft/public/archived) and rental 
 - a safety-critical fact missing for content that depends on it: control pattern, load ratings, pressures, fuel, electrical specification, brakes, coupler size;
 - rights unknown for anything to be publicly hosted, or a photo that is not of the exact model (or an unlabelled illustration);
 - no reachable support contact at asset or org level;
-- a duplicate `asset_code`;
+- a duplicate `asset_code`, or one typed with a look-alike character of another code on the same list (`EX-１` beside
+  `EX-1`; E4B);
 - a QR tag requested with no coverage available.
 
 **Warnings** (publishable once the approver accepts them):
@@ -151,3 +152,17 @@ Each needs its own slice approval, and migrations need staging and then Producti
 | Guard so a protected or production-primary QR row can be disabled only by the owner, with a reason | E2C prerequisite |
 | Org-scoped, time-boxed notification suppression for seeding, only if the E2B loader cannot stay below the digest watermark | E2B, if needed |
 | An onboarding run log. `activity_log` exists but nothing writes to it | E4B |
+
+**Delivered in E4B (2026-12-04; [ONBOARDING_BATCH.md](ONBOARDING_BATCH.md)):**
+- **Content review status** per model group and per machine lives in the batch ledger (`onboarding_batch_items.review_state`
+  and `reasons`, migration 0043), separate from the asset's lifecycle.
+- **Owner-led batch import** for an explicit organization: plan-first (`plan` is read-only and reproducible),
+  resumable (`apply` resumes from the ledger), idempotent (deterministic ids keyed by the shared asset-code key,
+  insert-if-absent, compare-and-set; never a blind upsert), a coverage pre-check that names the shortfall, page and
+  file errors surfaced per item, publish flags always off.
+- **Tag intent, not codes:** the batch records whether each machine needs a new tag and checks it against the plan's
+  coverage; codes are created once, at release (E5A), so drafts never count as covered machines.
+- **Run log:** one `activity_log` line per apply and rollback (counts only).
+- **The permanent validator** is `ajv` 6 (6.15.0, now a direct dev dependency), validating the manifest against
+  `schema/equipment-content.schema.json` as the kit already did; the cross-reference rules JSON Schema cannot express
+  (collisions, coverage, rights, applicability) are enforced by the batch's preflight.

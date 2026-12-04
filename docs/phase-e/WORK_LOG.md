@@ -1635,3 +1635,85 @@ E4A ran its migrations and the Production dump through scratch wrappers, kept wi
 ### Next command
 
 - **Stop:** E4B starts only when the operator runs it, never automatically.
+
+## E4B — onboarding batch (2026-12-01 to 2026-12-04; local)
+
+The operator turns a customer's equipment list and files (25–250 machines) into a review-ready **draft** organization: one consolidated question list for the customer, everything else prepared internally, nothing published, invited, emailed or tagged. The model, commands, rules and recovery are in [ONBOARDING_BATCH.md](ONBOARDING_BATCH.md); Josh's one page is [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md); the measured rehearsal is [E4B_REHEARSAL.md](E4B_REHEARSAL.md).
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-01 | The E4B prompt ("Preflight, bounded enrichment and resumable draft onboarding") | Pasted by the operator |
+| 2026-12-01 | The manual finder may search the library and a reviewed list of makers' manual pages (DECISIONS.md) | "Library + makers' pages (Recommended)" |
+| 2026-12-01 | 0043 goes to Production at the end of E4B: dump, approval, fresh archive; no promotion | "Apply at the end (Recommended)" |
+| 2026-12-04 | The E4B plan (the approval card never appeared) | "Proceed as planned." |
+
+### What was built
+
+- **Operator commands:** `npm run onboard:<local|staging|production> -- preflight | enrich | plan | apply | review | report | time | abort | rollback "Company"`.
+  - `scripts/onboarding/batch.mjs` runs the guard (`scripts/lib/onboarding-target.mjs`) before any TypeScript loads. It refuses the Northridge organization and Demo-plan organizations on every target; hosted runs go only into the tracked onboarding test organizations, and hosted writes need a clean tree.
+  - The app's own importer modules are then loaded with `jiti`. `batch-guard.test.mjs` proves the order and that the batch never reaches Next.js, the session or admin clients, or a server action.
+- **Package and checks:**
+  - `scripts/phase-e/intake/package.mjs` freezes the inputs read-only into `package\v<k>\`, hashing every file.
+  - The kit's readers are hardened: real inflate caps, a CSV cap, hidden sheets flagged, and hostile inbox names refused.
+  - Photos are converted by `lib/onboarding/batch/photos.ts`, with metadata stripped (HEIC through `libheif-js`).
+  - Manuals must pass both PDF parsers: pdf-lib, plus a new pdf.js worker (`scripts/lib/content-inspect-pdfjs-worker.mjs`). That closes E4A's open item.
+- **One engine, two executors:**
+  - `lib/onboarding/code-key.ts` and `import-plan.ts` are shared by the dashboard import and the batch.
+  - The dashboard import now reports a page or QR link it could not add, instead of swallowing it. Characterization tests came first.
+- **Planner, executor and reports** (`lib/onboarding/batch/`):
+  - a deterministic plan (UUIDv5 ids; the plan hash is stable across a resume);
+  - an org-scoped snapshot loader;
+  - chunked, journaled, compare-and-set apply that resumes;
+  - review per model group, rollback of untouched drafts, and the HTML report with machine checks.
+- **Bounded manual finder** (`enrich.ts`): the library first, then `docs/phase-e/library/oem-sources.json` (reviewed makers' index pages; Big Tex first), within request and time budgets. Every suggestion needs review.
+- **Migration `0043_onboarding_batches.sql`:**
+  - the `onboarding_batches` / `onboarding_batch_items` ledger: service role only, a lease on the database clock, one open batch per organization, one live batch per plan;
+  - `org_document_content` also answers the platform owner, for the new owner route `/owner/organizations/<org>/assets/<asset>/preview`.
+  - No triggers (the catalog stays 24) and no QR rows.
+  - The graph is regenerated (`89ad4454…`).
+- **Tests and samples:**
+  - the synthetic package generator (`scripts/onboarding/synthetic.mjs`, by a delegated agent to a written spec, reviewed here), with the committed `clean-12` and `messy-12` fixtures;
+  - unit tests;
+  - the security suite's ledger file;
+  - `tests/phase-e-local/onboarding.local.test.ts` (end to end through the real CLI, plus the 100- and 250-machine timed runs);
+  - the owner preview e2e at phone width;
+  - the staging test organization's seed script (`npm run onboard:seed-rehearsal-org`).
+- **Docs:**
+  - new: ONBOARDING_BATCH.md, BATCH_QUICK_GUIDE.md, E4B_REHEARSAL.md;
+  - updated: ONBOARDING_DATA_CONTRACT, DECISIONS, DATA_MODEL, SECURITY_MODEL, MIGRATION_LEDGER, PRODUCTION_DEPLOYMENT_RUNBOOK, DEMO_RECOVERY_RUNBOOK, ORPHAN_MEDIA_CLEANUP, CONTENT_LIBRARY, DEPENDENCY_ADVISORIES, and the kit README and walkthrough.
+
+### Differences from the plan
+
+1. **A rolled-back plan can run again.** The local trial found that a plan, once rolled back, could never be applied again: the plan is deterministic, so preparing it again gives the same hash, and 0043 allowed one batch row per plan.
+   - 0043 now allows one *live* batch per plan (applying, stopped partway, applied or aborted), so a rolled-back or superseded plan runs again as a new version beside the closed one. Machines the rollback kept stay as the customer changed them.
+   - The security suite and the local suite both cover it.
+2. **Look-alike unit numbers inside one list.** The generator's messy package showed that `EX-１` (a full-width digit) beside `EX-1` passed the kit's check.
+   - The kit now asks the customer about the odd one (`code-lookalike`) and holds it back; the planner holds it too.
+   - The kit's code keys and the app's are now exported and kept equal by a parity test. The plan had claimed this mirror, but no test existed.
+3. **Photo limits follow the browser's shrink limits.** The pixel cap is read from the header before decoding, as planned. It is set at what the dashboard shrinks rather than refuses (100 MP and 32,768 px a side; HEIC 52 MP), so a 48 MP phone photo becomes a cover. A stricter cap would have refused ordinary phone photos.
+4. **PDF links are judged as a reader parses them.** A reader drops control characters and whitespace before it reads a link's scheme, so `\x01file:` and `fi<tab>le:` are refused, as is the network-share form `/\host`. The rule lives in `scripts/lib/pdf-link-rule.mjs`, shared by both parsers.
+5. **No native canvas.** `pdfjs-dist`'s optional rendering dependency (`@napi-rs/canvas`, a 38.7 MB native binary whose newest release is under the 14-day rule) is replaced by an empty local stub. pdf.js only parses here; nothing renders a PDF.
+6. **Plan files:**
+   - Read commands (`review`, `report`, `abort`, `rollback`, `enrich`) take `--plan=<file>` or the newest `check\plan-v<k>.json`, never `--approved-plan`, which belongs to writes.
+   - Package-freeze refusals exit 1 (refused), not 2 (error).
+7. **The staging test organization** is fictional, tracked in the guard's list, and created only by its own insert-only seed script ("Synthetic Rehearsal Rentals (staging test)", 100 tags).
+8. **Measurements** count the page review that every templated page gets by design (`page-seeded`) separately from real exceptions. Otherwise every machine would show as an exception.
+
+### Gates (2026-12-04)
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | Pass (the only lint warning is in an untracked scratch file) |
+| `npm test` | 239 files: 3,163 passed, 1 skipped |
+| `phase-e:intake:build -- --check` | 33 files match |
+| Tenant graph check | Matches (`89ad4454…`: 22 tables, 43 migrations) |
+| `npm audit` | 4 entries, all in dev tools: `cross-spawn` (critical) and `minimatch` (high) under the linters, `uuid` and `exceljs` (moderate). The versions are the same as in the last commit; the advisories were published since. They are recorded in DEPENDENCY_ADVISORIES, and their fix is a separate triage |
+| `test:security` | 13 files, 169 tests |
+| `test:phase-e-local` | 3 files, 60 tests (7.7 min): the Northridge rehearsal (34), the library rehearsal (12) and the new onboarding rehearsal (14) |
+| `test:phase-e-showcase-local` | 13/13 |
+| `test:phase-e-showcase-walkthrough` | 7/7 (2.0 min) |
+| `test:e2e` | 108 passed, 0 failed, 8 skipped (2.9 min). The new owner draft preview passes its 3 tests; the skips are `public/photo-formats.spec.ts`, as before |
+| Secret patterns in the added lines | No credential. The generic-key rule's 9 hits are model keys (`bigtex.35sa.12`) and code that names an environment variable, the same shapes as in the last commit |
+| Build (CI's placeholder env, clean worktree), `check:scan-bundle`, `verify:production-config` | Run on the commit; recorded with the staging rollout |

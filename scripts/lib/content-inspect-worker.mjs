@@ -11,7 +11,8 @@
  *     so `/#4aavaScript` would otherwise not read as /JavaScript.
  *   - a value given by reference (`/S 12 0 R`) is judged by every definition of the object it points to.
  * Known limit: pdf-lib reads the file front to back and skips stream data and comments, so an object that a crafted
- * cross-reference table points at INSIDE those bytes is never seen; refusing that would take a second, xref-driven parser.
+ * cross-reference table points at INSIDE those bytes is never seen here. Since E4B the second, xref-driven parser
+ * (content-inspect-pdfjs-worker.mjs, pdf.js) reads every PDF too, and content-inspect.mjs merges both verdicts.
  */
 import { parentPort, workerData } from "node:worker_threads";
 
@@ -28,6 +29,8 @@ import {
   PDFStream,
   PDFString,
 } from "pdf-lib";
+
+import { unsafeLink } from "./pdf-link-rule.mjs";
 
 const LOAD_OPTIONS = { ignoreEncryption: false, throwOnInvalidObject: true, updateMetadata: false, parseSpeed: ParseSpeeds.Fastest };
 // pdf-lib is compiled to ES5, where `instanceof` fails on its Error subclasses; its own message identifies the error.
@@ -70,17 +73,6 @@ const TYPE_PROBLEMS = new Map([
   ["u3d", "pdf_3d"],
   ["prc", "pdf_3d"],
 ]);
-/** Link schemes a manual may use. A target with no scheme (a relative name) is allowed; a network share is not. */
-const SAFE_LINK_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
-
-/** Whether a /URI target could reach a file, a network share or another program (file:, smb:, javascript:, ms-…:). */
-function unsafeLink(text) {
-  const target = text.trim();
-  // A Windows path (a network share starts with two backslashes) or //host without a scheme.
-  if (/^(\\|\/\/)/.test(target)) return true;
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(target)?.[1]?.toLowerCase();
-  return scheme !== undefined && !SAFE_LINK_SCHEMES.has(scheme);
-}
 
 // pdf-lib narrates its recoveries with console.warn; the posted verdict is the only output that matters.
 console.warn = () => {};

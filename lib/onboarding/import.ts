@@ -13,6 +13,7 @@ import { isTemplateKey } from "@/lib/onboarding/templates";
 import { isReturnTemplateKey } from "@/lib/inspections/templates";
 import { resolveReturnTemplateKey, type TemplateSource } from "@/lib/inspections/resolve";
 import type { CategoryDefaultLookup } from "@/lib/inspections/category-defaults";
+import { assetCodeKey, assetCodeProblem } from "@/lib/onboarding/code-key";
 
 export const IMPORT_COLUMNS = [
   "asset_code",
@@ -138,13 +139,18 @@ export function parseImportRows(
     });
     if (!assetResult.value) errors.push(assetResult.error);
 
-    // In-file duplicate asset_code.
+    // A code with hidden or control characters is refused (it could look like another machine's code).
+    const codeProblem = assetCode ? assetCodeProblem(assetCode) : null;
+    if (codeProblem) errors.push(codeProblem);
+
+    // In-file duplicate asset_code, by the one shared sameness key (lib/onboarding/code-key.ts).
     if (assetCode) {
-      const prev = seenCodes.get(assetCode.toLowerCase());
+      const key = assetCodeKey(assetCode);
+      const prev = seenCodes.get(key);
       if (prev !== undefined) {
         errors.push(`Duplicate asset_code "${assetCode}" (also on row ${prev}).`);
       } else {
-        seenCodes.set(assetCode.toLowerCase(), r);
+        seenCodes.set(key, r);
       }
     }
 

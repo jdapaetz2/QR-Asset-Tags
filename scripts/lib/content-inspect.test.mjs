@@ -1,18 +1,37 @@
-import { PDFDocument, PDFHexString, PDFName, PDFString } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { Worker } from "node:worker_threads";
+
+import { PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts } from "pdf-lib";
+import { describe, expect, it, vi } from "vitest";
 
 import { PDF_TYPE, PROBLEMS, inspectContent, sniffContentType } from "./content-inspect.mjs";
 
-// What a file really is, and whether a PDF is safe to host (scripts/lib/content-inspect.mjs, Engineering Phase E4A).
-// Every fixture is generated here: with pdf-lib where it can express the case, as raw PDF text where it cannot.
-// Each PDF inspection starts a worker (~0.3 s, mostly loading pdf-lib), so those groups run concurrently, use the test
-// context's `expect`, and get a longer per-test budget: under the full suite's CPU load a worker can take seconds.
+// What a file really is, and whether a PDF is safe to host (scripts/lib/content-inspect.mjs, Engineering Phases E4A and
+// E4B). Every fixture is generated here: with pdf-lib where it can express the case, as raw PDF text where it cannot.
+// Each PDF inspection starts two workers, pdf-lib's and pdf.js's (~0.3 s, mostly loading the libraries), so those groups
+// run concurrently, use the test context's `expect`, and get a longer per-test budget: under the full suite's CPU load a
+// worker can take seconds.
 const WORKER_SUITE = { concurrent: true, timeout: 30_000 };
+const PDF_LIB_WORKER = new URL("./content-inspect-worker.mjs", import.meta.url);
+const PDFJS_WORKER = new URL("./content-inspect-pdfjs-worker.mjs", import.meta.url);
 
 const latin1 = (bytes) => Buffer.from(bytes).toString("latin1");
 const inspectPdf = (bytes, options = {}) => inspectContent(bytes, { declaredType: PDF_TYPE, ...options });
 const script = () => PDFString.of("app.alert(1)");
 const pdf = (pages, problems) => ({ contentType: PDF_TYPE, pages, problems });
+
+/** One parser's own reading, straight from its worker (inspectContent always runs both and merges them). */
+function readingOf(workerUrl, bytes) {
+  return new Promise((resolve, reject) => {
+    const copy = new Uint8Array(bytes);
+    const worker = new Worker(workerUrl, { workerData: copy, transferList: [copy.buffer], execArgv: [] });
+    worker.once("message", ({ pages, problems }) => {
+      void worker.terminate();
+      resolve({ pages, problems: PROBLEMS.filter((code) => problems.includes(code)) });
+    });
+    worker.once("error", reject);
+  });
+}
 
 /** A one-page PDF saved by pdf-lib (object streams on, its default), after `build(doc, page)` adds to it. */
 async function pdfWith(build = () => {}) {
@@ -55,6 +74,78 @@ const STANDARD_SECURITY = "<< /Filter /Standard /V 1 /R 2 /O <00> /U <00> /P -4 
 /** A raw one-page PDF whose link annotation (object 4) runs `action`; `more` adds objects 5, 6, … */
 const rawLink = (action, more = []) =>
   rawPdf([CATALOG, PAGES, LINKED_PAGE, `<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A ${action} >>`, ...more]);
+/** A raw one-page PDF whose only annotation is object 4; `more` adds objects 5, 6, … */
+const rawAnnotated = (annotation, more = []) => rawPdf([CATALOG, PAGES, LINKED_PAGE, annotation, ...more]);
+const SCRIPT_ACTION = "<< /S /JavaScript /JS (app.alert\\(1\\)) >>";
+
+/**
+ * A classic-xref PDF that hides objects from a front-to-back reader. Objects 1…n are `bodies`, written as usual; objects
+ * n+1… are `hidden`: written inside the data of one more, unreferenced stream object (`carrier: "stream"`), or each on a
+ * comment line (`carrier: "comment"`, one-line bodies only). pdf-lib never parses an object in either place; the
+ * cross-reference table points straight at them, and a viewer follows it.
+ */
+function xrefHiddenPdf(bodies, hidden, { carrier = "stream", root = 1 } = {}) {
+  let text = "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
+  const offsets = [];
+  for (const [i, body] of bodies.entries()) {
+    offsets.push(text.length);
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  if (carrier === "comment") {
+    for (const body of hidden) {
+      offsets.push(text.length + 2); // past the "% "
+      text += `% ${offsets.length} 0 obj ${body} endobj\n`;
+    }
+  } else {
+    let data = "";
+    const inData = [];
+    for (const [i, body] of hidden.entries()) {
+      inData.push(data.length);
+      data += `${bodies.length + i + 1} 0 obj\n${body}\nendobj\n`;
+    }
+    const head = `${bodies.length + hidden.length + 1} 0 obj\n<< /Length ${data.length} >>\nstream\n`;
+    offsets.push(...inData.map((at) => text.length + head.length + at), text.length);
+    text += `${head}${data}\nendstream\nendobj\n`;
+  }
+  const xref = text.length;
+  text += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+  text += offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  text += `trailer\n<< /Size ${offsets.length + 1} /Root ${root} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(text, "latin1");
+}
+
+/** RC4, which the standard security handler's revision 2 uses (Node's OpenSSL no longer offers it). */
+function rc4(key, data) {
+  const s = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 0, j = 0; i < 256; i++) {
+    j = (j + s[i] + key[i % key.length]) & 255;
+    [s[i], s[j]] = [s[j], s[i]];
+  }
+  const out = Buffer.alloc(data.length);
+  for (let n = 0, i = 0, j = 0; n < data.length; n++) {
+    i = (i + 1) & 255;
+    j = (j + s[i]) & 255;
+    [s[i], s[j]] = [s[j], s[i]];
+    out[n] = data[n] ^ s[(s[i] + s[j]) & 255];
+  }
+  return out;
+}
+
+/**
+ * A PDF "protected" by an owner password only (standard security handler, revision 2, an empty user password): every
+ * viewer opens it without asking, as manufacturers' locked-for-editing manuals do.
+ */
+function ownerPasswordOnlyPdf() {
+  const padding = Buffer.from("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a", "hex");
+  const md5 = (...parts) => createHash("md5").update(Buffer.concat(parts)).digest();
+  const id = Buffer.alloc(16, 7);
+  const permissions = Buffer.alloc(4);
+  permissions.writeInt32LE(-4);
+  const owner = rc4(md5(padding).subarray(0, 5), padding); // /O, for an empty owner password
+  const user = rc4(md5(padding, owner, permissions, id).subarray(0, 5), padding); // /U: what the empty user password opens
+  const security = `<< /Filter /Standard /V 1 /R 2 /O <${owner.toString("hex")}> /U <${user.toString("hex")}> /P -4 >>`;
+  return rawPdf([CATALOG, PAGES, PAGE, security], { trailer: `/Encrypt 4 0 R /ID [<${id.toString("hex")}> <${id.toString("hex")}>] ` });
+}
 
 const PNG_1X1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -130,6 +221,27 @@ describe("inspectContent: PDFs that are accepted", WORKER_SUITE, () => {
     });
     expect(await inspectPdf(bytes)).toEqual(pdf(1, []));
   });
+
+  it("a multi-page manual with text, web links and cross-references, which both parsers read alike", async ({ expect }) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const pages = [1, 2, 3].map((n) => {
+      const page = doc.addPage([300, 400]);
+      page.drawText(`Section ${n}: check the coupler and the lug nuts.`, { x: 20, y: 360, size: 10, font });
+      return page;
+    });
+    for (const [i, page] of pages.entries()) {
+      const link = (more) => doc.context.register(doc.context.obj({ Type: "Annot", Subtype: "Link", Rect: [20, 20, 120, 40], ...more }));
+      const next = pages[(i + 1) % pages.length];
+      page.node.set(
+        PDFName.of("Annots"),
+        doc.context.obj([link({ A: { S: "URI", URI: PDFString.of(`https://example.com/manual#s${i + 1}`) } }), link({ Dest: [next.ref, "Fit"] })])
+      );
+    }
+    const bytes = await doc.save();
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: 3, problems: [] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(3, []));
+  });
 });
 
 describe("inspectContent: PDFs with active content are refused", WORKER_SUITE, () => {
@@ -158,8 +270,9 @@ describe("inspectContent: PDFs with active content are refused", WORKER_SUITE, (
     ["a JavaScript link", { Subtype: "Link", A: { S: "JavaScript", JS: script() } }, "pdf_javascript"],
     ["a RichMedia annotation", { Subtype: "RichMedia", RichMediaContent: { Assets: { Names: [] } } }, "pdf_richmedia"],
     ["a form field with additional actions", { Subtype: "Widget", FT: "Tx", T: PDFString.of("name"), AA: { K: { S: "URI", URI: PDFString.of("https://example.com/") } } }, "pdf_additional_actions"],
-    // E4A review: what reaches outside the file, plays media or runs 3D
-    ["a GoToR link into another file on a network share", { Subtype: "Link", A: { S: "GoToR", F: PDFString.of("\\\\files.example\\share\\parts.pdf"), D: [0, "Fit"] } }, "pdf_remote_goto"],
+    // E4A review: what reaches outside the file, plays media or runs 3D. pdf.js reads a GoToR as a link to its file,
+    // which here is a Windows path: an unsafe link too.
+    ["a GoToR link into another file on a network share", { Subtype: "Link", A: { S: "GoToR", F: PDFString.of("\\\\files.example\\share\\parts.pdf"), D: [0, "Fit"] } }, ["pdf_remote_goto", "pdf_unsafe_link"]],
     ["a GoToE action", { Subtype: "Link", A: { S: "GoToE", D: [0, "Fit"] } }, "pdf_remote_goto"],
     ["a Rendition action", { Subtype: "Link", A: { S: "Rendition", OP: 0 } }, "pdf_multimedia"],
     ["a Screen annotation", { Subtype: "Screen" }, "pdf_multimedia"],
@@ -171,8 +284,12 @@ describe("inspectContent: PDFs with active content are refused", WORKER_SUITE, (
     ["a scheme-relative link", { Subtype: "Link", A: { S: "URI", URI: PDFString.of("//files.example/share/manual.pdf") } }, "pdf_unsafe_link"],
     ["a protocol-handler link", { Subtype: "Link", A: { S: "URI", URI: PDFString.of("search-ms:query=manual") } }, "pdf_unsafe_link"],
     ["a javascript: link", { Subtype: "Link", A: { S: "URI", URI: PDFString.of(" JavaScript:app.alert(1)") } }, "pdf_unsafe_link"],
-  ])("%s", async ([, annotation, problem], { expect }) => {
-    expect(await inspectPdf(await pdfWith((doc, page) => annotate(doc, page, annotation)))).toEqual(pdf(1, [problem]));
+    // read as a browser's URL parser reads them: a leading control character and a tab inside the scheme are dropped
+    ["a file: link behind a control character", { Subtype: "Link", A: { S: "URI", URI: PDFHexString.fromText("\x01file:///C:/x") } }, "pdf_unsafe_link"],
+    ["a file: link with a tab inside its scheme", { Subtype: "Link", A: { S: "URI", URI: PDFHexString.fromText("fi\tle:///C:/x") } }, "pdf_unsafe_link"],
+    ["a /\\host link", { Subtype: "Link", A: { S: "URI", URI: PDFHexString.fromText("/\\files.example/share/manual.pdf") } }, "pdf_unsafe_link"],
+  ])("%s", async ([, annotation, problems], { expect }) => {
+    expect(await inspectPdf(await pdfWith((doc, page) => annotate(doc, page, annotation)))).toEqual(pdf(1, [problems].flat()));
   });
 
   it("additional actions (/AA) on a page, even when the action itself is only a link", async ({ expect }) => {
@@ -242,6 +359,120 @@ describe("inspectContent: PDFs with active content are refused", WORKER_SUITE, (
   });
 });
 
+describe("inspectContent: what only the cross-reference table reaches is judged too (E4B)", WORKER_SUITE, () => {
+  it("a script /OpenAction hidden inside another object's stream data: pdf-lib alone accepts the file, the check refuses it", async ({ expect }) => {
+    const bytes = xrefHiddenPdf(["<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>", PAGES, PAGE], [SCRIPT_ACTION]);
+    // the fixture really hides it: object 4 lies inside object 5's stream data, and the xref points straight at it
+    const text = latin1(bytes);
+    const at = text.indexOf("4 0 obj");
+    expect(text.lastIndexOf("stream\n", at)).toBeGreaterThan(text.indexOf("5 0 obj"));
+    expect(text.indexOf("endstream")).toBeGreaterThan(at);
+    expect(text).toContain(`\n${String(at).padStart(10, "0")} 00000 n \n`);
+    // front to back, pdf-lib never parses object 4: the /OpenAction points at nothing and the file looks clean
+    expect(await readingOf(PDF_LIB_WORKER, bytes)).toEqual({ pages: 1, problems: [] });
+    // pdf.js follows the table to the script, as a viewer does
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: 1, problems: ["pdf_javascript", "pdf_open_action"] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(1, ["pdf_javascript", "pdf_open_action"]));
+  });
+
+  it.for([
+    ["a script /OpenAction on a comment line", ["<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>", PAGES, PAGE], [SCRIPT_ACTION], { carrier: "comment" }, ["pdf_javascript", "pdf_open_action"]],
+    // the trailer names the hidden catalog; pdf-lib, finding no such object, falls back to the harmless catalog it read
+    ["a whole catalog", [CATALOG, PAGES, PAGE], [`<< /Type /Catalog /Pages 2 0 R /OpenAction ${SCRIPT_ACTION} >>`], { root: 4 }, ["pdf_javascript", "pdf_open_action"]],
+    ["a link annotation to a file", [CATALOG, PAGES, LINKED_PAGE], ["<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /URI /URI (file:///C:/Windows/System32/calc.exe) >> >>"], {}, ["pdf_unsafe_link"]],
+    [
+      "an attachment",
+      ["<< /Type /Catalog /Pages 2 0 R /Names 4 0 R >>", PAGES, PAGE],
+      ["<< /EmbeddedFiles << /Names [(notes.txt) << /Type /Filespec /F (notes.txt) /EF << /F 5 0 R >> >>] >> >>", "<< /Type /EmbeddedFile /Length 5 >>\nstream\nhello\nendstream"],
+      {},
+      ["pdf_embedded_file"],
+    ],
+    ["a form button's script", ["<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>", PAGES, PAGE], [`<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (go) /Rect [0 0 50 20] /A ${SCRIPT_ACTION} >>`], {}, ["pdf_javascript"]],
+  ])("%s, hidden from pdf-lib, is refused too", async ([, bodies, hidden, options, problems], { expect }) => {
+    const bytes = xrefHiddenPdf(bodies, hidden, options);
+    expect(await readingOf(PDF_LIB_WORKER, bytes)).toEqual({ pages: 1, problems: [] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(1, problems));
+  });
+});
+
+describe("inspectContent: a PDF the two parsers read differently is refused (E4B)", WORKER_SUITE, () => {
+  it("a page tree whose /Count understates its pages: pdf-lib counts the pages, pdf.js trusts the count", async ({ expect }) => {
+    const bytes = rawPdf([CATALOG, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 1 >>", PAGE, PAGE]);
+    expect(await readingOf(PDF_LIB_WORKER, bytes)).toEqual({ pages: 2, problems: [] });
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: 1, problems: [] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(null, ["pdf_parsers_disagree"]));
+  });
+
+  it("a page tree defined twice: the xref points at two pages, pdf-lib keeps the later, one-page copy", async ({ expect }) => {
+    const bytes = rawPdf([CATALOG, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>", PAGE, PAGE], { extra: [[2, PAGES]] });
+    expect(await readingOf(PDF_LIB_WORKER, bytes)).toEqual({ pages: 1, problems: [] });
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: 2, problems: [] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(null, ["pdf_parsers_disagree"]));
+  });
+});
+
+describe("the pdf.js reading on its own (content-inspect-pdfjs-worker.mjs)", WORKER_SUITE, () => {
+  const catalogWith = (entries) => `<< /Type /Catalog /Pages 2 0 R ${entries} >>`;
+  const annotation = (subtype, more = "") => rawAnnotated(`<< /Type /Annot /Subtype /${subtype} /Rect [0 0 50 50] ${more}>>`);
+  /** A catalog entry naming one attachment, a.pdf, whose file specification is object `number`. */
+  const attachment = (number) => `/Names << /EmbeddedFiles << /Names [(a.pdf) ${number} 0 R] >> >>`;
+  const FILE_SPEC = "<< /Type /Filespec /F (a.pdf) >>";
+
+  it.for([
+    [
+      "web, mail and phone links and a destination are fine",
+      rawPdf([
+        CATALOG,
+        PAGES,
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R 7 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /URI /URI (https://example.com/manual) >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /URI /URI (mailto:service@example.com) >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /URI /URI (tel:+18005550100) >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /Dest [3 0 R /Fit] >>",
+      ]),
+      [],
+    ],
+    ["scripts in the /Names tree", rawPdf([catalogWith("/Names << /JavaScript << /Names [(init) 4 0 R] >> >>"), PAGES, PAGE, SCRIPT_ACTION]), ["pdf_javascript"]],
+    ["a script /OpenAction", rawPdf([catalogWith(`/OpenAction ${SCRIPT_ACTION}`), PAGES, PAGE]), ["pdf_javascript", "pdf_open_action"]],
+    ["a named /OpenAction (print on open)", rawPdf([catalogWith("/OpenAction << /S /Named /N /Print >>"), PAGES, PAGE]), ["pdf_open_action"]],
+    ["a script before printing (catalog /AA)", rawPdf([catalogWith(`/AA << /WP ${SCRIPT_ACTION} >>`), PAGES, PAGE]), ["pdf_javascript", "pdf_additional_actions"]],
+    ["a script on opening a page (page /AA)", rawPdf([CATALOG, PAGES, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /AA << /O ${SCRIPT_ACTION} >> >>`]), ["pdf_javascript", "pdf_additional_actions"]],
+    ["an attachment", rawPdf([catalogWith(attachment(4)), PAGES, PAGE, FILE_SPEC]), ["pdf_embedded_file"]],
+    ["a FileAttachment annotation", annotation("FileAttachment", `/FS ${FILE_SPEC} `), ["pdf_embedded_file"]],
+    [
+      "a GoToE link into an attachment",
+      rawPdf([catalogWith(attachment(5)), PAGES, LINKED_PAGE, "<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /GoToE /T << /R /C /N (a.pdf) >> >> >>", FILE_SPEC]),
+      ["pdf_embedded_file", "pdf_remote_goto"],
+    ],
+    ["a RichMedia annotation", annotation("RichMedia"), ["pdf_richmedia"]],
+    ["a Screen annotation", annotation("Screen"), ["pdf_multimedia"]],
+    ["a Sound annotation", annotation("Sound"), ["pdf_multimedia"]],
+    ["a Movie annotation", annotation("Movie"), ["pdf_multimedia"]],
+    ["a 3D annotation", annotation("3D"), ["pdf_3d"]],
+    ["a link to a file on an annotation flagged hidden", annotation("Link", "/F 2 /A << /S /URI /URI (file:///C:/x) >> "), ["pdf_unsafe_link"]],
+    [
+      "a form field on no page, with a keystroke script",
+      rawPdf([catalogWith("/AcroForm << /Fields [4 0 R] >>"), PAGES, PAGE, `<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [0 0 50 20] /AA << /K ${SCRIPT_ACTION} >> >>`]),
+      ["pdf_javascript", "pdf_additional_actions"],
+    ],
+    [
+      "a nested outline item that links to a network share",
+      rawPdf([
+        catalogWith("/Outlines 4 0 R"),
+        PAGES,
+        PAGE,
+        "<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>",
+        "<< /Title (Parts) /Parent 4 0 R /Dest [3 0 R /Fit] /First 6 0 R /Last 6 0 R /Count 1 >>",
+        "<< /Title (Ordering) /Parent 5 0 R /A << /S /URI /URI (smb://files.example/share) >> >>",
+      ]),
+      ["pdf_unsafe_link"],
+    ],
+    ["an XFA form", rawPdf([catalogWith("/AcroForm << /Fields [] /XFA 4 0 R >>"), PAGES, PAGE, "<< /Length 10 >>\nstream\n<xdp:xdp/>\nendstream"]), ["pdf_xfa"]],
+  ])("%s", async ([, bytes, problems], { expect }) => {
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: 1, problems });
+  });
+});
+
 describe("inspectContent: PDFs that cannot be judged are refused", WORKER_SUITE, () => {
   it("an encrypted PDF", async ({ expect }) => {
     const encrypted = rawPdf([CATALOG, PAGES, PAGE, STANDARD_SECURITY], { trailer: "/Encrypt 4 0 R /ID [<01> <01>] " });
@@ -252,15 +483,36 @@ describe("inspectContent: PDFs that cannot be judged are refused", WORKER_SUITE,
     expect(await inspectPdf(escaped)).toEqual(pdf(null, ["pdf_encrypted"]));
   });
 
+  it("an owner-password-only PDF, which pdf.js opens without a password, is refused as encrypted all the same", async ({ expect }) => {
+    const bytes = ownerPasswordOnlyPdf();
+    // the fixture really needs no password: pdf.js opens it and names its encryption (pdf.js notes on the console, once,
+    // that it cannot polyfill its renderer here; nothing is rendered)
+    const quiet = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    quiet.mockRestore();
+    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0, isEvalSupported: false });
+    try {
+      const doc = await task.promise;
+      expect([doc.numPages, (await doc.getMetadata()).info.EncryptFilterName]).toEqual([1, "Standard"]);
+    } finally {
+      await task.destroy();
+    }
+    expect(await readingOf(PDFJS_WORKER, bytes)).toEqual({ pages: null, problems: ["pdf_encrypted"] });
+    expect(await inspectPdf(bytes)).toEqual(pdf(null, ["pdf_encrypted"]));
+  });
+
   it("an encrypted PDF whose object streams cannot be parsed without the key is still reported as encrypted", async ({ expect }) => {
     const sealed = Buffer.from([0x9c, 0x13, 0x55, 0xaa, 0x01, 0x77, 0x42, 0xfe, 0x10, 0x20, 0x30, 0x40]).toString("latin1");
     const objectStream = `<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length 12 >>\nstream\n${sealed}\nendstream`;
     const encrypted = rawPdf([CATALOG, PAGES, PAGE, STANDARD_SECURITY, objectStream], { trailer: "/Encrypt 4 0 R /ID [<01> <01>] " });
     expect(await inspectPdf(encrypted)).toEqual(pdf(null, ["pdf_encrypted"]));
-    // the same broken object stream without /Encrypt is simply unparsable
-    expect(await inspectPdf(rawPdf([CATALOG, PAGES, PAGE, "<< /Producer (x) >>", objectStream]))).toEqual(pdf(null, ["pdf_unparsable"]));
+    // the same broken object stream without /Encrypt is unparsable for pdf-lib, which reads every object; pdf.js never
+    // needs it (nothing refers to it) and reads the file, so the two parsers disagree as well
+    expect(await inspectPdf(rawPdf([CATALOG, PAGES, PAGE, "<< /Producer (x) >>", objectStream]))).toEqual(pdf(null, ["pdf_unparsable", "pdf_parsers_disagree"]));
   });
 
+  // pdf.js rebuilds a damaged cross-reference table by scanning the file, but neither parser makes a document of these:
+  // no `pdf_parsers_disagree`.
   it.for([0.25, 0.5, 0.75, 0.9])("a PDF truncated to %s of its length", async (fraction, { expect }) => {
     const bytes = await pdfWith((doc, page) => annotate(doc, page, { Subtype: "Link", A: { S: "URI", URI: PDFString.of("https://example.com/") } }));
     expect(await inspectPdf(bytes.subarray(0, Math.floor(bytes.length * fraction)))).toEqual(pdf(null, ["pdf_unparsable"]));
@@ -276,12 +528,16 @@ describe("inspectContent: the worker boundary fails closed", WORKER_SUITE, () =>
   /** A worker script given inline, so each failure mode is deterministic and fast. */
   const inlineWorker = (code) => new URL(`data:text/javascript,${encodeURIComponent(code)}`);
   const answer = (message) => `import { parentPort } from "node:worker_threads"; parentPort.postMessage(${message});`;
+  const hang = inlineWorker("setInterval(() => {}, 60_000);");
 
-  it("a worker that does not answer in time is stopped, and the file refused with `timeout`", async ({ expect }) => {
+  it("parsers that do not answer in time are stopped, and the file refused with `timeout`", async ({ expect }) => {
     const started = Date.now();
-    const hang = inlineWorker("setInterval(() => {}, 60_000);");
-    expect(await inspectPdf(await pdfWith(), { timeoutMs: 50, workerUrl: hang })).toEqual(pdf(null, ["timeout"]));
-    expect(Date.now() - started).toBeLessThan(5_000);
+    const bytes = await pdfWith();
+    expect(await inspectPdf(bytes, { timeoutMs: 50, workerUrl: hang, pdfjsWorkerUrl: hang })).toEqual(pdf(null, ["timeout"]));
+    // one parser late while the other answers: they disagree, too
+    const onePage = inlineWorker(answer("{ pages: 1, problems: [] }"));
+    expect(await inspectPdf(bytes, { timeoutMs: 3_000, workerUrl: onePage, pdfjsWorkerUrl: hang })).toEqual(pdf(null, ["pdf_parsers_disagree", "timeout"]));
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it.for([
@@ -290,8 +546,26 @@ describe("inspectContent: the worker boundary fails closed", WORKER_SUITE, () =>
     ["answers with an unknown code", answer("{ pages: 1, problems: ['all_clear'] }")],
     ["answers with a malformed page count", answer("{ pages: -1, problems: [] }")],
     ["answers with nothing", answer("null")],
-  ])("a worker that %s means the file is unparsable", async ([, code], { expect }) => {
-    expect(await inspectPdf(await pdfWith(), { workerUrl: inlineWorker(code) })).toEqual(pdf(null, ["pdf_unparsable"]));
+    ["claims the verdict only the parent gives", answer("{ pages: 1, problems: ['pdf_parsers_disagree'] }")],
+    ["answers with no page count and no reason", answer("{ pages: null, problems: [] }")],
+    ["answers with a page count and a failure", answer("{ pages: 1, problems: ['pdf_unparsable'] }")],
+  ])("a parser that %s cannot vouch for the file", async ([, code], { expect }) => {
+    const bytes = await pdfWith();
+    const broken = inlineWorker(code);
+    expect(await inspectPdf(bytes, { workerUrl: broken, pdfjsWorkerUrl: broken })).toEqual(pdf(null, ["pdf_unparsable"]));
+    // either parser broken while the other reads the file: they disagree, too
+    expect(await inspectPdf(bytes, { workerUrl: broken })).toEqual(pdf(null, ["pdf_unparsable", "pdf_parsers_disagree"]));
+    expect(await inspectPdf(bytes, { pdfjsWorkerUrl: broken })).toEqual(pdf(null, ["pdf_unparsable", "pdf_parsers_disagree"]));
+  });
+
+  it("parsers that count different pages disagree, though each accepts the file", async ({ expect }) => {
+    const twoPages = inlineWorker(answer("{ pages: 2, problems: [] }"));
+    expect(await inspectPdf(await pdfWith(), { pdfjsWorkerUrl: twoPages })).toEqual(pdf(null, ["pdf_parsers_disagree"]));
+  });
+
+  it("a problem only one parser reports refuses the file; agreeing on the pages, they do not disagree", async ({ expect }) => {
+    const launch = inlineWorker(answer("{ pages: 1, problems: ['pdf_launch'] }"));
+    expect(await inspectPdf(await pdfWith(), { pdfjsWorkerUrl: launch })).toEqual(pdf(1, ["pdf_launch"]));
   });
 
   it("the caller's bytes are left intact", async ({ expect }) => {

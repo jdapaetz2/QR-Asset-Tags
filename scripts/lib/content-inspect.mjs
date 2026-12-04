@@ -8,9 +8,14 @@
  * jumps into other files, multimedia players, 3D, and links to anything but the web, mail or a phone number.
  * Web links and in-document GoTo destinations stay allowed; manuals are full of them.
  *
- * Nothing in the file is executed or rendered. pdf-lib parses the object graph in a worker thread
- * (content-inspect-worker.mjs) that is terminated at the deadline, so a hostile file costs a bounded amount of time, and
- * every failure (a parse error, a crash, a timeout, a garbled answer) refuses the file.
+ * Nothing in the file is executed or rendered. Two parsers read it, each in its own worker thread, with its own deadline
+ * and heap cap: pdf-lib walks every object it finds reading the file front to back (content-inspect-worker.mjs), and
+ * pdf.js reads it the way viewers do, through the cross-reference table (content-inspect-pdfjs-worker.mjs, Engineering
+ * Phase E4B). That closes the front-to-back walk's known limit: an object a crafted cross-reference table hides inside
+ * stream data or a comment is never parsed by pdf-lib, but pdf.js follows the table to it. A PDF is accepted only when
+ * both parsers accept it; their problems are merged, and when they do not see the same file (one of them cannot read
+ * it, or they count different pages) it is refused as `pdf_parsers_disagree`. Every failure (a parse error, a crash, a
+ * timeout, a garbled answer) refuses the file.
  */
 import { Worker } from "node:worker_threads";
 
@@ -38,17 +43,23 @@ export const PROBLEMS = [
   "pdf_multimedia",
   "pdf_3d",
   "pdf_unsafe_link",
+  "pdf_parsers_disagree",
   "timeout",
 ];
 
 const WORKER_URL = new URL("./content-inspect-worker.mjs", import.meta.url);
+const PDFJS_WORKER_URL = new URL("./content-inspect-pdfjs-worker.mjs", import.meta.url);
 /**
- * The heap cap turns an out-of-memory parse into a refused file instead of a dead process. The worker needs none of
- * the parent's CLI flags, and some (--input-type) would stop it loading at all.
+ * The heap caps turn an out-of-memory parse into a refused file instead of a dead process. A worker needs none of the
+ * parent's CLI flags, and some (--input-type) would stop it loading at all.
  */
-const WORKER_OPTIONS = { resourceLimits: { maxOldGenerationSizeMb: 512 }, execArgv: [] };
-const PDF_PROBLEMS = new Set(PROBLEMS.filter((code) => code.startsWith("pdf_")));
+const WORKER_OPTIONS = { resourceLimits: { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 }, execArgv: [] };
+/** The codes a worker may answer with; whether the two parsers agree is decided here. */
+const WORKER_PROBLEMS = new Set(PROBLEMS.filter((code) => code.startsWith("pdf_") && code !== "pdf_parsers_disagree"));
+/** The codes that mean a parser could not judge the file at all. */
+const FAILURES = new Set(["pdf_unparsable", "pdf_encrypted", "timeout"]);
 const unparsable = () => ({ pages: null, problems: ["pdf_unparsable"] });
+const failed = ({ problems }) => problems.some((code) => FAILURES.has(code));
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff];
@@ -81,16 +92,18 @@ export function sniffContentType(bytes) {
   return image ?? (pdf ? PDF_TYPE : null);
 }
 
-/** The worker's answer, ordered, or null when it is not a well-formed verdict. */
+/** A worker's answer, ordered, or null when it is not a well-formed verdict. */
 function verdictFrom(message) {
   const { pages, problems } = message ?? {};
   if (!(pages === null || (Number.isSafeInteger(pages) && pages >= 0))) return null;
-  if (!Array.isArray(problems) || !problems.every((code) => PDF_PROBLEMS.has(code))) return null;
-  return { pages, problems: PROBLEMS.filter((code) => problems.includes(code)) };
+  if (!Array.isArray(problems) || !problems.every((code) => WORKER_PROBLEMS.has(code))) return null;
+  const verdict = { pages, problems: PROBLEMS.filter((code) => problems.includes(code)) };
+  // A page count, or the reason there is none: never both, never neither.
+  return (pages === null) === failed(verdict) ? verdict : null;
 }
 
-/** Run the PDF worker on a private copy of the bytes; settle on its answer, its failure, or the deadline. */
-function analysePdf(bytes, timeoutMs, workerUrl) {
+/** Run one parser's worker on a private copy of the bytes; settle on its answer, its failure, or the deadline. */
+function runWorker(bytes, timeoutMs, workerUrl) {
   return new Promise((resolve) => {
     const copy = new Uint8Array(bytes); // transferred to the worker; the caller's bytes stay untouched
     const worker = new Worker(workerUrl, { ...WORKER_OPTIONS, workerData: copy, transferList: [copy.buffer] });
@@ -110,15 +123,37 @@ function analysePdf(bytes, timeoutMs, workerUrl) {
 }
 
 /**
+ * Both parsers' verdicts as one: every problem either reported, and `pdf_parsers_disagree` when they did not read the
+ * same file — exactly one of them could not judge it, or they count different pages.
+ */
+function merge(first, second) {
+  const problems = new Set([...first.problems, ...second.problems]);
+  const agree = failed(first) === failed(second) && first.pages === second.pages;
+  if (!agree) problems.add("pdf_parsers_disagree");
+  return { pages: agree ? first.pages : null, problems: PROBLEMS.filter((code) => problems.has(code)) };
+}
+
+/** Read the PDF with pdf-lib and with pdf.js at the same time, each in its own worker under its own deadline. */
+async function analysePdf(bytes, timeoutMs, workerUrl, pdfjsWorkerUrl) {
+  const [pdfLib, pdfjs] = await Promise.all([runWorker(bytes, timeoutMs, workerUrl), runWorker(bytes, timeoutMs, pdfjsWorkerUrl)]);
+  return merge(pdfLib, pdfjs);
+}
+
+/**
  * Prove a file's type and, for a PDF, whether it is safe to host.
  *
  * @param {Uint8Array} bytes
- * @param {{ declaredType: string, timeoutMs?: number, workerUrl?: URL }} options `declaredType` is the MIME type the
- *   manifest or server claims (parameters and case are ignored). `workerUrl` is a test hook: the worker to run.
+ * @param {{ declaredType: string, timeoutMs?: number, workerUrl?: URL, pdfjsWorkerUrl?: URL }} options `declaredType` is
+ *   the MIME type the manifest or server claims (parameters and case are ignored). `timeoutMs` is each parser's
+ *   deadline; they run side by side. `workerUrl` and `pdfjsWorkerUrl` are test hooks: the pdf-lib and pdf.js workers.
  * @returns {Promise<{ contentType: string|null, pages: number|null, problems: string[] }>} `problems` holds codes from
- *   PROBLEMS, each at most once; empty means acceptable. `pages` is set only for a PDF that parsed.
+ *   PROBLEMS, each at most once; empty means acceptable. `pages` is set only for a PDF that both parsers read, and
+ *   counted alike.
  */
-export async function inspectContent(bytes, { declaredType, timeoutMs = DEFAULT_TIMEOUT_MS, workerUrl = WORKER_URL } = {}) {
+export async function inspectContent(
+  bytes,
+  { declaredType, timeoutMs = DEFAULT_TIMEOUT_MS, workerUrl = WORKER_URL, pdfjsWorkerUrl = PDFJS_WORKER_URL } = {}
+) {
   if (typeof declaredType !== "string" || declaredType.trim() === "") throw new TypeError("declaredType is required");
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new TypeError("timeoutMs must be a whole number, at least 1");
   if (!bytes?.length) return { contentType: null, pages: null, problems: ["empty"] };
@@ -128,6 +163,6 @@ export async function inspectContent(bytes, { declaredType, timeoutMs = DEFAULT_
     return { contentType, pages: null, problems: ["type_mismatch"] };
   }
   if (contentType !== PDF_TYPE) return { contentType, pages: null, problems: [] };
-  const { pages, problems } = await analysePdf(bytes, timeoutMs, workerUrl);
+  const { pages, problems } = await analysePdf(bytes, timeoutMs, workerUrl, pdfjsWorkerUrl);
   return { contentType, pages, problems };
 }

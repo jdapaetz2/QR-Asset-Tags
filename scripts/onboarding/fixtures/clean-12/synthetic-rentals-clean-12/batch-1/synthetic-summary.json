@@ -1,0 +1,24 @@
+{
+  "generator": "scripts/onboarding/synthetic.mjs",
+  "company": "Synthetic Rentals Clean 12",
+  "assets": 12,
+  "models": 2,
+  "shape": "reuse",
+  "dirty": false,
+  "seed": 12,
+  "list": {
+    "format": "xlsx",
+    "file": "inbox/synthetic-rentals-clean-12 fleet export.xlsx"
+  },
+  "prepared": [
+    "Big Tex 35SA utility 12 ft"
+  ],
+  "injected": [],
+  "files": {
+    "total": 18,
+    "bytes": 201471,
+    "photos": 10,
+    "pdfs": 3,
+    "exif_orientation_6": 1
+  }
+}

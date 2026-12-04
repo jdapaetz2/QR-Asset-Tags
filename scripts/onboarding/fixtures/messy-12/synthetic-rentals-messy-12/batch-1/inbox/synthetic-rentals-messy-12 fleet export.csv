@@ -1,0 +1,13 @@
+﻿Unit #,Description,Make,Model,Serial #,Year,Class,Daily Rate,Location
+00101,Utility trailer 12 ft,Big Tex,,DEMO-35SA-04458,2016,Utility Trailer,62.00,Yard 3
+EX-1,Utility trailer 12 ft,Big Tex,35SA,DEMO-35SA-04460,2020,Utility Trailer,59.00,Yard 2
+ex-1,Utility trailer 12 ft,Big Tex,35SA,DEMO-35SA-04464,2022,Utility Trailer,54.00,Yard 2
+TG 3121,"Towable generator 20 kW ""HD"", XP-20T",Examplo Power,XP-20T,,2025,Towable Generator,254.00,Yard 1
+TG 3122,Towable generator 20 kW,Examplo Power,Unknown,DEMO-XP20T-04467,2018,Towable Generator,239.00,Yard 3
+E20-01,Compact excavator E20,Bobcat,E20,,2022,Compact Excavator,340.00,Yard 1
+E20-01,Compact excavator E20,Bobcat,E20,DEMO-E20-04472,2022,Compact Excavator,345.00,Yard 1
+0401,"=HYPERLINK(""https://example.com"",""Plate compactor 50 cm"")",Mockwell,MW-PC50,DEMO-MWPC50-04480,2017,Compactor,46.00,Yard 3
+402,Plate compactor 50 cm,Mockwell,MW-PC50,,2024,Compactor,43.00,Yard 1
+C301-01,Mini excavator 301.5,Caterpillar,301.5,DEMO-3015-04488,2016,Mini Excavator,278.00,Yard 2
+EX-１,Mini excavator 301.5,Caterpillar,301.5,,2023,Mini Excavator,275.00,Yard 2
+C301-03,Mini excavator 301.5,Caterpillar,301.5,,2025,Mini Excavator,302.00,Yard 3

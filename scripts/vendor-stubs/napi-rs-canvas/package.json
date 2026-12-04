@@ -1,0 +1,8 @@
+{
+  "name": "@napi-rs/canvas",
+  "version": "0.0.0-mulemark-stub",
+  "private": true,
+  "description": "Empty stand-in for pdfjs-dist's optional rendering dependency. The operator tools only parse PDFs (scripts/lib/content-inspect-pdfjs-worker.mjs) and never render them, so the 38 MB native canvas package is not installed. Wired through package.json overrides; see docs/DEPENDENCY_ADVISORIES.md (E4B).",
+  "license": "MIT",
+  "main": "index.cjs"
+}

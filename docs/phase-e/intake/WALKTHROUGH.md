@@ -76,6 +76,10 @@ Pat can add photos from a phone at any time; the ones you saved in `inbox\Photos
 
 Until then, the import and the page review are a short screen share with their Administrator.
 
+*Update 2026-12-04 (E4B):* the import is now yours, as drafts (`onboard:<target> -- preflight / plan / apply`; see
+`internal/BATCH_QUICK_GUIDE.md`), with draft pages seeded from templates and an owner preview per machine. The in-app
+preview approval and the Approve button are still E5A.
+
 ## 2. Independent run (2026-11-24)
 
 **Setup:** a separate agent, with no part in the kit's design, played two roles.

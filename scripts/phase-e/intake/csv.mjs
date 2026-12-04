@@ -102,8 +102,15 @@ export function parseCsv(text) {
   return rows;
 }
 
-/** Decode CSV bytes: UTF-8 (BOM stripped). A file that is not valid UTF-8 is read as Windows-1252, the usual export. */
+/** A customer's CSV list larger than this is refused before it is decoded (a fleet list is far smaller). */
+export const CSV_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Decode CSV bytes: UTF-8 (BOM stripped). A file that is not valid UTF-8 is read as Windows-1252, the usual export.
+ * Over CSV_MAX_BYTES it is refused first (an Error with code "csv-too-large").
+ */
 export function decodeCsv(buffer) {
+  if (buffer.length > CSV_MAX_BYTES) throw Object.assign(new Error(`The list is ${buffer.length} bytes; the limit for a CSV is ${CSV_MAX_BYTES} (10 MB).`), { code: "csv-too-large" });
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);

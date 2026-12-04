@@ -6,18 +6,21 @@ import { describe, expect, it } from "vitest";
 
 // Phase E1 structural check: every operator script that scans a public route or writes data must route its target
 // through a guard — the QA runner guard (scripts/lib/qa-targets.mjs), the Production QA fixture module that applies it
-// (scripts/production/lib/qa-forms.mjs), or the loopback guard for local-only tools (scripts/lib/local-stack.mjs) — or
-// be listed below with the reason it needs none. A new runner that does none of these fails here.
+// (scripts/production/lib/qa-forms.mjs), the loopback guard for local-only tools (scripts/lib/local-stack.mjs), or the
+// onboarding target guard (scripts/lib/onboarding-target.mjs, E4B) — or be listed below with the reason it needs none.
+// A new runner that does none of these fails here.
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const WRITE_OR_SCAN = /\/t\/|\/forms\/|\.insert\(|\.update\(|\.upsert\(|\.upload\(|\.delete\(|\.remove\(|page\.goto/;
-const GUARD_IMPORT = /from\s+["'](?:\.\.?\/)+(?:lib\/)?(?:qa-targets|local-stack|showcase-target)\.mjs["']|from\s+["'](?:\.\.?\/)+production\/lib\/qa-forms\.mjs["']|from\s+["']\.\/lib\/qa-forms\.mjs["']/;
+const GUARD_IMPORT = /from\s+["'](?:\.\.?\/)+(?:lib\/)?(?:qa-targets|local-stack|showcase-target|onboarding-target)\.mjs["']|from\s+["'](?:\.\.?\/)+production\/lib\/qa-forms\.mjs["']|from\s+["']\.\/lib\/qa-forms\.mjs["']/;
 
 /** Scripts that match the patterns but need no target guard, each with the reason. */
 const EXEMPT = {
   "cleanup-orphan-media.mjs": "Storage maintenance; Northridge objects are excluded by the retention hold in orphan-media.mjs",
   "lib/qr-decode.mjs": "decodes local SVG files; mentions /t/ only in documentation",
+  "lib/content-store.mjs":
+    "content-library store helper with an injected client; its callers (content/content-library.mjs, the onboarding batch runner) guard the target first",
   "lib/showcase-inventory.mjs": "read-only inventory decisions; no request of its own",
   "lib/staging-probe.mjs": "read-only scan-free /nojs probe; it is itself a guard",
   "lib/local-stack.mjs": "the loopback guard itself; its only write is a rolled-back canary on an already-guarded client",
@@ -26,6 +29,7 @@ const EXEMPT = {
   "lib/tenant-graph.mjs": "pure graph logic; its only `.update(` feeds a SHA-256 hash (E2C compatible-graph check)",
   "perf/inbox-freshness.mjs": "read-only dashboard timing; no /t/ visit and no write",
   "phase-e/decode-qr-svg.mjs": "decodes local SVG files only",
+  "phase-e/intake/package.mjs": "freezes the local intake package (copies and hashes files); no request of its own",
   "phase-e/showcase-health.mjs": "read-only scan-free /nojs/t/ checks of the protected routes",
   "phase-e/showcase-archive.mjs": "read-only export (select, list, download); its own no-write source scan applies",
   "qa/check-scan-bundle.mjs": "inspects local build output only",

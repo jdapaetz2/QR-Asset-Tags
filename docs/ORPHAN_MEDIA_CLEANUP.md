@@ -22,6 +22,12 @@ a form abandoned after uploading, a process killed between upload and save, or a
 | `content-library` (E4A) | `library/{file id}.{ext}`, `org/{org}/content/{file id}.{ext}` | a `content_files.object_path` | **never** (report only) | objects with no row, counted (named with `--verbose`); objects with no row that are under 48 h old are counted apart |
 | any | anything else (legacy paths, demo artwork, placeholders) | — | **never** | counted as "outside the managed paths" |
 
+**Onboarding batch uploads (E4B)** follow the same rules: a batch uploads each cover under a new name per attempt and
+attaches it only after verifying it in the same run, so an interrupted or stale upload is an unreferenced
+`public-assets` cover, counted as too new for 48 hours and a deletion candidate after that, with this tool's own
+confirmation. The batch ledger (`onboarding_batch_items.result.orphaned_object`) names any upload it left on purpose.
+Its manuals go through the content library's store, so they are never deletion candidates.
+
 **The content library is report-only.** Its files back approved revisions that many assets may share, so no
 `--delete` run ever considers them. The only action on a stored object with no row is the content tool's reversible
 `npm run content:<target> -- quarantine --object=<path>` (moves it under `quarantine/<date>/`; `--undo` moves it

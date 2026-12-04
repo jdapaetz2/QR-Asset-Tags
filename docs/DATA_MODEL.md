@@ -230,6 +230,26 @@ table is readable by anon or authenticated; the operator tools (service role) wr
 `public_asset_content(asset)` for visitors, `org_document_content(asset)` and `org_unservable_library_documents(org)`
 for members.
 
+## Onboarding batch ledger (migration 0043, Engineering Phase E4B)
+
+The operator's resumable draft import (`docs/phase-e/ONBOARDING_BATCH.md`). Service role only (RLS on, no policies).
+
+- **`onboarding_batches`**: one applied version of an intake batch for one organization: `intake_ref`
+  (`<company slug>/batch-<n>`), `version`, `package_sha256`, `plan_sha256` (the approved plan), `commit_sha`, `status`
+  (`applying`, `partial`, `applied`, `aborted`, `rolled_back`, `superseded`), a lease (`lease_holder`,
+  `lease_expires_at`, taken on the database clock by `onboarding_take_lease`), `counts`. Unique per organization by
+  intake reference and version; at most one live (`applying`, `partial`, `applied` or `aborted`) batch per plan hash,
+  so a rolled-back or superseded plan can run again as a new version; at most one open (`applying` or `partial`) batch
+  per organization.
+- **`onboarding_batch_items`**: one planned item (`asset`, `page`, `cover`, `document`, `model`) keyed `item_key`
+  within its batch: `target_id` (a deterministic UUIDv5 for rows the batch creates), `desired`, `last_written` (what
+  the batch itself last wrote, so a customer's edit is told apart and never overwritten), `source_ref`, the
+  `review_state` (READY / READY_WITH_WARNINGS / CUSTOMER_INPUT_REQUIRED / MULEMARK_REVIEW, separate from the asset's
+  lifecycle) and `reasons`, `status`, `attempts`, `last_error`, `result`. `(batch_id, organization_id)` references the
+  batch, so an item can never belong to another organization's batch.
+- The batch writes only drafts (private assets, unpublished pages, documents linked to approved library revisions) and
+  no `qr_links`; one `activity_log` line per apply or rollback.
+
 ## Enum reference (string-typed in MVP)
 
 - **role:** platform_owner, customer_admin, customer_staff

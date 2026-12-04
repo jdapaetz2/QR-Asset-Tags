@@ -9,6 +9,14 @@ import { shortCodeFromBytes, SHORT_CODE_LENGTH } from "@/lib/qr/short-code";
 import { buildPublicQrUrl } from "@/lib/qr/url";
 import { parseImportRows } from "@/lib/onboarding/import";
 import {
+  assetRowValues,
+  isValidImportRow,
+  pageRowValues,
+  returnTemplateAssignment,
+  ROW_FOLLOW_UP_MESSAGES,
+  type ImportPolicy,
+} from "@/lib/onboarding/import-plan";
+import {
   detectNewCategories,
   getOrgCategories,
   requiresCategoryConfirmation,
@@ -17,7 +25,11 @@ import {
   resolveImportTemplate,
   type TemplateContent,
 } from "@/lib/onboarding/org-templates";
-import { getOrgCategoryDefaultLookup } from "@/lib/inspections/category-defaults-data";
+import { getOrgCategoryDefaults } from "@/lib/inspections/category-defaults-data";
+import {
+  buildCategoryDefaultLookup,
+  buildCategoryDefaultTargetLookup,
+} from "@/lib/inspections/category-defaults";
 
 export type ImportSummary = {
   created: number;
@@ -41,11 +53,19 @@ export type ImportState = {
 
 const MAX_QR_ATTEMPTS = 5;
 
+/** The customer's own import honours their publish choices; the onboarding batch is the one that forces drafts. */
+const DASHBOARD_POLICY: ImportPolicy = { forceDraft: false };
+
 /**
  * Bulk-import assets for the signed-in organization from CSV text. The CSV is
  * RE-PARSED and RE-VALIDATED here (the client preview is convenience only).
  * organization_id always comes from the profile — the CSV's is ignored. Per-row
  * failures are collected; valid rows still import. No service-role.
+ *
+ * Engineering Phase E4B: the row → values mapping and the code key are shared with the operator's onboarding batch
+ * (lib/onboarding/import-plan.ts, code-key.ts). A page or QR link that cannot be added is now reported as a row
+ * error instead of being swallowed, a page is only ever inserted (never upserted over an existing one), and the
+ * return inspection follows the organization's category default, custom templates included, as `createAsset` does.
  */
 export async function importAssets(
   _prev: ImportState,
@@ -86,10 +106,13 @@ export async function importAssets(
     });
   }
 
-  // Organization category defaults feed the same pure resolver the browser preview uses.
-  const categoryDefaults = await getOrgCategoryDefaultLookup(supabase);
+  // Organization category defaults feed the same pure resolver the browser preview uses; the target lookup adds
+  // the custom template ids the system-key lookup leaves out.
+  const categoryDefaultRows = await getOrgCategoryDefaults(supabase);
+  const categoryDefaults = buildCategoryDefaultLookup(categoryDefaultRows);
+  const categoryTargets = buildCategoryDefaultTargetLookup(categoryDefaultRows);
   const { rows } = parseImportRows(csvText, new Set(orgByKey.keys()), categoryDefaults);
-  const validRows = rows.filter((r) => r.errors.length === 0 && r.asset && r.flags);
+  const validRows = rows.filter(isValidImportRow);
   if (validRows.length === 0) {
     return { error: "No valid rows to import. Fix the highlighted errors first." };
   }
@@ -97,7 +120,7 @@ export async function importAssets(
   // New categories this import would introduce.
   const existingCategories = await getOrgCategories(supabase);
   const newCategories = detectNewCategories(
-    validRows.map((r) => r.asset!.category),
+    validRows.map((r) => r.asset.category),
     existingCategories
   );
 
@@ -115,10 +138,8 @@ export async function importAssets(
 
   // Server-side gate: rows with no matching return inspection fall back to Generic.
   // Require an explicit decision (Proceed / Review assignments) before importing.
-  // (Mirrors the same pure resolver used by the client preview — never trust the UI.)
-  const genericReturnCount = validRows.filter(
-    (r) => r.flags!.returnInspectionSource === "generic"
-  ).length;
+  const assignments = validRows.map((row) => returnTemplateAssignment(row, categoryTargets));
+  const genericReturnCount = assignments.filter((a) => a.generic).length;
   const confirmGenericReturn = formData.get("confirm_generic_return") === "true";
   if (genericReturnCount > 0 && !confirmGenericReturn) {
     return {
@@ -138,71 +159,44 @@ export async function importAssets(
     rowErrors: [],
   };
 
-  for (const row of validRows) {
-    const asset = row.asset!;
-    const flags = row.flags!;
+  for (const [i, row] of validRows.entries()) {
+    const flags = row.flags;
+    const followUp = (message: string) =>
+      summary.rowErrors.push({ row: row.index, assetCode: row.assetCode, message });
 
     // Insert the asset. organization_id is from the profile, never the CSV.
     const { data: created, error: insertError } = await supabase
       .from("assets")
-      .insert({
-        asset_code: asset.asset_code,
-        asset_name: asset.asset_name,
-        category: asset.category,
-        make: asset.make,
-        model: asset.model,
-        serial_number: asset.serial_number,
-        year: asset.year,
-        support_phone_override: asset.support_phone_override,
-        support_email_override: asset.support_email_override,
-        cover_image_url: asset.cover_image_url,
-        return_inspection_template_key: flags.returnInspectionTemplateKey,
-        public_status: flags.publishAsset ? "public" : "private",
-        organization_id: organizationId,
-      })
+      .insert(assetRowValues(row, organizationId, assignments[i], DASHBOARD_POLICY))
       .select("id")
       .single();
 
     if (insertError || !created) {
       summary.skipped += 1;
-      summary.rowErrors.push({
-        row: row.index,
-        assetCode: row.assetCode,
-        message:
-          insertError?.code === "23505"
-            ? "asset_code already exists in your organization."
-            : "Could not create this asset.",
-      });
+      followUp(
+        insertError?.code === "23505"
+          ? "asset_code already exists in your organization."
+          : "Could not create this asset."
+      );
       continue;
     }
     summary.created += 1;
     const assetId = created.id as string;
 
     // Optional equipment page from a template (org custom overrides same-key
-    // system template). Draft unless explicitly published.
+    // system template). Draft unless explicitly published. The asset is new, so the page is inserted.
     if (flags.templateKey) {
       const tpl = resolveImportTemplate(flags.templateKey, orgByKey);
       if (tpl) {
-        const { error: pageError } = await supabase.from("equipment_pages").upsert(
-          {
-            asset_id: assetId,
-            organization_id: organizationId,
-            headline: tpl.headline,
-            quick_start_text: tpl.quick_start_text,
-            safety_notes: tpl.safety_notes,
-            fuel_power_notes: tpl.fuel_power_notes,
-            return_notes: tpl.return_notes,
-            troubleshooting_notes: tpl.troubleshooting_notes,
-            emergency_notes: tpl.emergency_notes,
-            is_published: flags.publishEquipmentPage,
-          },
-          { onConflict: "asset_id" }
-        );
-        if (!pageError) summary.pagesCreated += 1;
+        const { error: pageError } = await supabase
+          .from("equipment_pages")
+          .insert(pageRowValues(tpl, assetId, organizationId, flags.publishEquipmentPage, DASHBOARD_POLICY));
+        if (pageError) followUp(ROW_FOLLOW_UP_MESSAGES.page);
+        else summary.pagesCreated += 1;
       }
     }
 
-    // Optional QR link (retry on the unlikely short_code collision).
+    // Optional QR link (retry on the unlikely short_code collision; report anything else).
     if (flags.createQrLink) {
       for (let attempt = 0; attempt < MAX_QR_ATTEMPTS; attempt++) {
         const shortCode = shortCodeFromBytes(randomBytes(SHORT_CODE_LENGTH));
@@ -217,7 +211,9 @@ export async function importAssets(
           summary.qrCreated += 1;
           break;
         }
-        if (qrError.code !== "23505") break;
+        if (qrError.code === "23505" && attempt < MAX_QR_ATTEMPTS - 1) continue;
+        followUp(qrError.code === "23514" ? ROW_FOLLOW_UP_MESSAGES.qrCoverage : ROW_FOLLOW_UP_MESSAGES.qr);
+        break;
       }
     }
   }

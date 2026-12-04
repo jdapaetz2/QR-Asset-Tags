@@ -34,6 +34,17 @@
 
 Any material conflict beyond these limits comes back for approval. Nothing is deleted from `NON_GOALS.md`.
 
+**Extended by the operator on 2026-12-01 (E4B plan, under the rule above):** the bounded onboarding source validation
+may also look up a model's manual on its own, in this order and nowhere else: **(1)** Mulemark's content library
+(approved revisions with the exact make and model; no network), then **(2)** a tracked, operator-reviewed list of
+makers' official manuals index pages on an allowlist (`docs/phase-e/library/oem-sources.json`; new makers are reviewed
+data changes). Links are matched on the exact supplied model token; page text and scripts are ignored; at most 3
+candidates per model are header-checked; budgets of 4 requests and 30 seconds per model and 40 requests and 5 minutes
+per batch; it stops on ambiguity, a login page, a paywall or an exhausted budget. Every suggestion needs a person's
+review before use, and "no source found" becomes one customer question. **Still banned:** general web search,
+crawling, guessing a model from a description or a photo, login or paywall bypass, buying, contacting anyone, and
+publishing automatically. Implemented in `lib/onboarding/batch/enrich.ts` ([ONBOARDING_BATCH.md §5](ONBOARDING_BATCH.md#5-bounded-enrichment-the-manual-finder)).
+
 ## 3. Draft operational approval language (for legal review — not final)
 
 > **Content approval — [organization], content version [vN], assets [included list]; excluded [list].**

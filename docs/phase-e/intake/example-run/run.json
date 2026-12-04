@@ -42,6 +42,18 @@
     "warning_kinds": 3
   },
   "questions_email": "questions-email.txt",
+  "questions_email_version": 1,
+  "questions": [
+    {
+      "id": "Q-161098",
+      "status": "new"
+    },
+    {
+      "id": "Q-a13465",
+      "status": "new"
+    }
+  ],
+  "questions_resolved": [],
   "manifest": {
     "written": true,
     "valid": true,

@@ -6,3 +6,6 @@ docs/phase-e/packs/**/*.patch -text
 # CSVs use CRLF on purpose: keep all bytes as written. The test fixtures (a CRLF fleet export) likewise.
 docs/phase-e/intake/** -text
 scripts/phase-e/intake/fixtures/** -text
+# Phase E4B synthetic packages: synthetic.test.mjs compares them with what the generator writes, text for text, and
+# the messy fleet export uses CRLF on purpose.
+scripts/onboarding/fixtures/** -text

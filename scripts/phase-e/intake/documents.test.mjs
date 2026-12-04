@@ -1,10 +1,10 @@
 /**
  * Engineering Phase E3 — the kit's documents (2.0): placeholders, DRAFT marks, no signature lines, the one-pager's
  * word budget and single page, Word text equal to the PDF source text, the customer folder holding only what may be
- * sent, MANIFEST.json hashes, no secrets, the ZIP utilities and the private-storage guard.
+ * sent, MANIFEST.json hashes, no secrets, the ZIP utilities and the private-storage guard (repository and OneDrive).
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -131,7 +131,8 @@ describe("drafts and signatures", () => {
 describe("kit integrity", () => {
   it("matches MANIFEST.json: every generated file present with its recorded SHA-256", () => {
     expect(manifest.workbook_version).toBe(KIT.workbookVersion);
-    expect(manifest.files.length).toBe(31);
+    // 31 in kit 2.0, plus the example's numbered questions email and its version record (E4B).
+    expect(manifest.files.length).toBe(33);
     for (const f of manifest.files) {
       const data = readFileSync(path.join(KIT_DIR, f.file));
       expect(createHash("sha256").update(data).digest("hex"), f.file).toBe(f.sha256);
@@ -175,5 +176,23 @@ describe("zip utilities and private storage", () => {
     expect(() => assertPrivateOut(PATHS.exampleRun)).toThrow(/Refusing/);
     expect(assertPrivateOut(PATHS.exampleRun, { allowInside: PATHS.exampleRun })).toBe(path.resolve(PATHS.exampleRun));
     expect(assertPrivateOut(path.join(os.tmpdir(), "intake-test"))).toBe(path.resolve(os.tmpdir(), "intake-test"));
+  });
+
+  it("never writes customer outputs inside OneDrive, by its variables or by its folder name, links resolved", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "mulemark-sync-"));
+    try {
+      const sync = path.join(tmp, "Sync root");
+      const env = { OneDriveCommercial: sync };
+      expect(() => assertPrivateOut(path.join(sync, "Customers", "batch-1"), { env })).toThrow(/inside OneDrive/);
+      expect(() => assertPrivateOut(path.join(tmp, "OneDrive - Example Org", "batch-1"), { env: {} })).toThrow(/inside OneDrive/);
+      // A junction into it is caught: its real location is checked.
+      mkdirSync(sync, { recursive: true });
+      symlinkSync(sync, path.join(tmp, "looks-local"), "junction");
+      expect(() => assertPrivateOut(path.join(tmp, "looks-local", "batch-1"), { env })).toThrow(/inside OneDrive/);
+      // A customer folder that only mentions OneDrive in lower case (a slug) is fine.
+      expect(assertPrivateOut(path.join(tmp, "onedrive-rentals", "batch-1"), { env })).toBe(path.join(tmp, "onedrive-rentals", "batch-1"));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

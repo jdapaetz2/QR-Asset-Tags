@@ -10,9 +10,11 @@
  *  - each new model's "Manual changes by year or serial?" starts as "Not sure", so the check lists it as work;
  *  - unit numbers that are plain numbers (401) may have lost their zeros in a spreadsheet, so a FILES & NOTES note
  *    ("Unit numbers") asks the customer to confirm them once; delete the note when they have.
+ * Each machine's row in their list (and the sheet, when their file had more than one) goes into its ASSETS notes as
+ * "From their list: row 12", so a question can point at their own row; the report lists the same mapping.
  */
-import { codeSummary, isPlainNumber } from "./codes.mjs";
-import { ASSET_COLUMNS, COMPANY_SECTIONS, FILE_COLUMNS, MODEL_COLUMNS, NOTE_COLUMNS, PEOPLE_COLUMNS, ROWS } from "./field-mapping.mjs";
+import { codeSummary, isPlainNumber, listRowNote } from "./codes.mjs";
+import { ASSET_COLUMNS, COMPANY_SECTIONS, FILE_COLUMNS, LAYOUT, MODEL_COLUMNS, NOTE_COLUMNS, PEOPLE_COLUMNS, ROWS } from "./field-mapping.mjs";
 import { readFleetExport } from "./read.mjs";
 import { buildIntakeWorkbook } from "./workbook.mjs";
 
@@ -59,10 +61,18 @@ export async function prefillFromFleet(buffer, { file, company = null, existing 
     });
   }
 
+  // Where each machine came from in their list: the sheet is named only when their file had more than one.
+  const sheet = intake.meta.sheet_count > 1 ? intake.meta.sheet : null;
+  const assets = intake.assets.map((a) => {
+    const values = pick(a.values, assetKeys);
+    values["asset.notes"] = [listRowNote(a.row, sheet), values["asset.notes"]].filter(Boolean).join("\n");
+    return values;
+  });
+
   const data = {
     company: companyValues,
     people: existing ? valuesOf(existing.people, PEOPLE_COLUMNS) : [],
-    assets: intake.assets.map((a) => pick(a.values, assetKeys)),
+    assets,
     models: [...keptModels, ...newModels],
     files: existing ? valuesOf(existing.files, FILE_COLUMNS) : [],
     notes,
@@ -79,6 +89,10 @@ export async function prefillFromFleet(buffer, { file, company = null, existing 
     plain_number_codes: plain.length ? codeSummary(plain) : null,
     reader_notes: intake.meta.notes,
     issues: intake.issues,
+    list_sheet: intake.meta.sheet ?? null,
+    list_sheets: intake.meta.sheet_count ?? 1,
+    // Machine by machine: its row on ASSETS, its unit number, and its row (and sheet) in the customer's own list.
+    asset_rows: intake.assets.map((a, i) => ({ workbook_row: LAYOUT.firstDataRow + i, asset_code: a.values["asset.code"] ?? null, list_row: a.row, ...(sheet ? { list_sheet: sheet } : {}) })),
   };
   return { workbook, report };
 }

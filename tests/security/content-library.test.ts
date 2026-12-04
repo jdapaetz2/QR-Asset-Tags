@@ -167,6 +167,23 @@ describe("sharing within a rights class", () => {
     expect(other.data).toEqual([]);
   });
 
+  it("E4B: the platform owner reads any asset's library documents, for the draft preview", async () => {
+    const owner = await signInAs("owner");
+    for (const [asset, doc] of [
+      [ASSET.A_PUBLIC, docA],
+      [ASSET.B_PUBLIC, docB],
+    ] as const) {
+      const rows = await owner.rpc("org_document_content", { p_asset_id: asset });
+      expect(rows.error).toBeNull();
+      expect((rows.data as { document_id: string }[]).map((r) => r.document_id)).toContain(doc);
+    }
+    // Staff of another organization still see nothing.
+    const staffB = await signInAs("staff_b");
+    const none = await staffB.rpc("org_document_content", { p_asset_id: ASSET.A_PUBLIC });
+    expect(none.error).toBeNull();
+    expect(none.data).toEqual([]);
+  });
+
   it("the identical bytes of two tenants stay two separate files", () => {
     expect(tenantA.file_id).not.toBe(tenantB.file_id);
     expect(tenantA.object_path).toMatch(new RegExp(`^org/${ORG_A}/content/`));

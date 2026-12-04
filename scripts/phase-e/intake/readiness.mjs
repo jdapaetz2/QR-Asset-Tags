@@ -13,8 +13,12 @@
  * Kit 2.0 asks the customer less: finding the maker's manual is Mulemark's job, a blank tag means New tag, a manual
  * file with no sharing answer is linked from the maker's official copy (the file stays private), and photos are
  * optional everywhere. Draft import (the "start" tier) needs only a unique code that is confirmed text, and a name.
+ *
+ * A machine's own reasons also carry their parts (subject, subjectName, text, sep: message = subject [(name)] sep text),
+ * so the questions email can merge identical questions and point at the customer's own row (outputs.mjs). Inbox
+ * entries the listing refused (links, unsafe names: check.mjs listUpload) are Mulemark's to sort out, never read.
  */
-import { codeSummary, isPlainNumber } from "./codes.mjs";
+import { codeSummary, isPlainNumber, listRowOf } from "./codes.mjs";
 import { TABS, allFields } from "./field-mapping.mjs";
 import {
   DOCUMENT_EXTENSIONS,
@@ -54,6 +58,10 @@ const WORD_EXTENSIONS = [".doc", ".docx", ".rtf", ".odt", ".pages", ".txt"];
 
 const LABEL = new Map(allFields().map((f) => [f.key, f.label]));
 const norm = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+/** Also folds look-alike forms (full-width digits, ligatures): equal here but not under `norm` is a look-alike. */
+const lookalike = (s) => String(s ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+// The unit-number keys, for the parity test with the app's lib/onboarding/code-key.ts (they must stay equal).
+export { norm as kitCodeKey, lookalike as kitLookalikeKey };
 const isUrl = (s) => typeof s === "string" && /^https?:\/\/\S+$/i.test(s);
 const extOf = (s) => (String(s).match(/\.([a-z0-9]{2,5})$/i)?.[0] ?? "").toLowerCase();
 const looksLikeFile = (s) => typeof s === "string" && !isUrl(s) && extOf(s) !== "" && !/\s{2,}/.test(s);
@@ -66,11 +74,14 @@ export function statusOf(reasons) {
   return "READY";
 }
 
-function reason({ level, ref, tab, row = null, cell = null, key = null, who = null, severity, code, message }) {
-  return { level, ref, tab, row, cell, field: key ? (LABEL.get(key) ?? key) : null, key, who: severity === "warning" ? null : who, severity, code, message };
+function reason({ level, ref, tab, row = null, cell = null, key = null, who = null, severity, code, message, parts = null }) {
+  return { level, ref, tab, row, cell, field: key ? (LABEL.get(key) ?? key) : null, key, who: severity === "warning" ? null : who, severity, code, message, ...(parts ?? {}) };
 }
 
-/** Index an upload listing [{ path, bytes }] by folder convention and by file name. */
+/**
+ * Index an upload listing [{ path, bytes }] by folder convention and by file name. Entries the listing refused
+ * ({ refused }) are not indexed: they don't count as files that are there.
+ */
 export function indexUpload(upload) {
   if (!upload) return null;
   const byAsset = new Map();
@@ -78,6 +89,7 @@ export function indexUpload(upload) {
   const company = [];
   const byName = new Map();
   for (const item of upload) {
+    if (item.refused) continue;
     const parts = String(item.path).normalize("NFC").split(/[\\/]/).filter(Boolean);
     const name = parts[parts.length - 1];
     const key = norm(name);
@@ -252,34 +264,53 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
 
   // ---------------------------------------------------------------- assets
   const codeRows = new Map();
+  const codeLookalikes = new Map(); // look-alike key -> Map(norm key -> the unit number as typed)
   for (const a of intake.assets) {
     const code = a.values["asset.code"];
-    if (code) codeRows.set(norm(code), [...(codeRows.get(norm(code)) ?? []), a.row]);
+    if (!code) continue;
+    codeRows.set(norm(code), [...(codeRows.get(norm(code)) ?? []), a.row]);
+    const group = codeLookalikes.get(lookalike(code)) ?? new Map();
+    if (!group.has(norm(code))) group.set(norm(code), String(code));
+    codeLookalikes.set(lookalike(code), group);
   }
+  // A unit number typed with a look-alike character (EX-１ with a full-width digit beside EX-1). Only the odd one is
+  // asked about, and it stays out of the draft import until the customer answers.
+  const lookalikeOf = (code) => {
+    const text = String(code);
+    if (text.normalize("NFKC") === text.normalize("NFC")) return [];
+    const group = codeLookalikes.get(lookalike(text));
+    return group ? [...group.entries()].filter(([key]) => key !== norm(text)).map(([, typed]) => typed) : [];
+  };
   const assets = [];
   for (const a of intake.assets) {
     const v = a.values;
     const code = v["asset.code"];
     const ref = code ?? `ASSETS row ${a.row}`;
     const own = [];
-    const ar = (key, who, severity, rc, message) => own.push(reason({ level: "asset", ref, tab: TABS.assets, row: a.row, cell: a.cells[key] ?? null, key, who, severity, code: rc, message }));
-    if (!code) ar("asset.code", "customer", "blocker", "code-missing", `${v["asset.name"] ? `"${v["asset.name"]}"` : "A machine on your list"} has no unit number. What is it?`);
+    // message = subject [(name)] sep text; the parts travel with the reason (outputs.mjs rebuilds the customer's line).
+    const ar = (key, who, severity, rc, text, { subject = ref, name = null, sep = ": " } = {}) =>
+      own.push(reason({ level: "asset", ref, tab: TABS.assets, row: a.row, cell: a.cells[key] ?? null, key, who, severity, code: rc, message: `${name ? `${subject} (${name})` : subject}${sep}${text}`, parts: { subject, subjectName: name, text, sep } }));
+    if (!code) ar("asset.code", "customer", "blocker", "code-missing", "has no unit number. What is it?", { subject: v["asset.name"] ? `"${v["asset.name"]}"` : "A machine on your list", sep: " " });
     const dupRows = code ? codeRows.get(norm(code)) : [];
-    if (code && dupRows.length > 1) ar("asset.code", "customer", "blocker", "duplicate-code", `${code}: this unit number is on your list ${dupRows.length} times. Each machine needs its own; which is which?`);
-    if (code && code.length > 64) ar("asset.code", "customer", "blocker", "code-too-long", `${code}: unit numbers can be up to 64 characters. What's the short form?`);
-    if (code && a.numeric["asset.code"]) ar("asset.code", "customer", "blocker", "code-number", `${code}: is this the exact unit number on the machine, or has it lost leading zeros (like 00412)?`);
-    if (!v["asset.name"]) ar("asset.name", "customer", "blocker", "name-missing", `${ref}: what do renters call it? For example, Dump trailer 14 ft.`);
+    if (code && dupRows.length > 1) ar("asset.code", "customer", "blocker", "duplicate-code", `this unit number is on your list ${dupRows.length} times. Each machine needs its own; which is which?`);
+    const lookalikes = code ? lookalikeOf(code) : [];
+    if (lookalikes.length) {
+      ar("asset.code", "customer", "blocker", "code-lookalike", `looks like ${lookalikes.join(" and ")} on your list, but one of its characters is a different symbol that only looks the same. Is it the same machine or a different one?`);
+    }
+    if (code && code.length > 64) ar("asset.code", "customer", "blocker", "code-too-long", "unit numbers can be up to 64 characters. What's the short form?");
+    if (code && a.numeric["asset.code"]) ar("asset.code", "customer", "blocker", "code-number", "is this the exact unit number on the machine, or has it lost leading zeros (like 00412)?");
+    if (!v["asset.name"]) ar("asset.name", "customer", "blocker", "name-missing", "what do renters call it? For example, Dump trailer 14 ft.");
 
     const modelValue = v["asset.model"];
     let model = null;
     // The customer's question names the machine, and the make when their list gave one (prefill.mjs keeps it in notes).
-    const make = /^Make on their list: (.+)$/.exec(v["asset.notes"] ?? "")?.[1] ?? null;
-    const which = `${ref}${v["asset.name"] && v["asset.name"] !== ref ? ` (${v["asset.name"]})` : ""}`;
+    const make = /^Make on their list: (.+)$/m.exec(v["asset.notes"] ?? "")?.[1] ?? null;
+    const named = { name: v["asset.name"] && v["asset.name"] !== ref ? v["asset.name"] : null };
     const plateHelp = "A photo of the model plate is enough; if it's worn off, a photo of the whole machine helps.";
-    if (!modelValue) ar("asset.model", "customer", "blocker", "model-missing", `${which}: ${make ? `which ${make} model is it?` : "which make and model is it?"} ${plateHelp}`);
-    else if (modelValue === "Not sure" || modelValue === "Not available") ar("asset.model", "customer", "blocker", "model-unknown", `${which}: which model is it? ${plateHelp}`);
-    else if (modelValue === "Please review") ar("asset.model", "mulemark", "blocker", "model-identify", `${ref}: identify the model from the photos.`);
-    else if (!models.has(norm(modelValue))) ar("asset.model", "mulemark", "blocker", "model-unmatched", `${ref}: "${modelValue}" isn't on MODELS. Add a row for it, or pick an existing model.`);
+    if (!modelValue) ar("asset.model", "customer", "blocker", "model-missing", `${make ? `which ${make} model is it?` : "which make and model is it?"} ${plateHelp}`, named);
+    else if (modelValue === "Not sure" || modelValue === "Not available") ar("asset.model", "customer", "blocker", "model-unknown", `which model is it? ${plateHelp}`, named);
+    else if (modelValue === "Please review") ar("asset.model", "mulemark", "blocker", "model-identify", "identify the model from the photos.");
+    else if (!models.has(norm(modelValue))) ar("asset.model", "mulemark", "blocker", "model-unmatched", `"${modelValue}" isn't on MODELS. Add a row for it, or pick an existing model.`);
     else {
       model = models.get(norm(modelValue));
       model.assets.push(ref);
@@ -287,29 +318,29 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
 
     const year = v["asset.year"];
     const serial = v["asset.serial"];
-    if (year && !isUnknown(year) && yearProblem(year)) ar("asset.year", "customer", "blocker", "year-invalid", `${ref}: "${year}" isn't a year. ${yearProblem(year)}`);
+    if (year && !isUnknown(year) && yearProblem(year)) ar("asset.year", "customer", "blocker", "year-invalid", `"${year}" isn't a year. ${yearProblem(year)}`);
     const hasSerialOrYear = (serial && !isUnknown(serial)) || (year && !isUnknown(year) && !yearProblem(year));
     if (model && model.record.values["model.manual_depends"] === "Yes" && !hasSerialOrYear) {
-      if (serial === "Please review" || year === "Please review") ar("asset.serial", "mulemark", "blocker", "serial-read", `${ref}: read the serial from the model plate photo.`);
-      else ar("asset.serial", "customer", "blocker", "serial-needed", `${ref}: the ${model.name} manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough.`);
-    } else if (!hasSerialOrYear) ar("asset.serial", null, "warning", "no-serial-year", `${ref}: no serial number or year.`);
+      if (serial === "Please review" || year === "Please review") ar("asset.serial", "mulemark", "blocker", "serial-read", "read the serial from the model plate photo.");
+      else ar("asset.serial", "customer", "blocker", "serial-needed", `the ${model.name} manual changes by year or serial. What's its serial number or year? A photo of the model plate is enough.`);
+    } else if (!hasSerialOrYear) ar("asset.serial", null, "warning", "no-serial-year", "no serial number or year.");
 
     // A blank Photo answer counts the photos saved in inbox\Photos\<code>\ (nothing to type for them).
     const photo = !v["asset.photo"] && up && code && up.byAsset.has(norm(code)) ? "In Photos folder" : v["asset.photo"];
-    if (!photo || photo === "No photo yet" || isUnknown(photo)) ar("asset.photo", null, "warning", "no-photo", `${ref}: no photo yet.`);
+    if (!photo || photo === "No photo yet" || isUnknown(photo)) ar("asset.photo", null, "warning", "no-photo", "no photo yet.");
     else if (photo === "In Photos folder") {
-      if (up && code && !up.byAsset.has(norm(code))) ar("asset.photo", "mulemark", "blocker", "photo-folder-empty", `${ref}: no photos in inbox\\Photos\\${code}\\. Save them there, or leave Photo blank.`);
+      if (up && code && !up.byAsset.has(norm(code))) ar("asset.photo", "mulemark", "blocker", "photo-folder-empty", `no photos in inbox\\Photos\\${code}\\. Save them there, or leave Photo blank.`);
     } else if (photo === "Use model photo") {
       const mp = model?.record.values["model.photo"];
-      if (model && (!mp || isUnknown(mp) || mp === "Use asset photos")) ar("asset.photo", null, "warning", "no-model-photo", `${ref}: uses the model photo, but ${model.name} has none yet.`);
-    } else if (up && !up.has(photo)) ar("asset.photo", "mulemark", "blocker", "photo-missing", `${ref}: the photo "${photo}" isn't in inbox\\. Save it there, or leave Photo blank.`);
+      if (model && (!mp || isUnknown(mp) || mp === "Use asset photos")) ar("asset.photo", null, "warning", "no-model-photo", `uses the model photo, but ${model.name} has none yet.`);
+    } else if (up && !up.has(photo)) ar("asset.photo", "mulemark", "blocker", "photo-missing", `the photo "${photo}" isn't in inbox\\. Save it there, or leave Photo blank.`);
 
     // Kit 2.0: a blank tag answer means New tag (every machine on a new customer's list gets one).
     const tag = v["asset.tag"];
     if (!tag) {
       // New tag: nothing to ask.
-    } else if (tag === "Already has a Mulemark tag") ar("asset.tag", "mulemark", "blocker", "tag-existing", `${ref}: match it to its existing Mulemark tag record.`);
-    else if (!LISTS.tag.includes(tag)) ar("asset.tag", "customer", "blocker", "tag-unclear", `${ref}: for the tag, pick New tag, Already has a Mulemark tag or No tag for now.`);
+    } else if (tag === "Already has a Mulemark tag") ar("asset.tag", "mulemark", "blocker", "tag-existing", "match it to its existing Mulemark tag record.");
+    else if (!LISTS.tag.includes(tag)) ar("asset.tag", "customer", "blocker", "tag-unclear", "for the tag, pick New tag, Already has a Mulemark tag or No tag for now.");
 
     const unit = v["asset.unit_support"];
     let unitContact = false;
@@ -317,18 +348,20 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
       if (isEmail(unit)) unitContact = true;
       else if (/^\+?[\d\s().-]+(?:\s*(?:ext\.?|extension|x|#)\s*\d{1,6})?$/i.test(unit)) {
         unitContact = true;
-        if (!telHref(unit)) ar("asset.unit_support", null, "warning", "unit-phone-not-dialable", `${ref}: "${unit}" isn't a plain phone number, so no Call button.`);
-      } else ar("asset.unit_support", "customer", "blocker", "unit-support-invalid", `${ref}: "${unit}" isn't a phone number or an email address. Which one should renters of this machine use?`);
+        if (!telHref(unit)) ar("asset.unit_support", null, "warning", "unit-phone-not-dialable", `"${unit}" isn't a plain phone number, so no Call button.`);
+      } else ar("asset.unit_support", "customer", "blocker", "unit-support-invalid", `"${unit}" isn't a phone number or an email address. Which one should renters of this machine use?`);
     }
     const differences = v["asset.differences"];
-    if (differences) ar("asset.differences", "mulemark", "blocker", "difference-review", `${ref}: review "${differences}" before it's used on the page.`);
+    if (differences) ar("asset.differences", "mulemark", "blocker", "difference-review", `review "${differences}" before it's used on the page.`);
 
     const inherited = [];
     if (supportMissing && !unitContact) inherited.push({ ...companyReasons.find((r) => r.code === "support-missing"), inherited: true });
     if (model) for (const r of model.reasons) inherited.push({ ...r, inherited: true });
     const all = [...own, ...inherited];
-    const draftImport = Boolean(code) && dupRows.length === 1 && Boolean(v["asset.name"]) && code.length <= 64 && !a.numeric["asset.code"];
-    assets.push({ code: code ?? null, row: a.row, values: v, photo: photo ?? null, modelName: model?.name ?? null, modelKey: null, reasons: all, own, status: statusOf(all), draftImport });
+    const draftImport = Boolean(code) && dupRows.length === 1 && !lookalikes.length && Boolean(v["asset.name"]) && code.length <= 64 && !a.numeric["asset.code"];
+    // Its row in the customer's own list, when the fill wrote it into the notes (prefill.mjs): { row, sheet } or null.
+    const listRow = listRowOf(v["asset.notes"]);
+    assets.push({ code: code ?? null, row: a.row, values: v, photo: photo ?? null, modelName: model?.name ?? null, modelKey: null, listRow, reasons: all, own, status: statusOf(all), draftImport });
   }
   for (const [, model] of models) if (model.assets.length === 0) model.reasons.push(reason({ level: "model", ref: model.name, tab: TABS.models, row: model.record.row, key: "model.name", severity: "warning", code: "model-unused", message: `${model.name}: no asset uses this model yet.` }));
 
@@ -361,6 +394,13 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     for (const item of up.items) {
       const ur = (code, message) => uploadReasons.push(reason({ level: "file", ref: item.path, tab: "inbox", who: "mulemark", severity: "blocker", code, message }));
       const shown = `inbox\\${String(item.path).replace(/\//g, "\\")}`;
+      // Refused by the listing (check.mjs listUpload): never read, never copied into a package.
+      if (item.refused) {
+        if (item.refused === "inbox-link") ur(item.refused, `${shown} is a link to somewhere else (a shortcut, junction or symbolic link), so it wasn't read. Save the real file in inbox\\ instead.`);
+        else if (item.refused === "inbox-not-a-file") ur(item.refused, `${shown} isn't a normal file or folder, so it wasn't read. Remove it from inbox\\.`);
+        else ur(item.refused, `${shown}: its name has ${item.why ?? "characters Windows can't use safely"}, so it wasn't read. Rename it to a plain name, then run the check again.`);
+        continue;
+      }
       // The customer's own equipment list is read separately; an old Excel or text export needs saving as .xlsx first.
       if (item.list === "unreadable") {
         ur("list-format", `${shown}: an old Excel or text export the check can't read. Open it in Excel, Save As .xlsx into inbox\\, then run the check again.`);

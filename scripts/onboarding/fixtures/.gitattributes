@@ -1,0 +1,3 @@
+# Synthetic onboarding packages (scripts/onboarding/synthetic.mjs --fixtures): keep every byte as generated,
+# whatever core.autocrlf says (the CSV list uses CRLF on purpose, like the customer exports it imitates).
+* -text

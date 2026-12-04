@@ -274,6 +274,7 @@ describe("guardedFetch", () => {
     const { fetch } = setup({ [A]: () => ({ status, headers: {}, body: Readable.from([Buffer.from("nope")]) }) });
     const err = await refusal(fetch(A), "http_status");
     expect(err.message).toContain(String(status));
+    expect(err.status).toBe(status);
   });
 
   it("refuses a declared Content-Length over the cap without reading the body", async () => {
@@ -376,6 +377,111 @@ describe("guardedFetch", () => {
     const { fetch, net } = setup({ [A]: ok() });
     for (const limits of [{ maxBytes: Number.NaN }, { maxBytes: "50" }, { timeoutMs: 0 }, { maxRedirects: -1 }, { maxRedirects: 1.5 }]) {
       await expect(fetch(A, limits)).rejects.toThrow(TypeError);
+    }
+    expect(net.calls).toEqual([]);
+  });
+});
+
+describe("guardedFetch header probe (headBytes, Engineering Phase E4B)", () => {
+  const PROBE_HEADERS = (n) => ({ ...REQUEST_HEADERS, "Accept-Encoding": "identity", Range: `bytes=0-${n - 1}` });
+  const partial = (bytes, headers) => () => ({ status: 206, headers, body: Readable.from([bytes]) });
+
+  it("sends Range and identity on every hop, accepts a 206 and returns the first bytes and the size from Content-Range", async () => {
+    const B = `https://${HOST}/files/a.pdf`;
+    const { fetch, net } = setup({
+      [A]: redirectTo(B),
+      [B]: partial(PDF.subarray(0, 16), { "content-type": "application/pdf", "content-range": "bytes 0-15/4298192" }),
+    });
+    const result = await fetch(A, { headBytes: 16 });
+    expect(result.bytes.equals(PDF.subarray(0, 16))).toBe(true);
+    expect(result).toMatchObject({ finalUrl: B, contentType: "application/pdf", status: 206, redirects: [B], totalBytes: 4298192 });
+    expect(net.calls.map((call) => call.headers)).toEqual([PROBE_HEADERS(16), PROBE_HEADERS(16)]);
+  });
+
+  it("accepts a 200 that ignores the range, keeps only headBytes and closes the body at once, however large the file", async () => {
+    let pulled = 0;
+    let closed = false;
+    const whole = (async function* () {
+      try {
+        yield PDF;
+        for (;;) {
+          pulled += 1;
+          yield Buffer.alloc(256, 0x41);
+        }
+      } finally {
+        closed = true;
+      }
+    })();
+    const headers = { "content-type": "application/pdf", "content-length": String(10 * 1024 * 1024) };
+    const { fetch } = setup({ [A]: respond(headers, whole) });
+    const result = await fetch(A, { headBytes: 1024, maxBytes: 1000 }); // a probe never refuses for size
+    expect(result.bytes).toHaveLength(1024);
+    expect(result.bytes.subarray(0, PDF.length).equals(PDF)).toBe(true);
+    expect(result).toMatchObject({ status: 200, totalBytes: 10 * 1024 * 1024 });
+    expect(pulled).toBeLessThan(8);
+    expect(closed).toBe(true);
+  });
+
+  it("returns a file shorter than headBytes whole", async () => {
+    const { fetch } = setup({ [A]: ok(PDF, { "content-type": "application/pdf", "content-length": String(PDF.length) }) });
+    const result = await fetch(A, { headBytes: 1024 });
+    expect(result.bytes.equals(PDF)).toBe(true);
+    expect(result.totalBytes).toBe(PDF.length);
+  });
+
+  it.each([204, 401, 403, 404, 416])("refuses HTTP %i, carrying the status", async (status) => {
+    const { fetch } = setup({ [A]: () => ({ status, headers: {}, body: Readable.from([Buffer.from("nope")]) }) });
+    const err = await refusal(fetch(A, { headBytes: 1024 }), "http_status");
+    expect(err.status).toBe(status);
+  });
+
+  it("refuses a 206 whose range does not start at byte 0", async () => {
+    const { fetch } = setup({ [A]: partial(PDF.subarray(5, 21), { "content-range": "bytes 5-20/4298192" }) });
+    await refusal(fetch(A, { headBytes: 16 }), "range");
+  });
+
+  it("reports no size when none is declared", async () => {
+    const unknownTotal = setup({ [A]: partial(PDF.subarray(0, 16), { "content-range": "bytes 0-15/*" }) });
+    expect((await unknownTotal.fetch(A, { headBytes: 16 })).totalBytes).toBeNull();
+    const undeclared = setup({ [A]: ok(PDF, {}) });
+    expect((await undeclared.fetch(A, { headBytes: 16 })).totalBytes).toBeNull();
+  });
+
+  it("decodes an encoded body that the range cut short, and then reports no size", async () => {
+    const file = Buffer.concat([PDF, Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 7919) % 251))]);
+    const encoded = zlib.gzipSync(file);
+    const cut = encoded.subarray(0, Math.floor(encoded.length / 2));
+    const headers = { "content-encoding": "gzip", "content-length": String(cut.length), "content-range": `bytes 0-${cut.length - 1}/${encoded.length}` };
+    // headBytes larger than the cut decodes to: the body ends mid-stream, which a probe accepts
+    const result = await setup({ [A]: partial(cut, headers) }).fetch(A, { headBytes: 64 * 1024 });
+    expect(result.bytes.length).toBeGreaterThan(PDF.length);
+    expect(result.bytes.length).toBeLessThan(file.length);
+    expect(result.bytes.equals(file.subarray(0, result.bytes.length))).toBe(true);
+    expect(result.totalBytes).toBeNull();
+    // a full download of the same cut body is still refused as undecodable
+    await refusal(setup({ [A]: respond({ "content-encoding": "gzip" }, Readable.from([cut])) }).fetch(A), "encoding");
+  });
+
+  it("keeps every guard: the allowlist on each redirect, public addresses only, and the deadline", async () => {
+    const offList = setup({ [A]: redirectTo("https://evil.example.org/a.pdf") });
+    await refusal(offList.fetch(A, { headBytes: 16 }), "host_not_allowed");
+    expect(offList.net.calls).toHaveLength(1);
+
+    const privateHost = setup({ [A]: ok() }, { [HOST]: ["10.1.2.3"] });
+    await refusal(privateHost.fetch(A, { headBytes: 16 }), "non_public_address");
+    expect(privateHost.net.calls).toEqual([]);
+
+    const stalled = (async function* () {
+      yield Buffer.from("%PDF-");
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    })();
+    await refusal(setup({ [A]: respond({}, stalled) }).fetch(A, { headBytes: 1024, timeoutMs: 50 }), "timeout");
+  });
+
+  it("refuses a nonsensical headBytes instead of reading the whole file", async () => {
+    const { fetch, net } = setup({ [A]: ok() });
+    for (const headBytes of [0, -1, 1.5, "1024", Number.NaN]) {
+      await expect(fetch(A, { headBytes })).rejects.toThrow(TypeError);
     }
     expect(net.calls).toEqual([]);
   });

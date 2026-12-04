@@ -1,0 +1,154 @@
+# Onboarding batch (Engineering Phase E4B)
+
+The onboarding batch turns a customer's equipment list and files (25–250 machines) into a review-ready **draft**
+organization, without hand-entering machines. It is owner-led: Mulemark's operator runs it from their own machine
+against an organization created in the owner console. Josh's one-page sequence is
+[intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md). Measured results are in
+[E4B_REHEARSAL.md](E4B_REHEARSAL.md).
+
+**What it never does:** publish anything, invite or email anyone, create tag codes, contact a customer or a maker, buy
+anything, or follow instructions found in a file or a web page. Everything it writes is a draft: machines private,
+pages unpublished, documents unreachable while the page is a draft, no QR rows.
+
+## 1. Commands (`npm.cmd run onboard:<local|staging|production> -- <command> "Company" [--org=<uuid>]`)
+
+The first command for a batch folder names the organization with `--org`; the folder remembers it per target
+(`batch-<n>\onboarding.json`). Every command prints the organization's name and slug.
+
+| Command | What it does | Writes |
+|---|---|---|
+| `preflight` | Runs the kit's check, freezes the inputs into a numbered package, checks everything (including the organization's existing machines and plan), writes `check\report.html`, `check\preflight.json` and the one customer email `check\questions-email.txt` | Local files only |
+| `enrich` | Suggests manuals for model groups without one (§5). `--accept=<id> --reviewer="Name"` / `--reject=<id>` | Local files only |
+| `plan` | The plan for approval: `check\plan-v<k>.json` and its SHA-256 | Local files only |
+| `apply` | Creates the drafts from the approved plan (`--approved-plan=<file>`; local also `--apply`), in chunks of 25. Stop it at any time; run it again to resume | Database and Storage (drafts) |
+| `review` | Lists model groups; `--model=<key>` shows the checklist; `--approve --reviewer="Name"` records the human review and approves that group's manual. Then `apply` again links it | One revision's status, the ledger |
+| `report` | The QA report: machine checks for every row plus the human review per model group | Local files only |
+| `time` | `--activity=<preflight\|mapping\|research\|authoring\|review\|qa> --minutes=<n>` logs hands-on minutes | `check\time-log.jsonl` |
+| `abort` | Stops a running `apply` at its next chunk; everything written so far stays | The batch's status |
+| `rollback` | Dry run lists which drafts it would remove and which it keeps (and why); `--apply --approved-plan=<rollback plan>` removes them | Database (only untouched drafts) |
+
+Options: `--adopt=<code>` (an existing machine is the same one), `--distinct=<code>` (a near-match is a different
+machine), `--update=<code>.<field>` (change a field of a machine an earlier version created), `--chunk=<n>`,
+`--plan=<file>` (`review`, `report`, `abort`, `rollback` and `enrich` work on the newest `check\plan-v<k>.json`
+otherwise), `--fail-after=<n>` (tests: stop on purpose). Exit codes: 0 done, 1 refused or a check failed, 2 error,
+3 applied partly (run `apply` again).
+
+## 2. The guard (before anything is loaded)
+
+`scripts/onboarding/batch.mjs` runs `scripts/lib/onboarding-target.mjs` first:
+- the target must be the npm script's, and a hosted Supabase URL must be that target's project (`assertTarget`);
+- the Northridge showcase organization and any organization on the Demo plan are refused on every target;
+- during E4B ("test orgs first"), hosted runs go only into the tracked onboarding test organizations
+  (`ONBOARDING_TEST_ORGS`: staging's fictional "Synthetic Rehearsal Rentals (staging test)", created once by
+  `npm.cmd run onboard:seed-rehearsal-org -- --confirm`, which only ever inserts it; none on Production). A real
+  customer's organization is added there deliberately, as a reviewed change, when its onboarding is approved;
+- hosted `plan`, `apply` and `rollback` need a clean git tree; the plan records the commit.
+
+Only then is the TypeScript loaded (jiti), so the batch calls the app's own importer modules rather than a copy. The
+service-role key never leaves the operator's process and is never printed. `scripts/onboarding/batch-guard.test.mjs`
+proves the order, that the batch's import graph never reaches Next.js, the session or admin clients or a server action,
+and that no app code imports the batch.
+
+## 3. One engine, two executors
+
+| | Dashboard import (`/dashboard/assets/import`) | Onboarding batch |
+|---|---|---|
+| Who | A customer admin, their own organization | The operator, an explicit organization |
+| Validation and normalization | `parseImportRows` (`lib/onboarding/import.ts`) | The same, on the kit's `current-import.csv` |
+| Code sameness | `lib/onboarding/code-key.ts` | The same |
+| Row → values | `lib/onboarding/import-plan.ts` | The same, with `forceDraft` |
+| Writes | One request, the customer's RLS client | Chunks, the service role, the ledger |
+| Publish / QR | The customer's own choices | Never; tag intent only |
+
+Since E4B the dashboard import also reports a page or QR link it could not add (it used to swallow them), inserts a
+page instead of upserting it, refuses codes with hidden characters, and follows the organization's custom return
+templates, as `createAsset` does.
+
+**Codes** are stored exactly as given (leading zeros, punctuation, case). Sameness is NFC, trimmed, spaces collapsed,
+lower case. A code that differs only in compatibility forms (full-width digits) is a near match. An exact existing code
+that the batch did not create is a conflict (`--adopt` if it is the same machine); a near match is Mulemark review and
+is never corrected automatically. Inside one list, a code typed with a look-alike character (`EX-１` beside `EX-1`) is
+a customer question: the kit asks about that one (`code-lookalike`) and holds it back, and the planner holds it too
+(`--distinct` once the customer says it is a different machine). The kit's keys and the app's are kept equal by a
+parity test (`lib/onboarding/code-key.test.ts`).
+
+## 4. Package, checks and states
+
+- **Package freeze** (`scripts/phase-e/intake/package.mjs`): the customer's list, the setup workbook, `prepared.json`
+  and every inbox file are copied read-only into `batch-<n>\package\v<k>\` with `package.json` (path, bytes, SHA-256,
+  package hash). Unchanged inputs keep the version; any change is a new version. `apply` reads files only from the
+  package and re-checks each hash.
+- **Reader hardening:** workbook entries are inflated through real byte caps before Excel parsing; CSV size cap;
+  hidden sheets flagged; inbox names with path, `:`, control or bidi characters or Windows reserved names refused;
+  links and reparse points refused; formula cells held back; external links ignored; macros refused.
+- **Files by content:** photos are sniffed, decided with the dashboard's own photo policy and re-encoded to its cover
+  profile with metadata stripped (HEIC through the pinned `libheif-js`; `lib/onboarding/batch/photos.ts`). Like the
+  dashboard, it shrinks large phone photos rather than refusing them: up to 100 MP and 32,768 px a side, HEIC up to
+  52 MP, each size read from the header before any pixel is decoded. Manuals must pass both PDF parsers (pdf-lib and
+  pdf.js) and are refused when the two disagree (`scripts/lib/content-inspect.mjs`).
+- **Blocker levels:** a **row** blocker keeps that machine out of the drafts; a **model group** blocker drafts its
+  machines and shows the gap in their state; an **organization** blocker stops the whole batch (a package for another
+  company, a tag shortfall against the plan). One missing manual never stops the other machines; a partial launch needs
+  its own approval (E5A).
+- **States** (the contract's four): READY, READY_WITH_WARNINGS, CUSTOMER_INPUT_REQUIRED, MULEMARK_REVIEW, per machine,
+  per model group and for the batch (worst wins). Counts, never a percentage. A machine without a photo or with an
+  unknown model is never READY; a page seeded from a category template stays MULEMARK_REVIEW (draft text only).
+- **Plan limits:** tags requested versus the plan's coverage, with the numbers and the two fixes (raise the plan, or
+  "No tag for now"). Never a silent skip.
+- **People:** listed in the report for the manual owner invite (links, no shared passwords). Nothing is sent.
+
+## 5. Bounded enrichment (the manual finder)
+
+Approved scope (operator, 2026-12-01; DECISIONS.md): **(1)** Mulemark's library (approved revisions, exact make and
+model; no network), then **(2)** the tracked, reviewed source map `docs/phase-e/library/oem-sources.json`: each maker's
+official manuals index pages on an allowlist, fetched with E4A's guarded fetcher. Links are matched on the exact model
+token; page text and scripts are ignored; at most 3 candidates are header-checked (status, type, size, `%PDF`).
+Budgets: 4 requests and 30 s per model, 40 requests and 5 minutes per batch (flags). It stops on ambiguity, a login
+page, a paywall or an exhausted budget. Every suggestion is REVIEW_REQUIRED; an accepted one becomes an approved
+**tenant link revision** for that model group (linking an official URL needs no hosting rights). "No source found"
+becomes one specific customer question. Attempts, seconds and logged minutes are reported as research time.
+
+## 6. The ledger and apply (migration 0043)
+
+- `onboarding_batches`: one applied version of an intake batch (organization, intake reference, version, package and
+  plan hashes, commit, status, lease, counts). Only one open batch per organization, and one live batch per plan
+  (applying, stopped partway, applied or aborted). `onboarding_batch_items`: one row
+  per planned item with desired values, the **last-written** values, the source reference, review state and reasons,
+  status, attempts, last error and result. Service role only (RLS on, no policies).
+- **Reproducible plan:** ids are UUIDv5 from the organization and the code key; the plan is the desired end state, so
+  a resume after a partial apply matches the approved plan. `apply` reads by id first; a duplicate-key error is never
+  taken as "done".
+- **Writes:** insert-if-absent; any change is compare-and-set against what the batch last wrote and `updated_at`. A
+  page is never overwritten. A customer's edit becomes a conflict with a field diff, never overwritten.
+- **Covers:** a new object name per attempt; verified with the dashboard's `verifyClaimedObject` and cover rules,
+  read back and re-hashed in the same run, then attached with compare-and-set. An interrupted upload stays unattached;
+  the orphan process removes it after 48 hours (`docs/ORPHAN_MEDIA_CLEANUP.md`).
+- **Manuals:** one file per model group through E4A's store (`scripts/lib/content-store.mjs`, shared with the content
+  tool): claim → upload → re-hash → activate → tenant revision `review_required`. Documents are linked to the group's
+  machines only after `review` approves it. A customer's copy of a maker's manual stays staff-only without a rights
+  basis; "link to the maker's copy" becomes a link revision.
+- **Tags:** no QR rows. Each machine's tag intent is in the ledger and checked against coverage; codes are created once,
+  at release (E5A), by the normal path.
+- **Concurrency:** one live lease per batch (database clock); a second `apply` refuses. Deterministic ids and the
+  database keys stop duplicates.
+- **Run log:** one `activity_log` line per apply and rollback (counts only).
+
+## 7. QA and review
+
+`report` lists machine checks for every row (draft flags, paths inside the organization, hashes, approved revisions,
+private staff documents, the support fallback, no QR rows) separately from the human review per model group (photo,
+manual, page text, return checklist, support contact). Each group and machine links to the owner's draft preview
+(`/owner/organizations/<org>/assets/<asset>/preview`): the scan page's own view, inert. Automation cannot certify
+operating or safety information.
+
+## 8. Recovery
+
+- **Interrupted or aborted:** run `apply` again; the same version resumes from the ledger. Unattached uploads go to
+  the orphan process.
+- **Changed list:** `onboard:check`, `preflight`, `plan` (a new version with a diff), approve, `apply`.
+- **Wrong batch:** `abort`, then `rollback` (dry run first). Rollback removes only machines the batch created that are
+  still private and untouched; library rows stay (E4A has no purge).
+- **Rollback was a mistake:** `apply` the same approved plan again. It runs as a new version beside the rolled-back
+  one: removed drafts are created again, and machines the rollback kept are left as the customer changed them.
+- **Archives:** 0043 changes the tenant graph; older packages restore only into a copy reset to their own migrations
+  (DEMO_RECOVERY_RUNBOOK.md). A fresh Production archive follows 0043.

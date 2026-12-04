@@ -124,13 +124,12 @@ Fill in "Dates and time" on the CALL SHEET as you go: everything in, preview sen
 - **Nothing goes public before an explicit "Approved".** Silence is never approval.
 - **A partial launch only if the customer asks for one.** The preview email then lists what's in and what's left out.
 
-## Until E4B and E5A exist
+## The import is yours now (E4B); preview approval and publishing come with E5A
 
-- **The import:** their Administrator has to click Import (Dashboard › Assets › Import). Do it on a short screen share, with `check\current-import.csv`.
-- **Model pages:** you can't write them into their account yet; that's E4B.
-- **Preview and publishing:** there's no preview link or in-app approval until E5A. Review the pages together on the same screen share, and publish from their account.
-
-So plan the first real customer after E4B.
+- **The import:** you run it yourself as drafts, from the filled workbook: `npm.cmd run onboard:<target> -- preflight / plan / apply "Co"`. The one-page sequence is [BATCH_QUICK_GUIDE.md](BATCH_QUICK_GUIDE.md); the reference is `docs/phase-e/ONBOARDING_BATCH.md`. Nothing is published, invited or emailed, and no tag codes are made.
+- **Model pages:** the batch seeds each machine's page from its category template as **draft text**; preparing it from the manual and their rules is still your review step per model group.
+- **Preview and publishing:** you review each draft in the owner console's preview (the batch report links every machine). The customer's in-app approval and publishing are E5A; until then, review the pages with their Administrator on a short screen share and publish from their account.
+- **Hosted targets:** during E4B the batch writes only to the tracked onboarding test organizations; a real customer's organization is added to that list deliberately when their onboarding is approved.
 
 ## Options and files
 

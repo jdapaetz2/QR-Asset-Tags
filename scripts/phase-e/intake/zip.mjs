@@ -1,9 +1,12 @@
 /**
- * Engineering Phase E3 — a small ZIP reader and writer on node:zlib, for two jobs:
+ * Engineering Phase E3 — a small ZIP reader and writer on node:zlib, for three jobs:
  *
  *  1. Safety checks on an untrusted customer workbook before any spreadsheet library parses it: size caps, entry caps,
  *     macros, external links and ZIP64 are detected from the central directory, without unpacking anything.
- *  2. Reproducible Office files and packets: an .xlsx/.docx (or any ZIP) is rewritten with fixed timestamps, no extra
+ *  2. The real unpacking of that workbook (safeWorkbookBuffer, E4B): every part is inflated here, under hard byte caps
+ *     and its checksum, and the workbook is re-packed from those bytes, so the spreadsheet library never inflates
+ *     anything this module hasn't measured. Unsafe part names, overlapping parts and zip bombs are refused.
+ *  3. Reproducible Office files and packets: an .xlsx/.docx (or any ZIP) is rewritten with fixed timestamps, no extra
  *     fields and fixed document-property dates, so unchanged content gives byte-identical files.
  *
  * No ZIP64, no encryption, no multi-disk archives: everything the kit writes is far below those limits, and a customer
@@ -21,6 +24,30 @@ export const LIMITS = {
   entries: 5000,
   entryBytes: 100 * 1024 * 1024,
 };
+
+/** The compression-ratio rule: a part that unpacks to over 10 MB at more than 200 times its packed size is refused. */
+export const RATIO = { factor: 200, minBytes: 10 * 1024 * 1024 };
+
+/** A refused archive: `code` says why (zip-…), the message says it in plain words. */
+export class ZipRefusal extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "ZipRefusal";
+    this.code = code;
+  }
+}
+
+/** Why a part name could escape or disguise itself when unpacked, or null when it is safe. */
+export function unsafeEntryName(name) {
+  if (typeof name !== "string" || name === "") return "an empty name";
+  if (/[\u0000-\u001f\u007f]/.test(name)) return "a control character";
+  if (name.includes("�")) return "characters that aren't valid text";
+  if (name.includes("\\")) return "a backslash";
+  if (name.startsWith("/")) return "an absolute path";
+  if (/^[A-Za-z]:/.test(name)) return "a drive letter";
+  if (name.split("/").includes("..")) return "a .. segment";
+  return null;
+}
 
 function findEnd(buf) {
   const min = Math.max(0, buf.length - 22 - 0xffff);
@@ -56,19 +83,37 @@ export function listZip(buf) {
   return entries;
 }
 
-/** The bytes of one entry, inflated, with a hard output cap (zip-bomb guard). */
-export function readEntry(buf, entry, maxBytes = LIMITS.entryBytes) {
-  if (buf.readUInt32LE(entry.offset) !== SIG_LOCAL) throw new Error(`Corrupt ZIP: bad local header for ${entry.name}.`);
-  if (entry.flags & 0x1) throw new Error(`${entry.name} is encrypted.`);
+/** Where an entry's packed bytes start and end, from its local header. */
+function entrySpan(buf, entry) {
+  if (entry.offset + 30 > buf.length || buf.readUInt32LE(entry.offset) !== SIG_LOCAL) throw new ZipRefusal("zip-corrupt", `Corrupt ZIP: bad local header for ${entry.name}.`);
   const start = entry.offset + 30 + buf.readUInt16LE(entry.offset + 26) + buf.readUInt16LE(entry.offset + 28);
-  const raw = buf.subarray(start, start + entry.compressedSize);
-  if (entry.size > maxBytes) throw new Error(`${entry.name} unpacks to ${entry.size} bytes; the limit is ${maxBytes}.`);
+  const end = start + entry.compressedSize;
+  if (end > buf.length) throw new ZipRefusal("zip-corrupt", `Corrupt ZIP: ${entry.name} runs past the end of the file.`);
+  return { start, end };
+}
+
+/**
+ * The bytes of one entry, inflated, with a hard output cap (zip-bomb guard): never more than maxBytes, and never more
+ * than the size the entry declares plus one byte (enough to catch a part that lies about its size). The declared
+ * size, the real output and the checksum must all agree. Failures are ZipRefusal errors with a code.
+ */
+export function readEntry(buf, entry, maxBytes = LIMITS.entryBytes) {
+  const { start, end } = entrySpan(buf, entry);
+  if (entry.flags & 0x1) throw new ZipRefusal("zip-encrypted", `${entry.name} is encrypted.`);
+  if (entry.size > maxBytes) throw new ZipRefusal("zip-part-too-large", `${entry.name} unpacks to ${entry.size} bytes; the limit is ${maxBytes}.`);
+  const raw = buf.subarray(start, end);
   let data;
   if (entry.method === 0) data = Buffer.from(raw);
-  else if (entry.method === 8) data = inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
-  else throw new Error(`${entry.name} uses unsupported compression method ${entry.method}.`);
-  if (data.length !== entry.size) throw new Error(`${entry.name}: size mismatch after unpacking.`);
-  if ((crc32(data) >>> 0) !== (entry.crc >>> 0)) throw new Error(`${entry.name}: checksum mismatch.`);
+  else if (entry.method === 8) {
+    try {
+      data = inflateRawSync(raw, { maxOutputLength: entry.size + 1 });
+    } catch (error) {
+      if (error?.code === "ERR_BUFFER_TOO_LARGE") throw new ZipRefusal("zip-size-mismatch", `${entry.name} unpacks to more than the ${entry.size} bytes it declares.`);
+      throw new ZipRefusal("zip-corrupt", `Corrupt ZIP: ${entry.name} doesn't unpack (${error?.message ?? error}).`);
+    }
+  } else throw new ZipRefusal("zip-method", `${entry.name} uses unsupported compression method ${entry.method}.`);
+  if (data.length !== entry.size) throw new ZipRefusal("zip-size-mismatch", `${entry.name} unpacks to ${data.length} bytes, not the ${entry.size} it declares.`);
+  if ((crc32(data) >>> 0) !== (entry.crc >>> 0)) throw new ZipRefusal("zip-corrupt", `${entry.name}: checksum mismatch.`);
   return data;
 }
 
@@ -77,32 +122,96 @@ export function readZip(buf, maxBytes = LIMITS.entryBytes) {
 }
 
 /**
- * Checks an untrusted .xlsx before parsing. Returns { ok, problems, notes }: problems refuse the file, notes are
- * reported (external links are never fetched, so they are noted, not refused).
+ * Checks an untrusted .xlsx before parsing, from its central directory only (the sizes the file declares). Returns
+ * { ok, problems, codes, notes }: problems refuse the file (codes says why, one per problem), notes are reported
+ * (external links are never fetched, so they are noted, not refused). safeWorkbookBuffer then checks the real sizes.
  */
 export function inspectWorkbookZip(buf) {
   const problems = [];
+  const codes = [];
   const notes = [];
-  if (buf.length > LIMITS.workbookBytes) problems.push(`The workbook is ${buf.length} bytes; the limit is ${LIMITS.workbookBytes}.`);
+  const refuse = (code, problem) => {
+    codes.push(code);
+    problems.push(problem);
+  };
+  if (buf.length > LIMITS.workbookBytes) refuse("zip-too-large", `The workbook is ${buf.length} bytes; the limit is ${LIMITS.workbookBytes}.`);
   let entries = [];
   try {
     entries = listZip(buf);
   } catch (error) {
-    problems.push(`Not a readable .xlsx file: ${error.message}`);
-    return { ok: false, problems, notes };
+    refuse("zip-unreadable", `Not a readable .xlsx file: ${error.message}`);
+    return { ok: false, problems, codes, notes };
   }
-  if (entries.length > LIMITS.entries) problems.push(`The workbook has ${entries.length} parts; the limit is ${LIMITS.entries}.`);
+  if (entries.length > LIMITS.entries) refuse("zip-too-many-parts", `The workbook has ${entries.length} parts; the limit is ${LIMITS.entries}.`);
   const unpacked = entries.reduce((sum, e) => sum + e.size, 0);
-  if (unpacked > LIMITS.unpackedBytes) problems.push(`The workbook unpacks to ${unpacked} bytes; the limit is ${LIMITS.unpackedBytes}.`);
+  if (unpacked > LIMITS.unpackedBytes) refuse("zip-unpacked-too-large", `The workbook unpacks to ${unpacked} bytes; the limit is ${LIMITS.unpackedBytes}.`);
   for (const e of entries) {
-    if (e.size > LIMITS.entryBytes) problems.push(`${e.name} unpacks to ${e.size} bytes; the limit is ${LIMITS.entryBytes}.`);
-    if (e.compressedSize > 0 && e.size / e.compressedSize > 200 && e.size > 10 * 1024 * 1024) problems.push(`${e.name} has a suspicious compression ratio.`);
+    if (e.size > LIMITS.entryBytes) refuse("zip-part-too-large", `${e.name} unpacks to ${e.size} bytes; the limit is ${LIMITS.entryBytes}.`);
+    if (e.compressedSize > 0 && e.size / e.compressedSize > RATIO.factor && e.size > RATIO.minBytes) refuse("zip-ratio", `${e.name} has a suspicious compression ratio.`);
   }
   const names = entries.map((e) => e.name.toLowerCase());
-  if (names.some((n) => n.endsWith("vbaproject.bin") || n.includes("/macrosheets/") || n.includes("/activex/"))) problems.push("The workbook contains macros. Save it as a normal .xlsx workbook and send it again.");
+  if (names.some((n) => n.endsWith("vbaproject.bin") || n.includes("/macrosheets/") || n.includes("/activex/"))) refuse("workbook-macros", "The workbook contains macros. Save it as a normal .xlsx workbook and send it again.");
   if (names.some((n) => n.startsWith("xl/externallinks/"))) notes.push("The workbook links to other workbooks. The links were ignored and never opened.");
-  if (!names.includes("xl/workbook.xml")) problems.push("This is not an Excel workbook (.xlsx).");
-  return { ok: problems.length === 0, problems, notes };
+  if (!names.includes("xl/workbook.xml")) refuse("not-a-workbook", "This is not an Excel workbook (.xlsx).");
+  return { ok: problems.length === 0, problems, codes, notes };
+}
+
+/** Any fixed date will do for the in-memory re-pack (ZIP dates start in 1980). */
+const REPACK_DATE = new Date("1980-01-01T00:00:00Z");
+
+/**
+ * Unpack an untrusted workbook for real, under the limits, and re-pack it, so the spreadsheet library only ever sees
+ * bytes measured here. Refuses (ZipRefusal, with a code) part names that are absolute, hold a .. segment, a backslash,
+ * a drive letter or a control character (zip-unsafe-name); two parts with the same name, in any case
+ * (zip-duplicate-part); parts that overlap in the file (zip-overlap); and any part whose real unpacked size breaks a
+ * limit: over 100 MB (zip-part-too-large), over 200 MB in all (zip-unpacked-too-large), over 10 MB at more than 200
+ * times its packed size (zip-ratio), or other than it declares (zip-size-mismatch). Every part's checksum is checked
+ * (zip-corrupt). Folder entries are dropped. Returns the re-packed bytes (stored, not compressed: they stay in
+ * memory). `limits` and `ratio` replace LIMITS and RATIO (tests).
+ */
+export function safeWorkbookBuffer(buf, { limits = LIMITS, ratio = RATIO } = {}) {
+  const bytes = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  if (bytes.length > limits.workbookBytes) throw new ZipRefusal("zip-too-large", `The workbook is ${bytes.length} bytes; the limit is ${limits.workbookBytes}.`);
+  let entries;
+  try {
+    entries = listZip(bytes);
+  } catch (error) {
+    throw new ZipRefusal("zip-unreadable", `Not a readable .xlsx file: ${error.message}`);
+  }
+  if (entries.length > limits.entries) throw new ZipRefusal("zip-too-many-parts", `The workbook has ${entries.length} parts; the limit is ${limits.entries}.`);
+  const seen = new Set();
+  for (const e of entries) {
+    const why = unsafeEntryName(e.name);
+    if (why) throw new ZipRefusal("zip-unsafe-name", `A part's name has ${why} (${JSON.stringify(e.name)}), so the workbook wasn't opened.`);
+    const key = e.name.toLowerCase();
+    if (seen.has(key)) throw new ZipRefusal("zip-duplicate-part", `Two parts are named ${JSON.stringify(e.name)}, so the workbook wasn't opened.`);
+    seen.add(key);
+  }
+  // Overlapping parts (one stretch of packed bytes counted by several parts) are a zip-bomb technique.
+  const spans = entries.map((e) => ({ name: e.name, offset: e.offset, ...entrySpan(bytes, e) })).sort((a, b) => a.offset - b.offset);
+  for (let i = 1; i < spans.length; i++) {
+    if (spans[i].offset < spans[i - 1].end) throw new ZipRefusal("zip-overlap", `The parts ${spans[i - 1].name} and ${spans[i].name} overlap in the file, so the workbook wasn't opened.`);
+  }
+  const files = [];
+  let total = 0;
+  for (const e of entries) {
+    const room = limits.unpackedBytes - total;
+    let data;
+    try {
+      data = readEntry(bytes, e, Math.min(limits.entryBytes, room));
+    } catch (error) {
+      if (error.code === "zip-part-too-large" && room < limits.entryBytes) throw new ZipRefusal("zip-unpacked-too-large", `The workbook unpacks to more than ${limits.unpackedBytes} bytes, the limit.`);
+      throw error;
+    }
+    total += data.length;
+    if (data.length > ratio.minBytes && data.length / Math.max(1, e.compressedSize) > ratio.factor) throw new ZipRefusal("zip-ratio", `${e.name} unpacks to ${data.length} bytes from ${e.compressedSize}: a suspicious compression ratio.`);
+    if (e.name.endsWith("/")) {
+      if (data.length > 0) throw new ZipRefusal("zip-corrupt", `Corrupt ZIP: the folder entry ${e.name} holds data.`);
+      continue;
+    }
+    files.push({ name: e.name, data });
+  }
+  return writeZip(files, { date: REPACK_DATE, store: true });
 }
 
 // ------------------------------------------------------------------------------------------------ writing
@@ -116,17 +225,17 @@ function dosDateTime(date) {
 
 /**
  * Write a ZIP from [{ name, data }] in the given order: deflate (level 9) unless storing is smaller, fixed timestamps,
- * UTF-8 names, no extra fields or comments. Same input, same bytes.
+ * UTF-8 names, no extra fields or comments. Same input, same bytes. `store` skips compression (an in-memory re-pack).
  */
-export function writeZip(files, { date }) {
+export function writeZip(files, { date, store: storeAll = false }) {
   const { time, day } = dosDateTime(date);
   const locals = [];
   const centrals = [];
   let offset = 0;
   for (const { name, data } of files) {
     const nameBuf = Buffer.from(name, "utf8");
-    const deflated = deflateRawSync(data, { level: 9 });
-    const store = deflated.length >= data.length;
+    const deflated = storeAll ? null : deflateRawSync(data, { level: 9 });
+    const store = storeAll || deflated.length >= data.length;
     const body = store ? data : deflated;
     const crc = crc32(data) >>> 0;
     const local = Buffer.alloc(30);

@@ -10,8 +10,9 @@
  *     fills your name into every draft.
  *
  *   npm.cmd run onboard:check -- "Company Name" [--batch 2] [--list <file in inbox>]
- *     Uses the latest batch. The first time it finds the customer's list (the one .csv or .xlsx at the top of inbox\),
- *     and only while ASSETS is still empty, it fills MODELS and ASSETS from it, after saving
+ *     Uses the latest batch. The first time it finds the customer's list (the one .csv or .xlsx at the top of inbox\,
+ *     or the --list file, which must really be inside inbox\), and only while ASSETS is still empty, it fills MODELS
+ *     and ASSETS from it, after saving
  *     setup-workbook.before-fill.xlsx; everything already typed is kept. Then it checks the last saved workbook and
  *     writes check\: to-do.md, the questions email (only while there's something to ask), the preview and go-live
  *     email drafts, the tag order (once), the import CSV and the manifest. A prepared.json in the batch folder marks
@@ -24,7 +25,7 @@ import { access, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/p
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assertPrivateOut, assertWritable, isListFile, isUnreadableList, listUpload, runCheck } from "./check.mjs";
+import { assertPrivateOut, assertWritable, isListFile, isUnreadableList, listUpload, resolveInboxFile, runCheck, unsafeName } from "./check.mjs";
 import { EMAILS, REVIEWED } from "./documents.mjs";
 import { PATHS } from "./kit-config.mjs";
 import { fillTemplate, slug } from "./outputs.mjs";
@@ -106,15 +107,14 @@ export async function startBatch(company, { batch = null, root = PATHS.privateRo
   return { dir, files: [WORKBOOK, "inbox\\", ...TO_SEND.map((f) => `to-send\\${f}`), "email-1-welcome.txt"], warnings, sender: me };
 }
 
-/** The customer's list in inbox\: the --list file, else the one spreadsheet at the top. null when there is none yet. */
+/**
+ * The customer's list in inbox\: the --list file (which must really be inside inbox\, links resolved, with a safe
+ * name), else the one spreadsheet at the top. null when there is none yet.
+ */
 async function findList(inbox, list) {
-  if (list) {
-    const p = path.isAbsolute(list) ? list : path.join(inbox, list);
-    if (!(await exists(p))) throw new Error(`${p} doesn't exist.`);
-    return p;
-  }
+  if (list) return (await resolveInboxFile(inbox, list)).full;
   if (!(await exists(inbox))) return null;
-  const lists = (await readdir(inbox, { withFileTypes: true })).filter((e) => e.isFile() && isListFile(e.name)).map((e) => e.name).sort();
+  const lists = (await readdir(inbox, { withFileTypes: true })).filter((e) => e.isFile() && isListFile(e.name) && !unsafeName(e.name)).map((e) => e.name).sort();
   if (lists.length > 1) throw new Error(`inbox\\ has ${lists.length} spreadsheets (${lists.join(", ")}). Pick the customer's list with --list "<file>".`);
   return lists.length ? path.join(inbox, lists[0]) : null;
 }
@@ -134,6 +134,8 @@ export async function checkBatch(company, { batch = null, list = null, root = PA
   const inbox = path.join(dir, "inbox");
   const checkDir = assertPrivateOut(path.join(dir, "check"));
   const notes = [];
+  // inbox\ is listed first, without following links, so a linked inbox\ is refused before anything is read from it.
+  const upload = (await exists(inbox)) ? await listUpload(inbox) : [];
 
   let bytes = await readFile(workbookPath);
   let filled = null;
@@ -159,7 +161,6 @@ export async function checkBatch(company, { batch = null, list = null, root = PA
 
   const preparedPath = path.join(dir, "prepared.json");
   const prepared = (await exists(preparedPath)) ? JSON.parse(await readFile(preparedPath, "utf8")) : [];
-  const upload = (await exists(inbox)) ? await listUpload(inbox) : [];
   const sender = await senderName(root, null);
   const { run } = await runCheck({ input: { workbook: bytes, file: WORKBOOK }, upload, prepared, batchId: `${slug(name, 40)}-${chosen.name}`, outDir: checkDir, sender, ...(checkedAt ? { checkedAt } : {}) });
   return { dir, filled, report, run, notes };

@@ -6,8 +6,12 @@
  * removes a questions email that's no longer needed, never overwrites a tag order, refuses the repository, asks which
  * list to use, reads a list under a title line, says what to do with an old Excel export, flags plain-number unit
  * numbers, and says to close Excel when it can't write the workbook.
+ *
+ * E4B: --list must be a file really inside inbox\; a linked inbox\ is refused before anything is read; questions name
+ * the row of the customer's own list; the questions email is numbered (questions-email-v<n>.txt) each time its
+ * questions change, marked new / still open against the version before, with the answered ones listed at the end.
  */
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -16,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TABS } from "./field-mapping.mjs";
 import { PATHS, REPO } from "./kit-config.mjs";
 import { INBOX_FOLDERS, TO_SEND, WORKBOOK, checkBatch, companyDir, startBatch } from "./onboard.mjs";
+import { questionId } from "./outputs.mjs";
 import { readWorkbook } from "./read.mjs";
 import { editWorkbook } from "./test-helpers.mjs";
 
@@ -46,6 +51,30 @@ async function answer(answers, n = 1) {
     }),
   );
 }
+/** Answer everything the one-trailer list below leaves to ask (the call sheet, and an Administrator). */
+async function answerAll(n = 1) {
+  const file = path.join(batchDir(n), WORKBOOK);
+  writeFileSync(
+    file,
+    await editWorkbook(readFileSync(file), (wb) => {
+      const call = wb.getWorksheet(TABS.company);
+      const set = (label, v) => {
+        for (let r = 1; r <= 80; r++) if (call.getCell(r, 2).value === label) call.getCell(r, 3).value = v;
+      };
+      set("Support phone renters see", "604-555-0100");
+      set("Who approves the pages: name", "Robin Vale");
+      set("Approver's job title", "Owner");
+      set("Approver's email", "robin@example.com");
+      set("Where renter reports go (one email)", "rentals@example.com");
+      set("Ship tags to", "100 Example Street, Example City");
+      call.getCell(6, 6).value = "Robin Vale";
+      call.getCell(6, 7).value = "robin@example.com";
+      call.getCell(6, 8).value = "Administrator";
+    }),
+  );
+}
+const ONE_TRAILER = "Unit #,Description,Make,Model\r\nT-1,Utility trailer 12 ft,Big Tex,35SA\r\n";
+const versionFiles = () => readdirSync(check()).filter((n) => /^questions-email-v\d+\.txt$/.test(n)).sort();
 
 describe("onboard:start", () => {
   it("lays out the batch: the setup workbook with the name, inbox and its folders, the two files to send and the welcome email", async () => {
@@ -128,8 +157,22 @@ describe("onboard:check", () => {
     expect(JSON.parse(readFileSync(check("fleet-mapping.json"), "utf8")).unmapped_columns).toEqual(["Daily Rate", "Location"]);
     expect(first.run.manifest).toMatchObject({ written: true, valid: true, assets: 5 });
     expect(first.run.inbox).toEqual({ checked: true, files: 1 });
-    expect(readdirSync(check()).sort()).toEqual(["current-import.csv", "email-3-preview-ready.txt", "email-4-live.txt", "fleet-mapping.json", "manifest.json", "questions-email.txt", "readiness.xlsx", "run.json", "tag-order.xlsx", "to-do.md"]);
-    expect(readFileSync(check("questions-email.txt"), "utf8")).toContain("PC-11 (Plate compactor): which make and model is it?");
+    expect(readdirSync(check()).sort()).toEqual([
+      "current-import.csv",
+      "email-3-preview-ready.txt",
+      "email-4-live.txt",
+      "fleet-mapping.json",
+      "manifest.json",
+      "questions-email-v1.txt",
+      "questions-email-versions.json",
+      "questions-email.txt",
+      "readiness.xlsx",
+      "run.json",
+      "tag-order.xlsx",
+      "to-do.md",
+    ]);
+    // The question names the machine's row in the customer's own list.
+    expect(readFileSync(check("questions-email.txt"), "utf8")).toContain("PC-11 (Plate compactor, row 6 of your list): which make and model is it?");
 
     const again = await checkBatch("Example Rentals", { root });
     expect(again.filled).toBeNull();
@@ -139,30 +182,12 @@ describe("onboard:check", () => {
 
   it("removes the questions email once there's nothing left to ask, and never overwrites the tag order", async () => {
     await startBatch("Example Rentals", { root });
-    writeFileSync(path.join(batchDir(), "inbox", "fleet.csv"), "Unit #,Description,Make,Model\r\nT-1,Utility trailer 12 ft,Big Tex,35SA\r\n");
+    writeFileSync(path.join(batchDir(), "inbox", "fleet.csv"), ONE_TRAILER);
     await checkBatch("Example Rentals", { root });
     expect(existsSync(check("questions-email.txt"))).toBe(true);
     const order = readFileSync(check("tag-order.xlsx"));
     // The call answers everything.
-    const file = path.join(batchDir(), WORKBOOK);
-    writeFileSync(
-      file,
-      await editWorkbook(readFileSync(file), (wb) => {
-        const call = wb.getWorksheet(TABS.company);
-        const set = (label, v) => {
-          for (let r = 1; r <= 80; r++) if (call.getCell(r, 2).value === label) call.getCell(r, 3).value = v;
-        };
-        set("Support phone renters see", "604-555-0100");
-        set("Who approves the pages: name", "Robin Vale");
-        set("Approver's job title", "Owner");
-        set("Approver's email", "robin@example.com");
-        set("Where renter reports go (one email)", "rentals@example.com");
-        set("Ship tags to", "100 Example Street, Example City");
-        call.getCell(6, 6).value = "Robin Vale";
-        call.getCell(6, 7).value = "robin@example.com";
-        call.getCell(6, 8).value = "Administrator";
-      }),
-    );
+    await answerAll();
     const { run } = await checkBatch("Example Rentals", { root });
     expect(run.items.customer).toBe(0);
     expect(run.questions_email).toMatch(/^not needed/);
@@ -178,6 +203,98 @@ describe("onboard:check", () => {
     await expect(checkBatch("Example Rentals", { root })).rejects.toThrow(/2 spreadsheets \(a\.csv, b\.csv\).*--list/);
     const { filled } = await checkBatch("Example Rentals", { root, list: "b.csv" });
     expect(filled.from).toBe("b.csv");
+  });
+
+  it("takes --list only for a file really inside inbox\\, and refuses a linked inbox\\ before reading anything", async () => {
+    await startBatch("Example Rentals", { root });
+    const wbPath = path.join(batchDir(), WORKBOOK);
+    const before = readFileSync(wbPath);
+    copyFileSync(FLEET, path.join(root, "elsewhere.csv"));
+    await expect(checkBatch("Example Rentals", { root, list: "../setup-workbook.xlsx" })).rejects.toThrow(/must be a file inside the batch's inbox/);
+    await expect(checkBatch("Example Rentals", { root, list: path.join(root, "elsewhere.csv") })).rejects.toThrow(/must be a file inside the batch's inbox/);
+    await expect(checkBatch("Example Rentals", { root, list: "missing.csv" })).rejects.toThrow(/doesn't exist/);
+    // A folder outside, joined into inbox\ by a junction: its list is outside, whatever the path says.
+    mkdirSync(path.join(root, "away"));
+    copyFileSync(FLEET, path.join(root, "away", "fleet.csv"));
+    symlinkSync(path.join(root, "away"), path.join(batchDir(), "inbox", "away"), "junction");
+    await expect(checkBatch("Example Rentals", { root, list: "away/fleet.csv" })).rejects.toThrow(/must be a file inside the batch's inbox/);
+    expect(Buffer.compare(readFileSync(wbPath), before)).toBe(0);
+    // inbox\ itself a junction to a folder elsewhere: refused before the list in it is read.
+    rmSync(path.join(batchDir(), "inbox"), { recursive: true, force: true });
+    symlinkSync(path.join(root, "away"), path.join(batchDir(), "inbox"), "junction");
+    await expect(checkBatch("Example Rentals", { root })).rejects.toMatchObject({ code: "inbox-link" });
+    expect(Buffer.compare(readFileSync(wbPath), before)).toBe(0);
+    expect(existsSync(path.join(batchDir(), "setup-workbook.before-fill.xlsx"))).toBe(false);
+  });
+
+  it("lists refused inbox files for Mulemark, and never reads them", async () => {
+    await startBatch("Example Rentals", { root });
+    writeFileSync(path.join(batchDir(), "inbox", "fleet.csv"), ONE_TRAILER);
+    writeFileSync(path.join(batchDir(), "inbox", "Company", "logo.png."), "x");
+    mkdirSync(path.join(root, "away"));
+    symlinkSync(path.join(root, "away"), path.join(batchDir(), "inbox", "Photos", "T-1"), "junction");
+    const { run } = await checkBatch("Example Rentals", { root });
+    const todo = readFileSync(check("to-do.md"), "utf8");
+    expect(todo).toContain(String.raw`inbox\Company\logo.png.: its name has a dot or a space at the end, so it wasn't read.`);
+    expect(todo).toContain(String.raw`inbox\Photos\T-1 is a link to somewhere else (a shortcut, junction or symbolic link), so it wasn't read.`);
+    expect(run.items.mulemark).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the questions email current, and numbers a new version, marked, each time its questions change", async () => {
+    await startBatch("Example Rentals", { root });
+    await answer({ "Support phone renters see": "604-555-0100" });
+    writeFileSync(path.join(batchDir(), "inbox", "fleet.csv"), ONE_TRAILER);
+    const first = await checkBatch("Example Rentals", { root });
+    const v1 = readFileSync(check("questions-email-v1.txt"), "utf8");
+    expect(readFileSync(check("questions-email.txt"), "utf8")).toBe(v1);
+    expect(v1).toContain("Who approves your pages before they go live? Their name, job title, email.");
+    expect(v1).not.toMatch(/\[New\]|\[Still open\]|Answered since|Which phone number/);
+    expect(first.run.questions_email_version).toBe(1);
+    expect(first.run.questions.length).toBe(first.run.items.customer);
+    expect(first.run.questions.every((q) => q.status === "new" && /^Q-[0-9a-f]{6}$/.test(q.id))).toBe(true);
+
+    // Nothing changed: still version 1.
+    const same = await checkBatch("Example Rentals", { root });
+    expect(same.run.questions_email_version).toBe(1);
+    expect(versionFiles()).toEqual(["questions-email-v1.txt"]);
+
+    // The approver's name given (the question stays open, shorter), the ship-to answered, the phone taken off again.
+    await answer({ "Who approves the pages: name": "Robin Vale", "Ship tags to": "100 Example Street, Example City", "Support phone renters see": null });
+    const second = await checkBatch("Example Rentals", { root });
+    expect(second.run.questions_email_version).toBe(2);
+    expect(versionFiles()).toEqual(["questions-email-v1.txt", "questions-email-v2.txt"]);
+    const v2 = readFileSync(check("questions-email-v2.txt"), "utf8");
+    expect(readFileSync(check("questions-email.txt"), "utf8")).toBe(v2);
+    expect(readFileSync(check("questions-email-v1.txt"), "utf8")).toBe(v1);
+    expect(v2).toContain("[New] Which phone number or email should renters use to reach you?");
+    expect(v2).toContain("[Still open] Who approves your pages before they go live? Their job title, email.");
+    expect(v2).toContain("Answered since our last email, thank you:\n\n- Where should we ship the tags, and who will sign for them?");
+    const id = (code) => questionId("company", "company", code);
+    expect(second.run.questions).toEqual(expect.arrayContaining([{ id: id("support-missing"), status: "new" }, { id: id("approver-missing"), status: "still open" }]));
+    expect(second.run.questions_resolved).toEqual([id("tags-ship-to")]);
+    const record = JSON.parse(readFileSync(check("questions-email-versions.json"), "utf8"));
+    expect(record.schema).toBe("mulemark-questions-email/1.0");
+    expect(record.versions.map((v) => [v.version, v.file])).toEqual([
+      [1, "questions-email-v1.txt"],
+      [2, "questions-email-v2.txt"],
+    ]);
+
+    // A rerun re-renders the same marked draft; a lost record never overwrites a numbered copy.
+    await checkBatch("Example Rentals", { root });
+    expect(readFileSync(check("questions-email.txt"), "utf8")).toBe(v2);
+    renameSync(check("questions-email-versions.json"), check("versions-old.json"));
+    const lost = await checkBatch("Example Rentals", { root });
+    expect(lost.run.questions_email_version).toBe(3);
+    expect(readFileSync(check("questions-email-v2.txt"), "utf8")).toBe(v2);
+
+    // Everything answered: the draft goes; the numbered copies and their record stay.
+    await answerAll();
+    const done = await checkBatch("Example Rentals", { root });
+    expect(done.run.items.customer).toBe(0);
+    expect(done.run.questions_email_version).toBeNull();
+    expect(existsSync(check("questions-email.txt"))).toBe(false);
+    expect(versionFiles()).toEqual(["questions-email-v1.txt", "questions-email-v2.txt", "questions-email-v3.txt"]);
+    expect(existsSync(check("questions-email-versions.json"))).toBe(true);
   });
 
   it("reads a list below a title line, and refuses one with no unit-number column", async () => {
@@ -217,7 +334,7 @@ describe("onboard:check", () => {
     expect(intake.notes.map((n) => n.values["note.about"])).toEqual(["Unit numbers"]);
     const questions = readFileSync(check("questions-email.txt"), "utf8");
     expect(questions).toContain("Your list has unit numbers like 401–403. Are they exactly like that on your machines, or do they start with zeros (like 00401)?");
-    expect(questions).toContain("PC-4 (Plate compactor): which Wacker Neuson model is it?");
+    expect(questions).toContain("PC-4 (Plate compactor, row 5 of your list): which Wacker Neuson model is it?");
     expect(questions).not.toContain("Wacker Neuson (1 machine)");
   });
 

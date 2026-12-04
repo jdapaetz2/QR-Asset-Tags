@@ -80,7 +80,10 @@ these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A").
 Current state (2026-12-01): 0001–0042 are **operator-verified applied** on staging and Production
 (`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
 Production 2026-12-01 at 00:18 UTC, each after the read-only preflight in `docs/phase-e/CONTENT_LIBRARY.md` §8, and on
-Production after a manual dump). The E4A code was promoted only after that.
+Production after a manual dump). The E4A code was promoted only after that. **0043 (Engineering Phase E4B, the
+onboarding batch ledger) is pending on both:** staging first, then Production under its own approval with a manual
+dump and a fresh archive afterwards (the tenant graph changes). The E4B code does not need 0043 to serve the app; the
+owner's draft preview and the operator's batch tool do.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

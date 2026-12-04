@@ -1,0 +1,130 @@
+{
+  "generator": "scripts/onboarding/synthetic.mjs",
+  "company": "Synthetic Rentals Messy 12",
+  "assets": 12,
+  "models": 5,
+  "shape": "many",
+  "dirty": true,
+  "seed": 12,
+  "list": {
+    "format": "csv",
+    "file": "inbox/synthetic-rentals-messy-12 fleet export.csv"
+  },
+  "prepared": [
+    "Big Tex 35SA utility 12 ft",
+    "Bobcat E20",
+    "Cat 301.5"
+  ],
+  "injected": [
+    {
+      "kind": "manual-file-missing",
+      "model": "Examplo XP-20T towable generator 20 kW",
+      "file": "XP-20T operators manual.pdf",
+      "note": "MODELS names this manual file, but inbox\\Model documents has no folder for the model."
+    },
+    {
+      "kind": "lost-leading-zeros",
+      "code": "402",
+      "was": "0402",
+      "list": "plain number in the CSV list",
+      "workbook": "numeric cell on ASSETS",
+      "photos_folder": "inbox/Photos/0402/"
+    },
+    {
+      "kind": "duplicate-code",
+      "code": "E20-01",
+      "machines": 2,
+      "note": "Two rows share the unit number; only the first machine's photos are saved."
+    },
+    {
+      "kind": "near-duplicate-code",
+      "variant": "case",
+      "codes": [
+        "EX-1",
+        "ex-1"
+      ]
+    },
+    {
+      "kind": "near-duplicate-code",
+      "variant": "full-width digit",
+      "codes": [
+        "EX-1",
+        "EX-１"
+      ]
+    },
+    {
+      "kind": "formula-like-text",
+      "code": "0401",
+      "field": "Description on the list, Asset name on ASSETS",
+      "value": "=HYPERLINK(\"https://example.com\",\"Plate compactor 50 cm\")"
+    },
+    {
+      "kind": "ambiguous-model",
+      "variant": "Unknown",
+      "code": "TG 3122",
+      "list": {
+        "make": "Examplo Power",
+        "model": "Unknown"
+      },
+      "workbook": "Not sure"
+    },
+    {
+      "kind": "ambiguous-model",
+      "variant": "make only",
+      "code": "00101",
+      "list": {
+        "make": "Big Tex",
+        "model": ""
+      },
+      "workbook": "blank, make in Notes"
+    },
+    {
+      "kind": "missing-photos",
+      "codes": [
+        "TG 3121",
+        "C301-03"
+      ],
+      "workbook": "In Photos folder",
+      "note": "No inbox\\Photos\\<code>\\ folder for these machines."
+    },
+    {
+      "kind": "bidi-file-name",
+      "code": "C301-01",
+      "path": "inbox/Photos/C301-01/IMG_7504\u202Efdp.jpg",
+      "created": true
+    },
+    {
+      "kind": "invalid-support-email",
+      "value": "rentals+synthetic-rentals-messy@example,com"
+    },
+    {
+      "kind": "non-dialable-phone",
+      "value": "Call or text 604-555-0178"
+    },
+    {
+      "kind": "unsafe-file-link",
+      "scheme": "javascript:",
+      "value": "javascript:alert(document.domain)",
+      "where": "FILES & NOTES"
+    },
+    {
+      "kind": "unsafe-file-link",
+      "scheme": "file:",
+      "value": "file:///C:/Users/Public/Documents/manual.pdf",
+      "where": "FILES & NOTES"
+    },
+    {
+      "kind": "zip-bomb",
+      "path": "inbox/Company/bomb.xlsx",
+      "created": false,
+      "skipped": "Left out (--no-bomb, and in the committed fixtures); --dirty writes it on demand."
+    }
+  ],
+  "files": {
+    "total": 19,
+    "bytes": 204704,
+    "photos": 10,
+    "pdfs": 4,
+    "exif_orientation_6": 2
+  }
+}

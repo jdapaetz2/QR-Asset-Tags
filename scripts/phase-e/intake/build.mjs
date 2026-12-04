@@ -50,7 +50,19 @@ export const FILES = {
 };
 
 /** What the check writes into example-run/ (besides inputs/). */
-export const EXAMPLE_RUN_OUTPUTS = ["to-do.md", "questions-email.txt", "email-3-preview-ready.txt", "email-4-live.txt", "tag-order.xlsx", "current-import.csv", "manifest.json", "readiness.xlsx", "run.json"];
+export const EXAMPLE_RUN_OUTPUTS = [
+  "to-do.md",
+  "questions-email.txt",
+  "questions-email-v1.txt",
+  "questions-email-versions.json",
+  "email-3-preview-ready.txt",
+  "email-4-live.txt",
+  "tag-order.xlsx",
+  "current-import.csv",
+  "manifest.json",
+  "readiness.xlsx",
+  "run.json",
+];
 
 // ------------------------------------------------------------------------------------------------ text outputs
 
@@ -158,7 +170,8 @@ export async function buildKit(root) {
   await put(path.join(FILES.exampleRun, "inputs", "prepared.json"), `${JSON.stringify(prepared, null, 2)}\n`);
   const runDir = path.join(root, FILES.exampleRun);
   const before = new Set(written);
-  await runCheck({ input: { workbook: example, file: path.basename(FILES.example) }, upload: EXAMPLE_UPLOAD, prepared, batchId: EXAMPLE_BATCH_ID, outDir: runDir, checkedAt: KIT.fixedDate.toISOString().slice(0, 10), fictional: true, freshTagOrder: true });
+  // A fresh tag order and question history: the example's outputs never depend on an earlier build's.
+  await runCheck({ input: { workbook: example, file: path.basename(FILES.example) }, upload: EXAMPLE_UPLOAD, prepared, batchId: EXAMPLE_BATCH_ID, outDir: runDir, checkedAt: KIT.fixedDate.toISOString().slice(0, 10), fictional: true, freshTagOrder: true, freshQuestions: true });
   for (const name of EXAMPLE_RUN_OUTPUTS) {
     const rel = `${FILES.exampleRun}/${name}`;
     if (existsSync(path.join(root, rel)) && !before.has(rel)) written.push(rel);

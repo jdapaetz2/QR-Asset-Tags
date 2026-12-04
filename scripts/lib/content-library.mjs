@@ -50,7 +50,12 @@ export const isUuid = (value) => typeof value === "string" && UUID.test(value);
  * Why a manifest entry cannot be ingested, or [] when it can. Mirrors the database's CHECK constraints so a bad entry
  * is refused before anything is written, and adds the manifest-only rules (a hosted entry names its exact bytes).
  */
-export function entryProblems(entry, { organizationId = null } = {}) {
+/**
+ * @param {any} entry
+ * @param {{ organizationId?: string | null, pathKey?: string }} [options]
+ * @returns {string[]}
+ */
+export function entryProblems(entry, { organizationId = null, pathKey = "vault_path" } = {}) {
   const problems = [];
   if (!entry || typeof entry !== "object") return ["the entry is missing"];
   const r = entry.revision ?? {};
@@ -88,8 +93,11 @@ export function entryProblems(entry, { organizationId = null } = {}) {
   if (r.redistribution === "blocked") problems.push("blocked content is never ingested");
   if (entry.delivery === "hosted") {
     const f = entry.file ?? {};
-    if (!f.vault_path || path.isAbsolute(f.vault_path) || f.vault_path.split(/[\\/]/).includes("..")) {
-      problems.push("file.vault_path must be a relative path inside the source vault");
+    // The library manifest names a file in the operator's source vault; an onboarding batch (E4B) names one inside its
+    // frozen intake package (pathKey "package_path"). Either way it is relative and never leaves its root.
+    const where = f[pathKey];
+    if (!where || path.isAbsolute(where) || where.split(/[\\/]/).includes("..")) {
+      problems.push(`file.${pathKey} must be a relative path inside the ${pathKey === "vault_path" ? "source vault" : "package"}`);
     }
     if (!/^[0-9a-f]{64}$/.test(f.sha256 ?? "")) problems.push("file.sha256 must be 64 lowercase hex characters");
     if (!Number.isInteger(f.bytes) || f.bytes <= 0 || f.bytes > 52428800) problems.push("file.bytes must be 1 byte to 50 MB");
@@ -101,7 +109,12 @@ export function entryProblems(entry, { organizationId = null } = {}) {
   return problems;
 }
 
-/** The ingest key: SHA-256 of the entry's canonical content and its organization, so an edited entry is a new key. */
+/**
+ * The ingest key: SHA-256 of the entry's canonical content and its organization, so an edited entry is a new key.
+ * @param {any} entry
+ * @param {{ organizationId?: string | null }} [options]
+ * @returns {string}
+ */
 export function ingestKey(entry, { organizationId = null } = {}) {
   return sha256(
     canonicalJson({

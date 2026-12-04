@@ -3,13 +3,19 @@
  * template): leading zeros, punctuation, blanks, unknown answers, a number code, formulas never evaluated, formula-like
  * and card-like values held back, file names with spaces and accents, the CALL SHEET's dates, BOM, LF and old
  * encodings, and filling the workbook from the list without losing anything already typed.
+ * E4B: a CSV over 10 MB is refused before decoding; hidden sheets are never read silently (the first visible sheet is,
+ * hidden ones are named, none visible is refused); hidden rows and columns are read and named; the fill records each
+ * machine's row in their list.
  */
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import Ajv from "ajv";
 import { describe, expect, it, vi } from "vitest";
 
+import { listRowOf } from "./codes.mjs";
+import { CSV_MAX_BYTES, decodeCsv } from "./csv.mjs";
 import { EXAMPLE } from "./example-data.mjs";
 import { ASSET_COLUMNS, COMPANY_SECTIONS, LAYOUT, TABS } from "./field-mapping.mjs";
 import { KIT, PATHS, REPO } from "./kit-config.mjs";
@@ -18,6 +24,21 @@ import { readFleetExport, readWorkbook, sensitiveKind } from "./read.mjs";
 import { editWorkbook } from "./test-helpers.mjs";
 import { buildIntakeWorkbook, buildListTemplate } from "./workbook.mjs";
 import { writeZip } from "./zip.mjs";
+
+const require = createRequire(import.meta.url);
+
+/** A customer's list as .xlsx: sheets [{ name, state?, rows: [[...]], hiddenRows?: [n], hiddenCols?: [n] }]. */
+async function listXlsx(sheets) {
+  const ExcelJS = require("exceljs");
+  const wb = new ExcelJS.Workbook();
+  for (const s of sheets) {
+    const ws = wb.addWorksheet(s.name, s.state ? { state: s.state } : {});
+    s.rows.forEach((row, i) => (ws.getRow(i + 1).values = row));
+    for (const r of s.hiddenRows ?? []) ws.getRow(r).hidden = true;
+    for (const c of s.hiddenCols ?? []) ws.getColumn(c).hidden = true;
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
 
 const EXAMPLE_FILE = readFileSync(path.join(PATHS.internal, `EXAMPLE-setup-workbook-v${KIT.workbookVersion}.xlsx`));
 /** The CALL SHEET row holding a field's answer (column C), found by its label in column B. */
@@ -204,6 +225,78 @@ describe("customer fleet export", () => {
     expect(intake.assets.map((a) => a.values["asset.code"])).toEqual(["00412", "00413"]);
     expect(intake.assets[0].values).toMatchObject({ "asset.name": "Dump trailer 14 ft", "asset.year": "2022", "asset.serial": "DEMO-1", "asset.model": "Big Tex 14LP" });
     expect(intake.models.map((m) => m.values["model.name"])).toEqual(["Big Tex 14LP", "Big Tex 35SA"]);
+  });
+});
+
+describe("untrusted lists: size, hidden sheets, rows and columns (E4B)", () => {
+  it("refuses a CSV over 10 MB before decoding it", async () => {
+    const big = Buffer.alloc(CSV_MAX_BYTES + 1, 0x41);
+    await expect(readFleetExport(big, { file: "huge.csv" })).rejects.toMatchObject({ code: "csv-too-large", message: expect.stringMatching(/^huge\.csv was not read: .*10 MB/) });
+    expect(() => decodeCsv(big)).toThrow(/limit for a CSV/);
+    expect(decodeCsv(Buffer.from("Unit #\r\n1\r\n"))).toBe("Unit #\r\n1\r\n");
+  });
+
+  it("reads a list's first visible sheet, never a hidden one silently, names the hidden ones, and refuses when none is visible", async () => {
+    const buf = await listXlsx([
+      { name: "Old", state: "hidden", rows: [["Unit #", "Description"], ["OLD-1", "Sold trailer"]] },
+      { name: "Fleet", rows: [["Unit #", "Description"], ["T-1", "Utility trailer"]] },
+      { name: "Calc", state: "veryHidden", rows: [["x"]] },
+    ]);
+    const intake = await readFleetExport(buf, { file: "list.xlsx" });
+    expect(intake.assets.map((a) => a.values["asset.code"])).toEqual(["T-1"]);
+    expect(intake.meta).toMatchObject({ sheet: "Fleet", sheet_count: 3 });
+    expect(intake.meta.notes).toEqual([`Their list's first sheet is hidden, so the first visible one, "Fleet", was read. Hidden sheets, not read: "Old", "Calc" (very hidden). Check with the customer that "Fleet" holds their whole list.`]);
+    const allHidden = await listXlsx([
+      { name: "A", state: "hidden", rows: [["Unit #"], ["T-1"]] },
+      { name: "B", state: "veryHidden", rows: [["x"]] },
+    ]);
+    await expect(readFleetExport(allHidden, { file: "all-hidden.xlsx" })).rejects.toMatchObject({ code: "no-visible-sheet", message: expect.stringMatching(/^all-hidden\.xlsx was not read: every sheet in it is hidden/) });
+  });
+
+  it("reads hidden rows and columns like the rest, and names them", async () => {
+    const buf = await listXlsx([
+      {
+        name: "Fleet",
+        rows: [["Equipment list"], ["Unit #", "Description", "Daily Rate"], ["T-1", "Utility trailer", 59], ["T-2", "Dump trailer", 189], ["T-3", "Compactor", 45]],
+        hiddenRows: [1, 4],
+        hiddenCols: [3],
+      },
+    ]);
+    const intake = await readFleetExport(buf, { file: "list.xlsx" });
+    expect(intake.assets.map((a) => [a.values["asset.code"], a.row])).toEqual([["T-1", 3], ["T-2", 4], ["T-3", 5]]);
+    expect(intake.meta.notes).toEqual(["Skipped 1 line above the header row.", `Hidden in their list, and read like the rest: row 4; column C ("Daily Rate"). Ask the customer whether what's hidden belongs on the list.`]);
+  });
+
+  it("names hidden tabs of the setup workbook (still read) and any other hidden sheet (never read)", async () => {
+    const edited = await editWorkbook(EXAMPLE_FILE, (wb) => {
+      wb.getWorksheet(TABS.models).state = "hidden";
+      wb.addWorksheet("Scratch", { state: "veryHidden" }).getCell("A1").value = "x";
+    });
+    const intake = await readWorkbook(edited);
+    expect(intake.models).toHaveLength(4);
+    expect(intake.meta.notes).toEqual(['Hidden tabs, read as usual: "MODELS". Unhide them in Excel to see what was checked.', 'Hidden sheets, not read: "Scratch" (very hidden). Nothing on them is used.']);
+  });
+
+  it("records each machine's row in their list, in its ASSETS notes and in the fill's report", async () => {
+    const { workbook, report } = await prefillFromFleet(FLEET, { file: "fleet-export.csv", company: "Example Rentals" });
+    const intake = await readWorkbook(workbook);
+    expect(intake.assets.map((a) => listRowOf(a.values["asset.notes"]))).toEqual([2, 3, 4, 5, 6].map((row) => ({ row, sheet: null })));
+    expect(report).toMatchObject({ list_sheet: null, list_sheets: 1 });
+    expect(report.asset_rows).toEqual([
+      { workbook_row: 6, asset_code: "00412", list_row: 2 },
+      { workbook_row: 7, asset_code: "00413", list_row: 3 },
+      { workbook_row: 8, asset_code: "00414", list_row: 4 },
+      { workbook_row: 9, asset_code: "E20-07", list_row: 5 },
+      { workbook_row: 10, asset_code: "PC-11", list_row: 6 },
+    ]);
+    // A file with two sheets: the sheet is named too, and a make without a model keeps its own line.
+    const two = await listXlsx([
+      { name: "Fleet", rows: [["Unit #", "Description", "Make", "Model"], ["PC-4", "Plate compactor", "Wacker Neuson", null]] },
+      { name: "Rates", rows: [["Class", "Rate"]] },
+    ]);
+    const filled = await prefillFromFleet(two, { file: "list.xlsx" });
+    expect((await readWorkbook(filled.workbook)).assets[0].values["asset.notes"]).toBe('From their list: row 2, sheet "Fleet"\nMake on their list: Wacker Neuson');
+    expect(filled.report.asset_rows).toEqual([{ workbook_row: 6, asset_code: "PC-4", list_row: 2, list_sheet: "Fleet" }]);
   });
 });
 

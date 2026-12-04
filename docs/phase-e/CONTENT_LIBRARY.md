@@ -93,9 +93,14 @@ from the target's env file and is never printed.
      (in a worker, with a timeout) and carry no JavaScript, launch actions, embedded files, XFA, RichMedia, submit or
      import actions, additional actions or an action OpenAction, jumps into other files (`GoToR`, `GoToE`),
      multimedia, 3D, or links other than web, mail or phone, judged on every parsed object (earlier definitions
-     included). Encrypted or unparsable PDFs are refused. Nothing in a file is ever executed. **Known limit:** pdf-lib
-     reads the file front to back, so an object a crafted cross-reference table hides inside stream data is not seen;
-     a second, xref-driven parser would close that before customer files are ingested (E4B).
+     included). Encrypted or unparsable PDFs are refused. Nothing in a file is ever executed.
+   - **Second parser (E4B):** pdf-lib reads the file front to back, so an object a crafted cross-reference table hides
+     inside stream data is not seen by it. Every PDF is therefore also read by pdf.js (`pdfjs-dist`, in its own capped
+     worker, eval off, no fonts, CMaps or network), which follows the cross-reference table: scripts, open and
+     additional actions, attachments, annotations and their links, form fields, outlines, XFA and encryption. The two
+     verdicts are merged, and the file is refused when the parsers disagree (one fails, or they count different
+     pages). Remaining limit: pdf.js reports only what its own viewer acts on, so a Launch, SubmitForm or ImportData
+     action hidden from pdf-lib is caught only when the hiding also changes the page count or breaks one parser.
    - Then: claim the one file row for those bytes in their class → upload without overwrite → read back and re-hash →
      mark it active → insert the revision as `review_required`. Run twice, or twice at once, it ends with the same rows.
    - On the local stack only, `--manifest=<file> --vault=<dir>` replace the tracked manifest and the vault (the

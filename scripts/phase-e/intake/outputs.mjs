@@ -8,11 +8,16 @@
  *    batch's measurements from the CALL SHEET's dates and time;
  *  - the to-do list (Markdown: what to ask the customer, Mulemark's own work, warnings, then the details), a
  *    formula-guarded readiness XLSX, and the one consolidated questions email (customer items only).
+ *
+ * Stable keys (E4B): a model's key follows its make, model and configuration, never its row; every item has a stable
+ * question id (questionId), so a later version of the questions email can say what's new, still open or answered.
+ * Identical questions about several machines of one model are asked once, and a machine is named by its row in the
+ * customer's own list when the fill recorded it.
  */
 import { hash } from "node:crypto";
 import { createRequire } from "node:module";
 
-import { codeSummary } from "./codes.mjs";
+import { codeSummary, rangeSummary } from "./codes.mjs";
 import { toCsv } from "./csv.mjs";
 import { COMPANY_SECTIONS } from "./field-mapping.mjs";
 import { BRAND, KIT, OFFICE_FONT, RETURN_MODE_BY_LABEL, isEmail, returnTemplateForCategory, yearProblem } from "./kit-config.mjs";
@@ -54,6 +59,47 @@ export function slug(text, max = 40) {
 
 const known = (v) => (v && !isUnknown(v) ? v : null);
 const norm = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+
+// ------------------------------------------------------------------------------------------------ stable keys
+
+/** A question's stable id: "Q-" and the first 6 hex digits of SHA-256 of "scope|key|code" (scope: company, model, asset or file). */
+export function questionId(scope, key, reasonCode) {
+  return `Q-${sha256(`${scope}|${key}|${reasonCode}`).slice(0, 6)}`;
+}
+
+/** What a model's key stands for: its make, model and configuration as normalized text (unknown answers blank), and its MODELS name. */
+export function modelIdentity(model) {
+  const v = model.values ?? {};
+  return [...["model.make", "model.model", "model.version"].map((k) => norm(known(v[k]) ?? "")), norm(model.name)].join("|");
+}
+
+/**
+ * Stable model_key per model: Map(normalized MODELS name → key). A prepared pack's key is used as given and never
+ * changed. Otherwise make.model.configuration, each part slugged from the normalized value (an unknown answer reads
+ * "unknown", a blank configuration "std"), so a key follows the model, never its row. Keys that two or more models
+ * would share each get "-" and a short hash of that model's normalized identity (not a number by row order), longer
+ * only if a hash still meets another key. The schema's pattern (^[a-z0-9-]+(\.[a-z0-9-]+)+$) always holds.
+ */
+export function stableModelKeys(models) {
+  const base = models.map((m) => {
+    const v = m.values ?? {};
+    const prepared = m.prepared?.model_key ?? null;
+    const key = prepared ?? [slug(known(v["model.make"])) || "unknown", slug(known(v["model.model"])) || "unknown", slug(known(v["model.version"])) || "std"].join(".");
+    return { name: norm(m.name), key, prepared: Boolean(prepared), digest: sha256(modelIdentity(m)), len: 6 };
+  });
+  const claims = new Map();
+  for (const b of base) claims.set(b.key, (claims.get(b.key) ?? 0) + 1);
+  const shared = (b) => !b.prepared && claims.get(b.key) > 1;
+  const keyOf = (b) => (shared(b) ? `${b.key}-${b.digest.slice(0, b.len)}` : b.key);
+  for (;;) {
+    const byKey = new Map();
+    for (const b of base) byKey.set(keyOf(b), [...(byKey.get(keyOf(b)) ?? []), b]);
+    const clash = [...byKey.values()].flatMap((g) => (g.length > 1 ? g.filter((b) => shared(b) && b.len < 64) : []));
+    if (!clash.length) break;
+    for (const b of clash) b.len = Math.min(64, b.len + 2);
+  }
+  return new Map(base.map((b) => [b.name, keyOf(b)]));
+}
 
 // ------------------------------------------------------------------------------------------------ CSV
 
@@ -203,13 +249,11 @@ export function buildManifest(intake, result, { batchId, fictional = false } = {
   if (/^#[0-9A-Fa-f]{6}$/.test(cv["company.brand_color"] ?? "")) organization.primary_color = cv["company.brand_color"];
   if (known(cv["company.logo_file"])) organization.logo = { source_id: addSource(`logo-${cv["company.logo_file"]}`, { kind: "customer-file", title: cv["company.logo_file"], rights: { status: "customer-supplied", redistribution: "public-host" }, verification: "unverified" }) };
 
-  const keys = new Set();
+  const stableKeys = stableModelKeys(result.models);
   const modelKeyByName = new Map();
   const models = result.models.map((m) => {
     const v = m.values;
-    let key = m.prepared?.model_key ?? [slug(v["model.make"]) || "unknown", slug(v["model.model"]) || "unknown", slug(v["model.version"]) || "std"].join(".");
-    for (let n = 2; keys.has(key); n++) key = `${key.replace(/-\d+$/, "")}-${n}`;
-    keys.add(key);
+    const key = stableKeys.get(norm(m.name));
     modelKeyByName.set(norm(m.name), key);
     const make = known(v["model.make"]) ?? "Unknown make";
     const model = known(v["model.model"]) ?? "Unknown model";
@@ -369,7 +413,7 @@ export function todoMarkdown(intake, result, { batchId, checkedAt, sourceSha256 
       "",
     );
   lines.push(`## Ask the customer (${ask.count})`, "");
-  lines.push(ask.count ? "Ask on the call. Anything still open afterwards is in `questions-email.md`, the one email of questions." : "Nothing to ask.", "");
+  lines.push(ask.count ? "Ask on the call. Anything still open afterwards is in `questions-email.txt`, the one email of questions." : "Nothing to ask.", "");
   if (ask.count) lines.push(ask.text, "");
   lines.push(`## Your work (${mine.count})`, "");
   if (mine.count) lines.push(mine.text, "");
@@ -440,40 +484,135 @@ export async function reportWorkbook(intake, result, { batchId, checkedAt }) {
 
 // ------------------------------------------------------------------------------------------------ the one request
 
+/** "row 12 of your list", "rows 4–6 of your list", or on a named sheet when their file had more than one. */
+function listPhrase(rows, sheet) {
+  return `${rows.length === 1 ? "row" : "rows"} ${rangeSummary(rows)} ${sheet ? `on the "${sheet}" sheet of your list` : "of your list"}`;
+}
+
+/**
+ * One machine's question as the customer reads it: their unit number (and the machine's name where the question
+ * gives it), with its row in their own list when the fill recorded it; otherwise the setup workbook's reference, as
+ * the reason words it (the unit number, or the ASSETS row of a machine without one).
+ */
+function askedAbout(r, a) {
+  if (!a?.listRow || r.text === undefined) return r.message;
+  const list = listPhrase([a.listRow.row], a.listRow.sheet);
+  if (r.code === "code-missing") return `${r.subject === "A machine on your list" ? `The machine on ${list}` : `${r.subject} (${list})`}${r.sep}${r.text}`;
+  if (!a.code) return `${list.charAt(0).toUpperCase()}${list.slice(1)}${r.subjectName ? ` (${r.subjectName})` : ""}${r.sep}${r.text}`;
+  return `${r.subject} (${[r.subjectName, list].filter(Boolean).join(", ")})${r.sep}${r.text}`;
+}
+
+/** The key a machine's own items are filed under: its unit number, or its ASSETS row when it has none. */
+const machineKey = (a) => (a.code ? norm(a.code) : `row ${a.row}`);
+
 /**
  * Blockers for one party ("customer": the one consolidated request; "mulemark": the to-do list's own work), numbered,
  * grouped company → each model with its machines → machines without a model → files. Never warnings.
+ *
+ * Every item carries a stable question id (`id`, questionId): company items by their subject, a model's by its stable
+ * model key, a machine's by its unit number (or ASSETS row), files by name. For the customer, identical questions about
+ * machines of one model (same reason, same words, each with a unit number) become one item, "<count> machines
+ * (<unit numbers>): <question>", whose id is the model's (scope model, its key, the reason code), so it keeps its id as
+ * machines are answered. A machine's question names its row in the customer's own list when the fill recorded it.
+ * Company and file items stay as they are.
  */
 export function missingItems(result, who = "customer") {
   const mine = (r) => r.severity === "blocker" && r.who === who;
+  const keys = stableModelKeys(result.models);
+  const item = (r, scope, key, extra = {}) => ({ ...r, id: questionId(scope, key, extra.code ?? r.code), ...extra, code: r.code });
+  const forMachine = (a, r) => item(r, "asset", machineKey(a), who === "customer" ? { message: askedAbout(r, a) } : {});
   const groups = [];
-  const companyItems = [...result.general, ...result.company.reasons].filter(mine);
+  const companyItems = [...result.general, ...result.company.reasons].filter(mine).map((r) => item(r, "company", norm(r.ref)));
   if (companyItems.length) groups.push({ title: who === "customer" ? "Your company and team" : "Company, people and the workbook", items: companyItems });
   for (const model of result.models) {
-    const own = model.reasons.filter(mine);
-    const assetItems = result.assets.filter((a) => a.modelName === model.name).flatMap((a) => a.own.filter(mine));
+    const modelKey = keys.get(norm(model.name));
+    const own = model.reasons.filter(mine).map((r) => item(r, "model", modelKey));
+    const entries = result.assets.filter((a) => a.modelName === model.name).flatMap((a) => a.own.filter(mine).map((r) => ({ a, r })));
+    const mergeable = ({ a, r }) => who === "customer" && Boolean(a.code) && typeof r.text === "string" && r.sep === ": ";
+    // Several wordings of one reason in one model (a value in the question) keep their ids apart by a hash of the words.
+    const wordings = new Map();
+    for (const e of entries.filter(mergeable)) wordings.set(e.r.code, new Set([...(wordings.get(e.r.code) ?? []), e.r.text]));
+    const machineItems = [];
+    const merged = new Map();
+    for (const e of entries) {
+      if (!mergeable(e)) {
+        machineItems.push(forMachine(e.a, e.r));
+        continue;
+      }
+      const k = `${e.r.code}\u0000${e.r.text}`;
+      if (!merged.has(k)) {
+        merged.set(k, []);
+        machineItems.push(k);
+      }
+      merged.get(k).push(e);
+    }
+    const assetItems = machineItems.map((x) => {
+      if (typeof x !== "string") return x;
+      const members = merged.get(x);
+      const { a, r } = members[0];
+      const code = wordings.get(r.code).size > 1 ? `${r.code}#${sha256(r.text).slice(0, 6)}` : r.code;
+      if (members.length === 1) return item(r, "model", modelKey, { code, message: askedAbout(r, a) });
+      const codes = members.map((m) => m.a.code);
+      const rows = members.map((m) => m.a.listRow?.row).filter(Boolean);
+      const sheets = new Set(members.map((m) => m.a.listRow?.sheet ?? null));
+      const list = rows.length === members.length && sheets.size === 1 ? `; ${listPhrase(rows, [...sheets][0])}` : "";
+      return item(r, "model", modelKey, {
+        code,
+        message: `${members.length} machines (${codeSummary(codes)}${list}): ${r.text}`,
+        cell: null,
+        row: null,
+        at: `${r.tab}, rows ${rangeSummary(members.map((m) => m.a.row))}`,
+        machines: codes,
+      });
+    });
     if (own.length || assetItems.length) groups.push({ title: `${model.name} (${model.assets.length} machine${model.assets.length === 1 ? "" : "s"})`, items: [...own, ...assetItems] });
   }
-  const loose = result.assets.filter((a) => !a.modelName).flatMap((a) => a.own.filter(mine));
+  const loose = result.assets.filter((a) => !a.modelName).flatMap((a) => a.own.filter(mine).map((r) => forMachine(a, r)));
   if (loose.length) groups.push({ title: "Machines without a model yet", items: loose });
-  const files = [...result.files, ...result.upload.reasons].filter(mine);
+  const files = [...result.files, ...result.upload.reasons].filter(mine).map((r) => item(r, "file", norm(r.ref)));
   if (files.length) groups.push({ title: "Files", items: files });
   return groups;
 }
 
-/** Numbered Markdown. refs adds the workbook location (for Mulemark only: the customer never sees the workbook). */
-export function missingItemsMarkdown(groups, { refs = false } = {}) {
+/**
+ * Numbered Markdown. refs adds the workbook location and the question id (for Mulemark only: the customer never sees
+ * the workbook). marks (Map id → "New" | "Still open") prefixes each item, for a later version of the questions email.
+ */
+export function missingItemsMarkdown(groups, { refs = false, marks = null } = {}) {
   let n = 0;
   const out = [];
   for (const g of groups) {
     out.push(`**${g.title}**`, "");
     for (const r of g.items) {
-      const at = refs && r.tab && r.tab !== "inbox" ? ` _(${[r.tab, r.cell ?? (r.row ? `row ${r.row}` : null)].filter(Boolean).join(", ")})_` : "";
-      out.push(`${++n}. ${r.message}${at}`);
+      const where = r.tab && r.tab !== "inbox" ? (r.at ?? [r.tab, r.cell ?? (r.row ? `row ${r.row}` : null)].filter(Boolean).join(", ")) : null;
+      const at = refs ? ` _(${[where, r.id].filter(Boolean).join(" · ")})_` : "";
+      const mark = marks?.get(r.id) ? `[${marks.get(r.id)}] ` : "";
+      out.push(`${++n}. ${mark}${r.message}${at}`);
     }
     out.push("");
   }
   return { text: out.join("\n").trim(), count: n };
+}
+
+/** A question in brief: up to its first question mark, or all of it. */
+export const briefQuestion = (text) => /^.*?\?(?=\s|$)/s.exec(String(text))?.[0] ?? String(text);
+
+/**
+ * The questions email's list, against the previous version of the email (null for the first). With a previous
+ * version, each question is marked [New] or [Still open] by its question id, and the previous questions that are gone
+ * are listed briefly at the end as answered. Returns { text, count, questions: [{ id, status, text }], resolved:
+ * [{ id, text }] }; status is "new" or "still open" (resolved ones are "resolved").
+ */
+export function questionsEmailList(groups, previous = null) {
+  const asked = groups.flatMap((g) => g.items.map((r) => ({ id: r.id, text: r.message })));
+  const before = new Set((previous?.questions ?? []).map((q) => q.id));
+  const now = new Set(asked.map((q) => q.id));
+  const status = (id) => (previous && before.has(id) ? "still open" : "new");
+  const marks = previous ? new Map(asked.map((q) => [q.id, status(q.id) === "new" ? "New" : "Still open"])) : null;
+  const resolved = (previous?.questions ?? []).filter((q) => !now.has(q.id)).map((q) => ({ id: q.id, text: q.text }));
+  const { text, count } = missingItemsMarkdown(groups, { marks });
+  const answered = resolved.length ? `\n\nAnswered since our last email, thank you:\n\n${resolved.map((q) => `- ${briefQuestion(q.text)}`).join("\n")}` : "";
+  return { text: `${text}${answered}`, count, questions: asked.map((q) => ({ id: q.id, status: status(q.id), text: q.text })), resolved };
 }
 
 export { codeSummary };

@@ -224,7 +224,11 @@ export const GRANT_PARITY_SQL = `
 `;
 
 /** Migrations whose `-- local-parity:begin` … `-- local-parity:end` block must run again after the blanket grant. */
-export const LOCAL_PARITY_MIGRATIONS = ["0035_tag_request_internal_columns.sql", "0042_content_library.sql"];
+export const LOCAL_PARITY_MIGRATIONS = [
+  "0035_tag_request_internal_columns.sql",
+  "0042_content_library.sql",
+  "0043_onboarding_batches.sql",
+];
 
 export function localParityBlocks(repoRoot) {
   return LOCAL_PARITY_MIGRATIONS.map((file) => {
