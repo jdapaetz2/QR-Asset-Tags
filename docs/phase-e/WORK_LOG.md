@@ -1581,7 +1581,7 @@ The library rehearsal covers:
 
 1. **Delete `.env.production-db.local`.** It was recreated for this rollout and holds the new database password. (Done: the file is no longer in the project folder, checked 2026-12-01.)
 2. **The commercial and legal review of the kit 2.0 texts:** unchanged.
-3. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser (difference 2 above).
+3. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser (difference 2 above). (Done in E4B: pdf.js, beside pdf-lib.)
 
 ### Next command
 
@@ -1630,13 +1630,13 @@ E4A ran its migrations and the Production dump through scratch wrappers, kept wi
 ### Open, operator-pending
 
 1. **The commercial and legal review of the kit 2.0 texts:** unchanged.
-2. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser.
+2. **Before customer files are ingested (E4B):** a second, xref-driven PDF parser. (Done in E4B.)
 
 ### Next command
 
 - **Stop:** E4B starts only when the operator runs it, never automatically.
 
-## E4B — onboarding batch (2026-12-01 to 2026-12-04; 0043 on staging)
+## E4B — onboarding batch (2026-12-01 to 2026-12-04, done; 0043 on staging and Production)
 
 The operator turns a customer's equipment list and files (25–250 machines) into a review-ready **draft** organization: one consolidated question list for the customer, everything else prepared internally, nothing published, invited, emailed or tagged. The model, commands, rules and recovery are in [ONBOARDING_BATCH.md](ONBOARDING_BATCH.md); Josh's one page is [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md); the measured rehearsal is [E4B_REHEARSAL.md](E4B_REHEARSAL.md).
 
@@ -1649,6 +1649,7 @@ The operator turns a customer's equipment list and files (25–250 machines) int
 | 2026-12-01 | 0043 goes to Production at the end of E4B: dump, approval, fresh archive; no promotion | "Apply at the end (Recommended)" |
 | 2026-12-04 | The E4B plan (the approval card never appeared) | "Proceed as planned." |
 | 2026-12-04 | Migration 0043 on staging, by its SHA-256 `08198b18b29515f2c592db80f5f25643b4ca237f43b5a9ef35c9f9ce350fd55c` | "I approve applying 0043 to staging" |
+| 2026-12-04 | Migration 0043 on Production, the same file; applied only after a clean preflight and the manual dump | "File created, I approve applying 0043 to Production." |
 
 ### What was built
 
@@ -1737,3 +1738,35 @@ The operator turns a customer's equipment list and files (25–250 machines) int
 
 - **Reviews in the rehearsal** were recorded as `E4B staging rehearsal (assistant)`: the data is fictional, and each approval reached only the test organization's own link revision.
 - **Left on staging:** version 2's drafts in the test organization (18 private machines, unpublished pages, no QR rows), for the operator's phone check and later rehearsals. `rollback` removes them.
+
+### Production rollout (2026-12-04)
+
+The first real use of `npm run db:production` (PRODUCTION_DEPLOYMENT_RUNBOOK.md §3). No batch ran on Production, and nothing was promoted.
+
+| UTC | Step | Result |
+|---|---|---|
+| before 21:14 | The operator recreated `.env.production-db.local` (the address and the CA line) | Notepad saved it as `.env.production-db.local.txt`; renamed without being opened (both names are gitignored). The runbook now says to choose "All files" |
+| 21:14 | Read-only preflight | CLEAN: no staging probe row; latest migrations 0042, 0041, 0040; 24 triggers, none unexpected; no 0043 object yet; `org_document_content` blind to the owner, with 0042's grants |
+| 21:14–21:15 | `list`, `dry-run` | 0001–0042 on both sides, 0043 local only; the dry run listed only `0043_onboarding_batches.sql` |
+| 21:15 | Manual dump | `production-schema-20261204T211518Z.sql` (135,719 bytes, `aa4b626a…`) and `production-data-20261204T211518Z.sql` (1,909,374 bytes, `ab4b9403…`), in `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\`. `pg_dump` gave its usual circular-key warnings for a data-only dump |
+| 21:15 | 0043 | A second dry run listed only 0043; `push` applied it. The file still had the approved SHA-256, and the tree was clean at `fdd6ad1` |
+| 21:16 | Post-check (read-only) | PASS, as on staging: latest 0043; 24 triggers; both tables with RLS on, no policies and no rows, closed to anon and authenticated, open to the service role; both partial unique indexes and the 4 constraints; the lease functions service-role only, with a pinned search path; `org_document_content` answers the owner, with 0042's grants |
+| 21:16 | `list`, `dry-run` | 0001–0043 on both sides; "Remote database is up to date." |
+| 21:16 | The live site, E4A code on the new schema | `smoke:production` 13 pass, 0 fail, 1 skipped (the scan check, never run on Production); health 5/5 on `mulemark.io` and on `qr-asset-tags.vercel.app`, whose conditional code `7gzt4aqc` still shows the unavailable notice. Both hosts serve `ef9808b` (`/api/version`) |
+| 21:17–21:19 | **Rollback archive** | `northridge-production-20261204T211734Z`, verified, manifest `3a49bf72…`, under the new graph `89ad4454…`. 11 assets, 11 documents, 12 tags, 1,304 scans, 179 submissions, both ledger tables empty; 283 objects (49,534,390 bytes); 457 references, 0 missing; `library.json` holds the 4 approved revisions and the 2 files. Moved into `%USERPROFILE%\Mulemark-Ops-Archive\e4b\` and verified again there |
+| 21:20 | USB | The package is in `D:\Mulemark Backup\` and verifies on the drive; both dumps are in `D:\Mulemark Backup\e4b\db-dumps\`, and their hashes match |
+
+- **Operator scripts:** the 0043 preflight and post-check are kept, without secrets, in `%USERPROFILE%\Mulemark-Ops-Archive\e4b\operator-scripts\`; the step logs are beside them (`staging-logs\`, `production-logs\`), and the staging rehearsal's batch folder is `staging-rehearsal\`.
+- **The archive summary** is `docs/phase-e/archives/northridge-production-20261204T211734Z.json`.
+
+### Open, operator-pending
+
+1. **Delete `.env.production-db.local`.** It was recreated for this rollout and holds the database password. (Done: the operator deleted it; neither name is in the project folder, checked 2026-12-04.)
+2. **The commercial and legal review of the kit 2.0 texts:** unchanged.
+3. **Optional, the phone check:** open one machine's draft preview from the staging report on a phone. Version 2's drafts are left for it.
+4. **The dependency advisories** (gates above): all in dev tools; their fix is a separate triage (DEPENDENCY_ADVISORIES.md).
+5. **Staging's unreferenced covers:** version 1's 11 covers, for the orphan process (`docs/ORPHAN_MEDIA_CLEANUP.md`, with its own confirmation).
+
+### Next command
+
+- **Stop:** E5A starts only when the operator runs it, never automatically.

@@ -14,7 +14,7 @@ secrets, or changes DNS automatically.
 1. `git fetch && git status` — confirm the intended **branch + commit** and a clean tree.
 2. `nvm use` (Node 22).
 3. `npm ci`.
-4. `npm run verify:production-config` — static config check (var names, migrations 0001–0042 contiguous, Node version,
+4. `npm run verify:production-config` — static config check (var names, migrations 0001–0043 contiguous, Node version,
    server-only boundaries). Must be green.
 5. `npm run lint && npm run typecheck && npm test && npm run build` — all must pass.
 
@@ -50,7 +50,9 @@ environment, and prints as `***` in everything shown, the CLI's own output inclu
 Production; the examples use `db:production`.
 
 1. **The address.** Staging reads `PHASE_E_STAGING_DB_URL` from `.env.staging.local`. For Production, create
-   `.env.production-db.local` in the project folder for the rollout only, and delete it afterwards. It holds two lines:
+   `.env.production-db.local` in the project folder for the rollout only, and delete it afterwards. In Notepad, set
+   **Save as type** to **All files**, or the file is saved as `.env.production-db.local.txt`, which the tool does not
+   read (E4B). It holds two lines:
    - `PHASE_E_PRODUCTION_DB_URL=` with the Production session-pooler connection string (port 5432, user
      `postgres.<ref>`; percent-encode `@ / ? #` in the password);
    - `PHASE_E_PRODUCTION_DB_CA_FILE=prod-ca-2021.crt`, Supabase's root CA (gitignored, in the project folder). The
@@ -59,7 +61,7 @@ Production; the examples use `db:production`.
    Before anything runs, the tool checks the URL with the reset tools' guard (`scripts/lib/showcase-target.mjs`). It
    refuses the other project's URL, the transaction pooler (6543), any other host or user, TLS turned off, and a URL
    without a password, and it prints only the host and project ref it checked. A refusal exits with code 2.
-2. `npm run db:production -- list` — Local and Remote must both list 0001–0042 with no unmatched versions.
+2. `npm run db:production -- list` — Local and Remote must both list 0001–0043 with no unmatched versions.
 3. `npm run db:production -- dry-run` — expect **"Remote database is up to date."** Then there is nothing to apply:
    stop here.
 4. **If anything is pending: stop, and back up first.** Show the dry-run output and identify the affected workflows
@@ -75,15 +77,16 @@ Production; the examples use `db:production`.
    first. Then repeat steps 2–3. Never edit an applied migration — fix forward with a new migration.
 
 The tool exits with the CLI's own code, or 1 when a dump fails its checks. E4A's run, done with scratch versions of
-these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A").
+these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A"); E4B's, the tool's first real use, is under "E4B".
 
-Current state (2026-12-01): 0001–0042 are **operator-verified applied** on staging and Production
+Current state (2026-12-04): 0001–0043 are **operator-verified applied** on staging and Production
 (`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
 Production 2026-12-01 at 00:18 UTC, each after the read-only preflight in `docs/phase-e/CONTENT_LIBRARY.md` §8, and on
-Production after a manual dump). The E4A code was promoted only after that. **0043 (Engineering Phase E4B, the
-onboarding batch ledger) is pending on both:** staging first, then Production under its own approval with a manual
-dump and a fresh archive afterwards (the tenant graph changes). The E4B code does not need 0043 to serve the app; the
-owner's draft preview and the operator's batch tool do.
+Production after a manual dump). The E4A code was promoted only after that. **0043** (Engineering Phase E4B, the
+onboarding batch ledger) followed on staging 2026-12-04 at 19:56 UTC and on Production at 21:15 UTC, each after its
+own read-only preflight and the operator's approval; on Production after a manual dump, with a fresh archive right
+after (the tenant graph changed). Production still serves the E4A code; the E4B code does not need 0043 to serve the
+app, but the owner's draft preview and the operator's batch tool do.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

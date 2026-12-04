@@ -155,5 +155,6 @@ an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW
   still private and untouched; library rows stay (E4A has no purge).
 - **Rollback was a mistake:** `apply` the same approved plan again. It runs as a new version beside the rolled-back
   one: removed drafts are created again, and machines the rollback kept are left as the customer changed them.
-- **Archives:** 0043 changes the tenant graph; older packages restore only into a copy reset to their own migrations
-  (DEMO_RECOVERY_RUNBOOK.md). A fresh Production archive follows 0043.
+- **Archives:** 0043 changed the tenant graph; older packages restore only into a copy reset to their own migrations
+  (DEMO_RECOVERY_RUNBOOK.md). The Production package taken right after 0043 (`northridge-production-20261204T211734Z`,
+  2026-12-04) is the rollback point.
