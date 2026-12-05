@@ -250,6 +250,44 @@ The operator's resumable draft import (`docs/phase-e/ONBOARDING_BATCH.md`). Serv
 - The batch writes only drafts (private assets, unpublished pages, documents linked to approved library revisions) and
   no `qr_links`; one `activity_log` line per apply or rollback.
 
+## Launch approval (migration 0044, Engineering Phase E5A)
+
+A customer's review and approval of a launch version, and the hold that keeps batch drafts off the public site until
+it is released (`docs/phase-e/LAUNCH_APPROVAL.md`). RLS on every table; select-only grants; the launch functions are
+the only writers. Every table cascades with its organization only; none references `assets`, so the history outlives
+a deleted draft.
+
+- **`launch_ack_texts`**: the approval wording by `version` (`pilot-1` first): `body` (with `{{…}}` placeholders),
+  `body_sha256` (checked against the body), `review_note`, `is_current` (one current). Written only by migrations;
+  every environment has the same rows (a shared table in the tenant graph, never archived or restored).
+- **`launch_holds`**: one row per held machine (`asset_id`, `organization_id`, `batch_id`), placed by the database when
+  a batch inserts a planned machine; one active hold per machine. Released with `released_at`, `released_review_id`,
+  `released_approval_id`, and the code made at release (`qr_link_id`, `short_code`).
+- **`launch_reviews`**: one version per organization and `version` number: `previous_review_id`, `status` (`open`,
+  `changes_requested`, `approved`, `superseded`, `withdrawn`, `releasing`, `released`, `partly_released`; at most one
+  of the first four plus `releasing` per organization), `label` (`v<k>-<8 hex>`), `content_sha256`, `org_snapshot` and
+  `org_sha256` (the company details), `included_count`, `included_codes_summary`, `excluded` (code, reason, why),
+  `excluded_note`, `warnings`, `groups` (per model: label, make, model, count, codes, preview machine, manual, who
+  reviewed it), `tag_order` (size, material, mounting, ship-to, contact), `company_name`, `prepared_by`,
+  `storage_origin`, `batch_ref`, the release lease (`lease_holder`, `lease_expires_at`) and `release_started_at` /
+  `release_finished_at`.
+- **`launch_review_items`**: one machine of a version (`id`; unique `review_id`, `asset_id`): `ordinal`, `asset_code`,
+  `asset_name`, `group_key`, `state` (READY or READY_WITH_WARNINGS), `tag_kind` (`new` or `none`), `warnings`, the
+  renter-visible `snapshot` and its `snapshot_sha256`, and the release outcome (`release_status`: `released`,
+  `skipped_changed` or `stopped`; `released_at`, `qr_link_id`, `short_code`).
+- **`launch_review_events`**: the append-only history: `kind` (`prepared`, `superseded`, `changes_requested`,
+  `approved`, `withdrawn`, `release_started`, `asset_released`, `asset_skipped_changed`, `asset_stopped`,
+  `release_finished`), `actor_kind` (`customer`, `owner`, `operator`), `actor_user_id`, `actor_name`, `instructed` (the
+  owner's record of the customer's instruction), `details` (the change text and groups, counts, reasons).
+- **`launch_approvals`**: at most one per version: `approver_kind` (`customer` or `owner_on_instruction`),
+  `approver_user_id`, `approver_profile_id`, `typed_name`, `typed_title`, and for the owner `recorded_by_name`,
+  `instructed_channel` (`email`, `phone`, `in_person`, `other`), `instructed_at`, `instructed_reference`; the wording
+  (`ack_version`, `ack_text`, `ack_sha256`), `content_sha256` and `review_label`.
+- **Also in 0044:** composite keys from `equipment_pages` and `qr_links` to `assets(id, organization_id)`; the gate
+  triggers `assets_launch_gate`, `equipment_pages_launch_gate`, `qr_links_launch_gate` (the insert trigger's ledger lookup uses
+  0043's `onboarding_batch_items_target_idx`; no new index); `asset_publicly_eligible()` and the assets anon read rule
+  check the hold.
+
 ## Enum reference (string-typed in MVP)
 
 - **role:** platform_owner, customer_admin, customer_staff

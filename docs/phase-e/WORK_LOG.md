@@ -1770,3 +1770,74 @@ The first real use of `npm run db:production` (PRODUCTION_DEPLOYMENT_RUNBOOK.md 
 ### Next command
 
 - **Stop:** E5A starts only when the operator runs it, never automatically.
+
+## E5A — customer review, versioned approval and controlled go-live (2026-12-04, in progress)
+
+A customer's Administrator checks a prepared version of their machines in the app, asks for changes once, and approves exactly what they saw by typing their name and title. Only then does the operator release it (pages go live, one code per machine that wants a tag) and make the tag files. Machines a batch creates are held by the database until that release. The model, commands and recovery are in [LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md); Josh's steps 8 to 11 are in [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md).
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-04 | The E5A prompt ("Customer review, versioned approval and controlled go-live") | Pasted by the operator |
+| 2026-12-04 | The approval wording: "has been reviewed and is sufficient for a pilot level deployment. It may need to be updated once we fully go to market." Used verbatim as version `pilot-1`; E5A goes to Production like E4B (dump, approval, fresh archive, no promotion) | The operator's answer |
+| 2026-12-04 | Who approves for the customer: any active Administrator | "Any Administrator (Recommended)" |
+| 2026-12-04 | "The platform owner should also be able to approve a launch in the app as well": recorded as Mulemark approving on the customer's instruction | The operator's message |
+| 2026-12-04 | The E5A plan | The approval card |
+
+### What was built
+
+- **Migration `0044_launch_approval.sql`:**
+  - six tables (`launch_ack_texts` seeded with `pilot-1`, `launch_holds`, `launch_reviews`, `launch_review_items`, `launch_review_events`, `launch_approvals`), RLS on, select-only grants, the SECURITY DEFINER launch functions as the only writers;
+  - the gate: `assets_launch_gate` (places the hold for a planned batch machine; keeps a held one private, its id and organization fixed, and undeletable by a signed-in member), `equipment_pages_launch_gate`, `qr_links_launch_gate`; the catalog goes from 24 to 27; the backfill runs after the triggers exist;
+  - hardening for every organization: same-organization keys for pages and QR links (G1), printed codes fixed for non-owners and owner-only QR deletes (G2), the coverage limit under concurrency (G3), the photo bucket not listable anonymously (G4), the anonymous read backstop for held machines (G5).
+- **Snapshots and hashes in SQL** (`launch_asset_snapshot`, `launch_org_snapshot`, `launch_version_hash`; `TimeZone = UTC`), with `lib/launch/snapshot.ts` and its test keeping the field lists equal to the scan page's resolver and the preview.
+- **Customer screens:** `/dashboard/launch` (summary, one preview per model from the stored snapshot, the machine list, what changed, approve, ask for changes, withdraw, history) and `/dashboard/launch/<version>/<machine>`; the dashboard's "Your equipment pages are ready to check" notice; held machines show "Waiting for launch approval" with no publish or QR control.
+- **Owner console:** `/owner/organizations/<org>/launch` (a new Launch tab): checks, versions, machines, drift after release, and the on-instruction forms for changes, an approval and a withdrawal.
+- **Server actions** (`lib/launch/actions.ts`) and reads (`lib/launch/queries.ts`); the publish, page, QR, owner and importer actions map the gate's refusal to plain words (`lib/launch/errors.ts`).
+- **CLI:** `launch`, `release` and `tags` (`lib/onboarding/batch/launch.ts`); the planner's `machine-live` rule for machines that are not held; the PNG decoder `scripts/lib/qr-raster-decode.mjs` beside the SVG one.
+- **Kit:** email 03 asks the customer to approve in the app; the approval wording's DRAFT mark is gone (`REVIEWED.approval = "pilot-1"`); the tag-order tracker carries the manufacture and shipping queue; kit rebuilt.
+- **Tests:** the security suite's `launch.test.ts` and a G4 bucket test; `tests/phase-e-local/launch.local.test.ts`; unit tests for the snapshot lists, wording parity, diff, errors, view text, the manifest builder and the PNG decoder; `tests/e2e/launch/` (staff refusal, the Administrator's review at phone width, held machines, the owner's approval on instruction, and invite → set password → changes → approve).
+- **Docs:** new LAUNCH_APPROVAL.md; updated DECISIONS (§3 adoption note, §5), ONBOARDING_BATCH, SECURITY_MODEL, DATA_MODEL, MIGRATION_LEDGER, PRODUCTION_DEPLOYMENT_RUNBOOK (0044 and §6.1 tag production), DEMO_RECOVERY_RUNBOOK (27 triggers, graph `e19c4cec…`), DEPENDENCY_ADVISORIES (the E5A audit), and the kit's README, quick guide and walkthrough.
+
+### Differences from the plan
+
+1. **No new ledger index.** The insert trigger's lookup of planned machine ids is served by 0043's `onboarding_batch_items_target_idx (organization_id, target_id)`, so 0044 adds none.
+2. **The browser tests use their own organizations.** Each launch spec creates a disposable organization, users and an applied batch, and removes them afterwards, so the shared fixture organizations' dashboards never show a launch notice to other specs.
+3. **`launch_review_items` has its own `id`.** The first design keyed it by version and machine only. The Phase E archive, restore and audit tools read and sort every tenant table by `id`, so the first `test:phase-e-local` run failed at the export (29 tests, one cause). The pair is now a unique key beside the `id`; the graph was regenerated (`e19c4cec…`).
+
+### Gates (2026-12-04)
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | Pass (the only lint warning is in an untracked scratch file) |
+| `npm test` | 245 files: 3,227 passed, 1 skipped |
+| `phase-e:intake:build -- --check` | 33 files match |
+| Tenant graph check | Matches (`e19c4cec…`: 28 tables, 44 migrations) |
+| `npm audit` | 9 entries, all in dev tools (`npm audit --omit=dev`: 0). No package changed in E5A; the 5 new entries come from advisories published since E4B (a third `cross-spawn` advisory, and `glob` under `exceljs`). Recorded in DEPENDENCY_ADVISORIES |
+| `test:security` | 14 files, 193 tests |
+| `test:phase-e-local` | 4 files, 73 tests (9.7 min): the Northridge rehearsal (34), the library rehearsal (12), the onboarding rehearsal (14) and the new launch lifecycle (13). The first run failed at the archive export (29 tests, one cause: difference 3 above) |
+| `test:phase-e-showcase-local` | 13/13 |
+| `test:phase-e-showcase-walkthrough` | 7/7 (2.0 min) |
+| `test:e2e` | 115 passed, 0 failed, 8 skipped (3.6 min). The 7 new launch tests pass; the skips are `public/photo-formats.spec.ts`, as before. The launch specs left no organization, user or version behind |
+| The 0044 preflight and post-check, on the local stack | Post-check PASS (0044; 27 triggers; the six tables with RLS, one read policy and select-only grants; `pilot-1` current; the function grants; G1 to G5). The preflight reports NOT CLEAN there, as it must once 0044 is in |
+| Secret patterns in the added lines | No credential, and no Windows user path |
+
+### Staging rollout
+
+Pending: the read-only preflight, the operator's approval of 0044 by its SHA-256, `db:staging`, the post-check, push, the rehearsal and `smoke:staging`.
+
+### Production rollout
+
+Pending: the operator recreates the database URL file; preflight; manual dump; the operator's approval; apply; post-check; smoke and health; a fresh Northridge archive copied to USB.
+
+### Open, operator-pending
+
+1. **Approve 0044 on staging**, then on Production, each by its SHA-256.
+2. **Create `.env.production-db.local`** for the Production step, and delete it afterwards.
+3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
+4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited; deleting a released machine also removes its codes and scan history (archiving is the safe path).
+
+### Next command
+
+- **Stop before E5B:** E5B starts only when the operator runs it, never automatically.

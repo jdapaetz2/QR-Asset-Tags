@@ -12,11 +12,11 @@ The onboard commands fill most of these from the setup workbook; fill the rest b
 | `{{missing_items}}` | The numbered questions (filled by onboard:check). |
 | `{{approver_first_name}}` | The approver's first name (filled from the CALL SHEET). |
 | `{{approver_title}}` | The approver's job title (filled from the CALL SHEET). |
-| `{{preview_link}}` | The preview link for this version. |
-| `{{content_version}}` | The content version being approved, e.g. v1 2026-12-01. |
-| `{{asset_count}}` | Number of machines in this version (filled by onboard:check). |
-| `{{included_codes_summary}}` | Their unit numbers, in short form (filled by onboard:check). |
-| `{{excluded_note}}` | Machines not in this version, with the reason, if any (filled by onboard:check; empty when none). |
+| `{{preview_link}}` | Where the customer reviews and approves: the app's launch page (filled by launch). |
+| `{{content_version}}` | The launch version being approved, e.g. v2-1a2b3c4d (filled by launch). |
+| `{{asset_count}}` | Number of machines in this version (filled by onboard:check, then by launch). |
+| `{{included_codes_summary}}` | Their unit numbers, in short form (filled by onboard:check, then by launch). |
+| `{{excluded_note}}` | Machines not in this version, with the reason, if any (filled by onboard:check, then by launch; empty when none). |
 | `{{live_count}}` | Number of machines now live (filled by onboard:check; edit it for a partial launch). |
 | `{{not_live_note}}` | Machines not live yet, if any (filled by onboard:check; empty when none). |
 | `{{tag_status}}` | Where the tags are: in production, shipped or delivered. |

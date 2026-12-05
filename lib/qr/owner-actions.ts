@@ -10,6 +10,7 @@ import { publicEnv } from "@/lib/env";
 import { buildPublicQrUrl } from "@/lib/qr/url";
 import { shortCodeFromBytes, SHORT_CODE_LENGTH } from "@/lib/qr/short-code";
 import { validateCustomShortCode } from "@/lib/qr/custom-code";
+import { launchErrorMessage } from "@/lib/launch/errors";
 
 export type OwnerQrActionState = { error?: string };
 
@@ -71,7 +72,7 @@ export async function ownerCreateQrLink(
     if (error?.code === "23505") {
       return { error: "That short code is already in use. Choose another." };
     }
-    if (error) return { error: "Could not create the QR link. Please try again." };
+    if (error) return { error: launchErrorMessage(error) ?? "Could not create the QR link. Please try again." };
     redirect(ownerQrPath(organizationId));
   }
 
@@ -81,7 +82,7 @@ export async function ownerCreateQrLink(
     const { error } = await insertLink(code);
     if (!error) redirect(ownerQrPath(organizationId));
     if (error.code !== "23505") {
-      return { error: "Could not create the QR link. Please try again." };
+      return { error: launchErrorMessage(error) ?? "Could not create the QR link. Please try again." };
     }
   }
   return { error: "Could not generate a unique QR code. Please try again." };
@@ -165,7 +166,7 @@ export async function ownerSetQrLinkStatus(
     .from("qr_links")
     .update({ status })
     .eq("id", qrLinkId);
-  if (error) return { error: "Could not update the QR link." };
+  if (error) return { error: launchErrorMessage(error) ?? "Could not update the QR link." };
 
   redirect(ownerQrPath(link.organization_id as string));
 }

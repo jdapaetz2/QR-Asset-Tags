@@ -13,7 +13,7 @@ const ORG = "app/(platform)/owner/organizations/[organizationId]";
 describe("organization sub-navigation (Part B)", () => {
   const subnav = read("components/owner/org-subnav.tsx");
 
-  it("renders the org name, an all-organizations link, and the five tabs via ownerOrgTabs", () => {
+  it("renders the org name, an all-organizations link, and the org tabs via ownerOrgTabs", () => {
     expect(subnav).toContain("orgName");
     expect(subnav).toContain("← All organizations");
     expect(subnav).toContain('href="/owner"');
@@ -31,6 +31,7 @@ describe("organization sub-navigation (Part B)", () => {
   it("every org page renders <OwnerOrgSubnav> with the correct active tab", () => {
     const cases: [string, string][] = [
       [`${ORG}/page.tsx`, 'active="overview"'],
+      [`${ORG}/launch/page.tsx`, 'active="launch"'],
       [`${ORG}/qr/page.tsx`, 'active="qr"'],
       [`${ORG}/users/page.tsx`, 'active="users"'],
       [`${ORG}/export/page.tsx`, 'active="export"'],
@@ -94,6 +95,7 @@ describe("owner-role guards + missing-org 404 (Part E)", () => {
   it("every owner route guards on PLATFORM_OWNER", () => {
     for (const p of [
       `${ORG}/page.tsx`,
+      `${ORG}/launch/page.tsx`,
       `${ORG}/qr/page.tsx`,
       `${ORG}/users/page.tsx`,
       `${ORG}/export/page.tsx`,
@@ -109,6 +111,7 @@ describe("owner-role guards + missing-org 404 (Part E)", () => {
   it("each org tab 404s a missing/unreadable organization", () => {
     for (const p of [
       `${ORG}/page.tsx`,
+      `${ORG}/launch/page.tsx`,
       `${ORG}/qr/page.tsx`,
       `${ORG}/users/page.tsx`,
       `${ORG}/export/page.tsx`,

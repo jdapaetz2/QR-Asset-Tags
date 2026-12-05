@@ -22,20 +22,23 @@ function formatDate(value: string | null): string {
 
 /**
  * QR link management for an asset. Public URLs are always computed from
- * NEXT_PUBLIC_SITE_URL + short_code (never the stored public_url).
+ * NEXT_PUBLIC_SITE_URL + short_code (never the stored public_url). A machine waiting for its launch approval (E5A)
+ * has no code and gets none here: its release creates it.
  */
 export function QrLinkSection({
   assetId,
   links,
+  held = false,
 }: {
   assetId: string;
   links: QrLinkRow[];
+  held?: boolean;
 }) {
   return (
     <section className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-medium">QR link</h2>
-        {links.length === 0 ? (
+        {links.length === 0 && !held ? (
           <ActionButton action={createQrLink.bind(null, assetId)}>
             Create QR link
           </ActionButton>
@@ -44,7 +47,9 @@ export function QrLinkSection({
 
       {links.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No QR link yet. Create one to generate a permanent scan URL.
+          {held
+            ? "This machine gets its tag code when its launch approval is released."
+            : "No QR link yet. Create one to generate a permanent scan URL."}
         </p>
       ) : (
         <ul className="flex flex-col gap-4">

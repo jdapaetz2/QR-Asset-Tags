@@ -4,7 +4,7 @@ The customer's part:
 - one 30-minute call;
 - their equipment list, exactly as their rental software exports it;
 - checking one page per model on a phone;
-- an "Approved" reply.
+- approving in the app (or an "Approved" reply, which you record for them).
 
 That's about 1–2 hours at their desk. Putting the tags on isn't in that time, and who does it is still a commercial decision.
 
@@ -94,22 +94,24 @@ Work through "Your work" in `check\to-do.md` until it's empty:
 - Add `"manual_cleared": true` only when that pack's manual and its rights were reviewed.
 - Its page work then drops off your list.
 
-### 6. Preview
+### 6. Preview and approval (in the app)
 
-- **Send `check\email-3-preview-ready.txt`** with the preview link and the content version filled in.
-  - It lists only machines with nothing outstanding, and names the rest with the reason.
+- **Run `launch`** (step 8 of [BATCH_QUICK_GUIDE.md](BATCH_QUICK_GUIDE.md)). It prepares a version of the launch and writes `check\email-03-v<k>.txt` with the version, the machines and the link filled in.
+  - It includes only machines with nothing outstanding, and names the rest with the reason.
   - It asks them to check one page per model, and to forward it if someone else approves.
-- **It quotes the approval wording, so their "Approved" reply is the record.** Save the reply in the batch folder.
-- **Don't send the approval wording** to a real customer until its legal review is done (the DRAFT line on top).
+- **Send that email.** Their Administrator opens the link, checks the pages and the list, then approves (typing their name and title under the approval wording) or asks for changes.
+  - Changes asked for: fix the drafts, then run `launch` again. They get a new version showing what changed.
+  - They replied "Approved" instead: record it in the owner console's **Launch** tab, on their instruction. It never shows as their own approval.
+- **The approval wording** is version `pilot-1`, reviewed for a pilot level deployment. It may be updated once Mulemark fully goes to market.
 
-### 7. Tags and go-live
+### 7. Release, tags and go-live
 
+- **Release:** `release` publishes the approved pages and makes one tag code per machine that wants a tag. Run it again if it stops: it resumes and never makes a second code. A machine changed after the approval stays held; it goes in the next version.
 - **Tags:**
-  1. Export Owner › Production › CSV for the approved machines.
-  2. Paste it into `check\tag-order.xlsx`. Ship-to and tag style are already filled in. The check writes this file once and never overwrites it.
-  3. Send it to the tag maker.
+  1. Run `tags`. It writes an SVG and a PNG per tag, each decoded back to the exact URL, and a manifest, in the batch folder's `tags\` folder.
+  2. Fill in `check\tag-order.xlsx` (ship-to and tag style are already filled in; the check writes this file once and never overwrites it). Paste Owner › Production › CSV into its TAGS sheet.
+  3. Send the files to the tag maker. Scan the printed proof with a phone before you approve the run.
 - **Go live:**
-  - Publish the approved pages.
   - Send each person their own sign-in link.
   - Then send `check\email-4-live.txt`. It names any machines that aren't live yet.
 
@@ -121,15 +123,15 @@ Fill in "Dates and time" on the CALL SHEET as you go: everything in, preview sen
 - **One list of questions:** the call, then at most one email.
 - **Bounded research:** about 45 minutes per model, official sources, no purchases, no invented links.
 - **Customer files** stay in the private folder, never in Git or a shared folder.
-- **Nothing goes public before an explicit "Approved".** Silence is never approval.
+- **Nothing goes public before an explicit approval of that version.** Silence is never approval. The database holds every machine a batch creates until its release.
 - **A partial launch only if the customer asks for one.** The preview email then lists what's in and what's left out.
 
-## The import is yours now (E4B); preview approval and publishing come with E5A
+## The import and the launch are yours (E4B, E5A)
 
 - **The import:** you run it yourself as drafts, from the filled workbook: `npm.cmd run onboard:<target> -- preflight / plan / apply "Co"`. The one-page sequence is [BATCH_QUICK_GUIDE.md](BATCH_QUICK_GUIDE.md); the reference is `docs/phase-e/ONBOARDING_BATCH.md`. Nothing is published, invited or emailed, and no tag codes are made.
 - **Model pages:** the batch seeds each machine's page from its category template as **draft text**; preparing it from the manual and their rules is still your review step per model group.
-- **Preview and publishing:** you review each draft in the owner console's preview (the batch report links every machine). The customer's in-app approval and publishing are E5A; until then, review the pages with their Administrator on a short screen share and publish from their account.
-- **Hosted targets:** during E4B the batch writes only to the tracked onboarding test organizations; a real customer's organization is added to that list deliberately when their onboarding is approved.
+- **The launch:** `launch / release / tags "Co"`; the customer approves in the app between the first two. The reference is `docs/phase-e/LAUNCH_APPROVAL.md`. You review each draft in the owner console's preview (the batch report links every machine).
+- **Hosted targets:** the batch writes only to the tracked onboarding test organizations; a real customer's organization is added to that list deliberately when their onboarding is approved.
 
 ## Options and files
 

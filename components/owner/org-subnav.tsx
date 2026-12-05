@@ -6,7 +6,7 @@ import { ownerOrgTabs, type OwnerOrgTab } from "@/lib/owner/org-nav";
 
 /**
  * Persistent organization context strip for the platform owner (Wave 3N.4). Rendered at the top of every org
- * route (Overview · QR codes · Users · Export · Settings) so the owner keeps the organization in view and can
+ * route (Overview · Launch · QR codes · Users · Export · Settings) so the owner keeps the organization in view and can
  * jump between tabs without returning to the org list. Fed by the `org.name` each page already loads (no extra
  * query). Owner **Export is always shown** — it is the platform export capability, independent of the customer
  * export capability flag (3N.1). `active` marks the current tab.

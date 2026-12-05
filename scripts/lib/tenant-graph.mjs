@@ -19,6 +19,9 @@ import { createHash } from "node:crypto";
 export const SHARED_TABLES = Object.freeze({
   rate_limit_counters:
     "salted hash keys with no organization column and no id; short-lived (60 s / 3600 s windows); never archived or restored",
+  launch_ack_texts:
+    "the launch approval wording by version (E5A, 0044); written only by migrations, so every environment has the same rows; " +
+    "launch_approvals reference it by version and keep the exact text they approved; never archived or restored",
 });
 
 /** Columns that store Storage paths or Storage URLs, by table. The reference scanner also sweeps every text/json value. */

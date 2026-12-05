@@ -4,7 +4,8 @@
  *
  *   npm.cmd run onboard:<local|staging|production> -- <command> "Company" [--batch N] [--org=<uuid>] [flags]
  *
- * Commands: preflight · enrich · plan · apply · review · report · time · abort · rollback (lib/onboarding/batch/cli.ts).
+ * Commands: preflight · enrich · plan · apply · review · report · time · abort · rollback, and the launch (E5A):
+ * launch · release · tags (lib/onboarding/batch/cli.ts, lib/onboarding/batch/launch.ts).
  *
  * This entry runs the target guard FIRST (scripts/lib/onboarding-target.mjs): the target, the organization (never the
  * Northridge showcase, never a demo organization, and during E4B only the tracked onboarding test organizations on a
@@ -71,13 +72,13 @@ async function main() {
   const { command, company, flags } = parseArgs(argv.filter((a) => a !== targetArg));
   if (!target) throw new Error("--target=<local|staging|production> comes from the npm script");
   if (!command || !company) {
-    log('usage: npm.cmd run onboard:<target> -- <preflight|enrich|plan|apply|review|report|time|abort|rollback> "Company" [--org=<uuid>]');
+    log('usage: npm.cmd run onboard:<target> -- <preflight|enrich|plan|apply|review|report|time|abort|rollback|launch|release|tags> "Company" [--org=<uuid>]');
     return 1;
   }
   const batchDir = batchDirFor(company, flags);
   const organizationId = organizationFor(batchDir, target, flags);
 
-  const { supabase, reviewBaseUrl } = connectTarget(target, { repoRoot: REPO });
+  const { supabase, reviewBaseUrl, tagBaseUrl, storageOrigin } = connectTarget(target, { repoRoot: REPO });
   const { data: organization, error } = await supabase
     .from("organizations")
     .select("id, name, slug, status, plan_key")
@@ -107,6 +108,8 @@ async function main() {
       git,
       flags,
       reviewBaseUrl,
+      tagBaseUrl,
+      storageOrigin,
       log,
     });
   } catch (err) {

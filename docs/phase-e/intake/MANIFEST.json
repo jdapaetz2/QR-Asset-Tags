@@ -21,8 +21,8 @@
     },
     {
       "file": "example-run/email-3-preview-ready.txt",
-      "bytes": 1749,
-      "sha256": "ffb0415064fa5eb737f5809f8a694a27e894069c7f602ac7ce5e1758c0a9ea7c"
+      "bytes": 1851,
+      "sha256": "9b4f3e56afbc11273ac9bc7d755655a6915ad0ed237deebe1811d1c9d75a1599"
     },
     {
       "file": "example-run/email-4-live.txt",
@@ -71,8 +71,8 @@
     },
     {
       "file": "example-run/tag-order.xlsx",
-      "bytes": 8234,
-      "sha256": "4ef2db784c706a6be48d744da3cfe0d65386b1eb531cf1f60d6f5f4a189298dd"
+      "bytes": 8319,
+      "sha256": "421ddfc2a55bc313de6f60eb2d325f073c7be6f4dbeb756b9ffc0b57a7a8122f"
     },
     {
       "file": "example-run/to-do.md",
@@ -106,13 +106,13 @@
     },
     {
       "file": "internal/emails/03-preview-ready.docx",
-      "bytes": 11666,
-      "sha256": "e7c11ed76e655d04f304cc060aa97709904d2a800285bbb9e60ba0cd187ddacd"
+      "bytes": 11718,
+      "sha256": "d5212565cf4977a3c178495cbfe003a5d394b7ec6ab4e6df23fa91a554b1f457"
     },
     {
       "file": "internal/emails/03-preview-ready.md",
-      "bytes": 1967,
-      "sha256": "1af7270068af32ce9068ae048c3214cb238078baafcd477d47cf9cc8f160ffd6"
+      "bytes": 2184,
+      "sha256": "77f26eed9b8796054132d04316f0938dcd292072b377dbd4eefd308d1b84a97b"
     },
     {
       "file": "internal/emails/04-live.docx",
@@ -126,8 +126,8 @@
     },
     {
       "file": "internal/emails/PLACEHOLDERS.md",
-      "bytes": 1807,
-      "sha256": "798177350008789f2ca1842df5a3a64853d3a0083b2d684b20b0d2f64deaed39"
+      "bytes": 1919,
+      "sha256": "6a8a062ae55fb0a4a674c79677af2c5155e3bd5cc4147e67829280bd2e75761a"
     },
     {
       "file": "internal/field-mapping-1.1.0.json",
@@ -151,18 +151,18 @@
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.docx",
-      "bytes": 17326,
-      "sha256": "3d2411a88519008e35ecc4c2aefce54d5f3ac0a813b7f1ad333f635777e58ed9"
+      "bytes": 17394,
+      "sha256": "85b5d5736569dfdc6ad97d10ed37fb56347fe1a21986fb3b7062556feaf6c726"
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.pdf",
-      "bytes": 55375,
-      "sha256": "f00b031ef27a91ec34ed913f91146a117e370912ebc9ffd5c02c8fc010b1f988"
+      "bytes": 55481,
+      "sha256": "6d38bf3702ce0a094dcb00298ab5a8ddda2c4dab9c3465e3751f33b89d3b5499"
     },
     {
       "file": "internal/tag-production-handoff-v2.0.xlsx",
-      "bytes": 8108,
-      "sha256": "23f9c4f013d08d15e9b2973964bcd90d7a1bcb0b19c9031fd9e86ac85d5a45c2"
+      "bytes": 8195,
+      "sha256": "5fcdd0230310ea1ca45ac0d197cef809e964e38fae335bca42f2cd3a2e88f742"
     },
     {
       "file": "internal/tag-production-handoff.csv",

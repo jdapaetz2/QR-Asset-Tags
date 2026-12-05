@@ -241,6 +241,11 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
   const existingByCode = new Map(foreign.map((a) => [a.asset_code, a]));
   const pagesByAsset = new Map(snapshot.pages.map((p) => [p.asset_id, p]));
   const covered = new Set(snapshot.qrAssetIds);
+  // E5A: the launch gate holds the drafts a batch creates until their launch is released. A machine that exists and is
+  // not held (adopted, released by an earlier launch, or older than the gate) is live, and a batch never changes what
+  // renters see on it.
+  const held = new Set(snapshot.heldAssetIds);
+  const liveTargets = new Set<string>();
   // Look-alike codes inside the list itself (EX-１ with a full-width digit beside EX-1). The kit already asks the
   // customer and holds the odd one back; this keeps the planner safe on its own. Depends on the list only, so the plan
   // stays the same before and after an apply.
@@ -327,6 +332,13 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
 
     const assignment = returnTemplateAssignment(row, categoryTargets);
     const values = assetRowValues(row, org, assignment, DRAFT);
+    const live = (action === "create" || action === "adopt") && existingById.has(targetId) && !held.has(targetId);
+    if (live) {
+      liveTargets.add(targetId);
+      reasons.push(
+        reason("row", "machine-live", "warning", null, `${code} is already live: this batch does not change what renters see on it (no field updates, no photo, no tag; its manual is added staff-only).`, "Change it in the dashboard if it needs changing; make its tag there too.", ref)
+      );
+    }
 
     // Approved field updates for a machine this batch created earlier (a later version of the list). The plan records
     // the request; the executor applies it only where the current value still equals what the batch last wrote, so a
@@ -335,6 +347,10 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
     for (const field of updatesWanted.get(codeKey) ?? []) {
       if (!UPDATABLE_FIELDS.has(field)) {
         reasons.push(reason("row", "update-field-unknown", "blocker", "operator", `--update=${code}.${field}: that field is not updated by a batch.`));
+        continue;
+      }
+      if (live) {
+        reasons.push(reason("row", "update-live", "warning", "operator", `--update=${code}.${field}: ${code} is live, so a batch does not change it.`));
         continue;
       }
       if (!own) {
@@ -361,7 +377,7 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
 
     // The cover photo: the machine's own folder first, else the model photo; only with a rights basis to host it.
     let cover: PlannedAsset["cover"] = null;
-    if (action === "create") {
+    if (action === "create" && !live) {
       const photoSource = m?.photo?.source_id ? sources.get(m.photo.source_id) : undefined;
       const ownPhoto = assetPhoto(files, code);
       const modelPhoto =
@@ -378,7 +394,7 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
     }
 
     const alreadyCovered = covered.has(targetId);
-    const tag: TagIntent = alreadyCovered ? { kind: "none" } : m?.qr?.create ? { kind: "new" } : { kind: "none" };
+    const tag: TagIntent = alreadyCovered || live ? { kind: "none" } : m?.qr?.create ? { kind: "new" } : { kind: "none" };
 
     assets.push({
       item_key: `asset:${codeKey}`,
@@ -465,7 +481,7 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
         model_key: model.model_key,
         title,
         document_type: "manual",
-        visibility: model.manual.visibility,
+        visibility: liveTargets.has(a.target_id) ? "private" : model.manual.visibility,
       });
     }
   }

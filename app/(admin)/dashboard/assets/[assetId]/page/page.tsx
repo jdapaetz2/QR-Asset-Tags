@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireOrgId } from "@/lib/auth/session";
 import { saveEquipmentPage } from "@/lib/assets/equipment-actions";
+import { launchHeld } from "@/lib/launch/queries";
 import { toPreviewDocuments, type DocRow } from "@/lib/public/documents";
 import { previewLibraryEntries, type OrgDocumentContentRow } from "@/lib/documents/library";
 import {
@@ -83,6 +84,9 @@ export default async function EquipmentPageEditor({
     .limit(1)
     .maybeSingle();
 
+  // E5A: a machine waiting for its launch approval can't be published from here.
+  const held = await launchHeld(supabase, assetId);
+
   const { data: page } = await supabase
     .from("equipment_pages")
     .select(
@@ -138,6 +142,7 @@ export default async function EquipmentPageEditor({
         }}
         documents={previewDocuments}
         shortCode={qr?.short_code ?? null}
+        held={held}
         hasActiveQr={qr?.status === "active"}
       />
     </div>

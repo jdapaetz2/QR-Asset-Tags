@@ -152,6 +152,13 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
   - **The Production rollback point after 0043** is the package taken right after 0043 was applied on Production
     (2026-12-04): `northridge-production-20261204T211734Z`, manifest `3a49bf72…`, under `89ad4454…`. It is in
     `%USERPROFILE%\Mulemark-Ops-Archive\e4b\`, with a verified copy on the USB backup drive.
+  - **E5A (0044) changed the graph again**, to `e19c4cec…` (six launch tables: five organization-scoped, plus the
+    shared approval wording `launch_ack_texts`, which every environment gets from the migration and which is never
+    archived or restored). Packages taken under `89ad4454…` (0001–0043) restore the same way: into a copy reset to
+    their own migrations, then migrated forward. A restore skips triggers, so a restored hold's flags could disagree
+    with its triggers; the anonymous read backstop (G5) still hides a held machine.
+  - **The Production rollback point after 0044** is the package taken right after 0044 is applied on Production
+    (recorded in WORK_LOG "E5A" when it is taken).
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).
@@ -299,19 +306,20 @@ The dataset itself sits at or before its anchor by construction, so the planner'
 **Operator live check before E2B.** The repository cannot show something added in the Supabase dashboard that reacts to new rows, such as a Database Webhook (a trigger on a table) or a scheduled database job. One read-only query shows both:
 1. Open the Production SQL editor: `https://supabase.com/dashboard/project/apeiswnkheiwrpvumder/sql/new`.
 2. Paste the query below and click **Run**. It only reads the database catalog.
-3. Send back the single row it returns. The expected row is `24 | none | pg_cron not installed` (from migration 0042, E4A; before it, 21); `0 job(s)` in the last column is also fine. Anything named under `unexpected_triggers`, or any scheduled job, gets looked at before E2B.
+3. Send back the single row it returns. The expected row is `27 | none | pg_cron not installed` (from migration 0044, E5A; 24 from 0042, E4A; before it, 21); `0 job(s)` in the last column is also fine. Anything named under `unexpected_triggers`, or any scheduled job, gets looked at before E2B.
 
 ```sql
 select
   count(*) as public_triggers,
   coalesce(string_agg(c.relname || '.' || t.tgname, ', ') filter (where t.tgname not in (
-    'asset_rental_sessions_set_updated_at', 'assets_enforce_template_org', 'assets_set_updated_at',
+    'asset_rental_sessions_set_updated_at', 'assets_enforce_template_org', 'assets_launch_gate', 'assets_set_updated_at',
     'content_files_guard', 'content_revisions_guard', 'documents_content_link_guard',
-    'documents_set_updated_at', 'equipment_page_templates_set_updated_at', 'equipment_pages_set_updated_at',
+    'documents_set_updated_at', 'equipment_page_templates_set_updated_at', 'equipment_pages_launch_gate',
+    'equipment_pages_set_updated_at',
     'form_submissions_set_return_session', 'inspection_category_defaults_enforce_template_org',
     'inspection_category_defaults_set_updated_at', 'inspection_templates_enforce_lifecycle',
     'inspection_templates_set_updated_at', 'organizations_protect_commercial_fields', 'organizations_set_updated_at',
-    'profiles_protect_privileged_fields', 'profiles_set_updated_at', 'qr_links_enforce_coverage',
+    'profiles_protect_privileged_fields', 'profiles_set_updated_at', 'qr_links_enforce_coverage', 'qr_links_launch_gate',
     'qr_links_protect_governance', 'qr_links_set_default_production_primary', 'qr_links_set_updated_at',
     'tag_requests_protect_insert', 'tag_requests_set_updated_at')), 'none') as unexpected_triggers,
   case when to_regclass('cron.job') is null then 'pg_cron not installed'
@@ -323,7 +331,7 @@ join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and not t.tgisinternal;
 ```
 
-The 24 names are the triggers the migrations create (`scripts/lib/showcase-target.mjs` `EXPECTED_TRIGGERS`); on the local stack the query returns the expected row.
+The 27 names are the triggers the migrations create (`scripts/lib/showcase-target.mjs` `EXPECTED_TRIGGERS`; 0044 added the three launch gates); on the local stack the query returns the expected row.
 
 **Covered without the operator:**
 - **Vercel crons** can be defined only in `vercel.json`. The deployed commit (`93fe39b`) has just the two digest jobs, at 13:00 and 14:00 UTC.

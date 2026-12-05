@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { visibleWords } from "../packs/text-policy.mjs";
 import { assertPrivateOut } from "./check.mjs";
-import { APPROVAL_LINES, DRAFT_COMMERCIAL, DRAFT_LEGAL, EMAILS, PLACEHOLDERS, REVIEWED, SCOPE, WHAT_TO_EXPECT, emailReviewNote } from "./documents.mjs";
+import { APPROVAL_LINES, DRAFT_COMMERCIAL, EMAILS, PLACEHOLDERS, REVIEWED, SCOPE, WHAT_TO_EXPECT, emailReviewNote } from "./documents.mjs";
 import { KIT, PATHS, REPO } from "./kit-config.mjs";
 import { documentHtml } from "./render-html.mjs";
 import { emailDraftText, emailMarkdown } from "./render-docx.mjs";
@@ -66,9 +66,10 @@ describe("email templates and the approval wording", () => {
     }
   });
 
-  it("carry the approval wording in the preview email, so the Approved reply is the record until E5A", () => {
+  it("carry the approval wording in the preview email: approve in the app, or reply \"Approved\" for the owner to record", () => {
     const preview = EMAILS.find((e) => e.file === "03-preview-ready");
     for (const line of APPROVAL_LINES) expect(preview.body).toContain(line);
+    expect(emailMarkdown(preview)).toContain("Choose Approve on that page");
     expect(emailMarkdown(preview)).toContain('reply "Approved"');
   });
 });
@@ -97,6 +98,36 @@ describe("customer files", () => {
   });
 });
 
+/**
+ * The approval wording the database renders (launch_ack_texts, version pilot-1, migration 0044): the SQL string
+ * literals between "from (select" and "as b) s;" concatenated, with the E-string escapes for a line break read.
+ */
+function migrationAckBody() {
+  const sql = readFileSync(path.join(REPO, "supabase", "migrations", "0044_launch_approval.sql"), "utf8");
+  const start = sql.indexOf("insert into public.launch_ack_texts");
+  const from = sql.indexOf("from (select", start);
+  const end = sql.indexOf(" as b) s;", from);
+  if (start < 0 || from < 0 || end < 0) throw new Error("the pilot-1 seed is not where it was");
+  const literals = [...sql.slice(from, end).matchAll(/(E?)'((?:[^']|'')*)'/g)];
+  return literals.map(([, e, body]) => (e ? body.replace(/\\n/g, "\n") : body.replace(/''/g, "'"))).join("");
+}
+
+describe("approval wording (E5A)", () => {
+  it("the kit's text and the database's pilot-1 text are identical", () => {
+    expect(migrationAckBody()).toBe(APPROVAL_LINES.join("\n\n"));
+    expect(readFileSync(path.join(REPO, "supabase", "migrations", "0044_launch_approval.sql"), "utf8")).toContain("select 'pilot-1', b,");
+    expect(REVIEWED.approval).toBe("pilot-1");
+  });
+
+  it("the wording's placeholders are exactly the ones the server fills in", () => {
+    const used = new Set([...APPROVAL_LINES.join(" ").matchAll(/\{\{([a-z_]+)\}\}/g)].map((m) => m[1]));
+    expect([...used].sort()).toEqual(["approver_title", "asset_count", "company_name", "content_version", "excluded_note", "included_codes_summary"]);
+    const sql = readFileSync(path.join(REPO, "supabase", "migrations", "0044_launch_approval.sql"), "utf8");
+    const render = sql.slice(sql.indexOf("create or replace function public.launch_render_ack("), sql.indexOf("$$;", sql.indexOf("create or replace function public.launch_render_ack(")));
+    for (const name of used) expect(render, name).toContain(`'{{${name}}}'`);
+  });
+});
+
 describe("drafts and signatures", () => {
   it("marks commercial and legal wording as DRAFT until reviewed", () => {
     if (!REVIEWED.commercial) expect(JSON.stringify(WHAT_TO_EXPECT)).toContain(DRAFT_COMMERCIAL);
@@ -104,11 +135,12 @@ describe("drafts and signatures", () => {
       expect(JSON.stringify(SCOPE)).toMatch(/DRAFT for commercial and legal review/);
       expect(readdirSync(PATHS.internal)).toContain("scope-and-assumptions-DRAFT.pdf");
     }
+    // The approval wording is reviewed as version pilot-1 (E5A): email 3 carries no DRAFT mark; the scope still does.
     const preview = EMAILS.find((e) => e.file === "03-preview-ready");
-    if (!REVIEWED.legal) {
-      expect(emailReviewNote(preview)).toMatch(new RegExp(`^${DRAFT_LEGAL}`));
-      expect(emailDraftText(preview).startsWith(`[${DRAFT_LEGAL}`)).toBe(true);
-    }
+    expect(preview.review).toBe("approval");
+    expect(REVIEWED.approval).toBe("pilot-1");
+    expect(emailReviewNote(preview)).toBeNull();
+    expect(emailDraftText(preview).startsWith("Subject: ")).toBe(true);
     expect(emailReviewNote(EMAILS[0])).toBeNull();
   });
 

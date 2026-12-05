@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth/session";
+import { isLaunchHoldError, launchErrorMessage } from "@/lib/launch/errors";
 import { normalizeAssetForm, type RawAssetForm } from "@/lib/assets/validate";
 import { deleteEligibility } from "@/lib/assets/list";
 import { resolveReturnTemplateKey } from "@/lib/inspections/resolve";
@@ -319,7 +320,7 @@ export async function setAssetPublicStatus(
     .select("id")
     .maybeSingle();
 
-  if (error) return { error: "Could not update the asset." };
+  if (error) return { error: launchErrorMessage(error) ?? "Could not update the asset." };
   if (!data) return { error: "Asset not found." };
 
   redirect(withReturnTo(`/dashboard/assets/${assetId}`, returnTo));
@@ -407,6 +408,9 @@ export async function deleteAsset(
 
   // RLS turns a refused delete into zero rows, not an error, so require the one row back.
   const { data: deleted, error } = await supabase.from("assets").delete().eq("id", assetId).select("id");
+  if (isLaunchHoldError(error)) {
+    return { error: "This machine is waiting for its launch approval, so it can't be deleted here. Ask Mulemark to remove it." };
+  }
   if (error || deleted?.length !== 1) return { error: "Could not delete the asset." };
 
   // Best-effort: the app-managed cover object would otherwise outlive its asset (never external URLs or demo art).

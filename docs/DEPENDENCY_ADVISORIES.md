@@ -569,3 +569,18 @@ against packages already in the tree:
 
 None of these ships to Production. The fix (a `cross-spawn` 7.1.0 and `minimatch` bump within their ranges, once
 those releases are at least two weeks old) is a separate change with its own verification, not part of E4B.
+
+## 2026-12-04 — Engineering Phase E5A: no dependency change; `npm audit` 9 entries, all dev-only
+
+E5A adds no package: `package.json` and `package-lock.json` are unchanged. `npm audit --omit=dev` reports 0. The full
+`npm audit` reports 9 entries (7 moderate, 1 high, 1 critical), up from E4B's 4, because new advisories were published
+against packages already in the tree:
+
+| Entry | New since E4B | Pulled in by | Applies? |
+|---|---|---|---|
+| `cross-spawn` 7.0.6 | [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) high: command injection on Windows when the command is not a plain program name or path. Fixed in 7.1.1 | `eslint` (dev) | Lint only, as the two E4B advisories. The fix waits for a release at least two weeks old (separate change) |
+| `glob` 7.2.3, and `archiver-utils`, `archiver`, `zip-stream` and `rimraf`, flagged for depending on it | [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) moderate: an absolute `ignore` pattern is silently skipped when the `root`/`cwd` path contains braces. Range `<=14.0.5` | `exceljs` 4.4.0 (dev), through `archiver` and through `unzipper` → `fstream` → `rimraf` | No. `exceljs` never calls `archiver`'s glob or `rimraf`, `rimraf` 2.7.1 globs with `{ nosort, silent }` only, and nothing passes an `ignore` pattern |
+
+Unchanged from E4B: `minimatch` 11.0.1 (lint) and `uuid` 8.3.2 / `exceljs` (does not apply). Nothing is fixed in E5A:
+the only `npm audit fix` for the `exceljs` chain is a semver-major move to `exceljs` 3.4.0. Revisit it with the `uuid`
+entry when `exceljs` moves.

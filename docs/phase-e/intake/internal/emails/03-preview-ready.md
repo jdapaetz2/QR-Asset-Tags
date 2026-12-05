@@ -1,8 +1,6 @@
 # Preview email (with the approval wording)
 
-**When:** When the preview is ready. onboard:check writes it as email-3-preview-ready.txt with names, counts and unit numbers filled in; add the preview link and the content version. Save the customer's "Approved" reply in the batch folder: until E5A, it is the approval record.
-
-> **DRAFT: legal review pending. Don't send the approval wording to a customer until it's reviewed.**
+**When:** When a launch version is ready for the customer. The launch command writes it as check\email-03-v<k>.txt with the version, the machines and the link filled in (onboard:check's email-3-preview-ready.txt is an early draft). The customer approves in the app. If they reply "Approved" instead, record it in the owner console as approved on their instruction.
 
 **Subject:** Your Mulemark pages are ready to check
 
@@ -10,7 +8,9 @@
 
 Hi {{approver_first_name}},
 
-Your pages are ready: {{preview_link}}
+Your pages are ready to check: {{preview_link}}
+
+First time signing in? Use the personal link we sent you to choose your password.
 
 Please check them on your phone. Machines of the same model share the same page content, so one page per model is enough, plus the list of names:
 
@@ -19,9 +19,9 @@ Please check them on your phone. Machines of the same model share the same page 
 - The manual buttons
 - Your rules
 
-If everything's right, reply "Approved". Want changes? Reply with them, and we'll send a new version. If someone else approves, please forward this email to them.
+Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply "Approved", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.
 
-Replying "Approved" confirms this:
+Approving confirms this:
 
 Content approval: {{company_name}}, content version {{content_version}}. Included: {{asset_count}} machines ({{included_codes_summary}}).{{excluded_note}}
 

@@ -228,6 +228,7 @@ export const LOCAL_PARITY_MIGRATIONS = [
   "0035_tag_request_internal_columns.sql",
   "0042_content_library.sql",
   "0043_onboarding_batches.sql",
+  "0044_launch_approval.sql",
 ];
 
 export function localParityBlocks(repoRoot) {

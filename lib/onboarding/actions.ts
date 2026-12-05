@@ -7,6 +7,7 @@ import { requireCustomerAdmin } from "@/lib/auth/session";
 import { publicEnv } from "@/lib/env";
 import { shortCodeFromBytes, SHORT_CODE_LENGTH } from "@/lib/qr/short-code";
 import { buildPublicQrUrl } from "@/lib/qr/url";
+import { LAUNCH_HOLD_MESSAGE, isLaunchHoldError } from "@/lib/launch/errors";
 import { parseImportRows } from "@/lib/onboarding/import";
 import {
   assetRowValues,
@@ -191,7 +192,7 @@ export async function importAssets(
         const { error: pageError } = await supabase
           .from("equipment_pages")
           .insert(pageRowValues(tpl, assetId, organizationId, flags.publishEquipmentPage, DASHBOARD_POLICY));
-        if (pageError) followUp(ROW_FOLLOW_UP_MESSAGES.page);
+        if (pageError) followUp(isLaunchHoldError(pageError) ? LAUNCH_HOLD_MESSAGE : ROW_FOLLOW_UP_MESSAGES.page);
         else summary.pagesCreated += 1;
       }
     }
@@ -212,7 +213,13 @@ export async function importAssets(
           break;
         }
         if (qrError.code === "23505" && attempt < MAX_QR_ATTEMPTS - 1) continue;
-        followUp(qrError.code === "23514" ? ROW_FOLLOW_UP_MESSAGES.qrCoverage : ROW_FOLLOW_UP_MESSAGES.qr);
+        followUp(
+          isLaunchHoldError(qrError)
+            ? LAUNCH_HOLD_MESSAGE
+            : qrError.code === "23514"
+              ? ROW_FOLLOW_UP_MESSAGES.qrCoverage
+              : ROW_FOLLOW_UP_MESSAGES.qr
+        );
         break;
       }
     }

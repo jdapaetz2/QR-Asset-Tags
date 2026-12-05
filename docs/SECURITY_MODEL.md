@@ -219,6 +219,51 @@ Full rules: `docs/phase-e/CONTENT_LIBRARY.md`.
 - **Tests:** `tests/security/rls/onboarding.test.ts`, `tests/security/content-library.test.ts` (owner preview read),
   `lib/onboarding/actions.test.ts`, `lib/onboarding/batch/*.test.ts`, `tests/phase-e-local/onboarding.local.test.ts`.
 
+## Launch approval (migration 0044, Engineering Phase E5A)
+
+Design and commands: `docs/phase-e/LAUNCH_APPROVAL.md`.
+
+- **Who:** a customer's **active Administrator** reviews, asks for changes, approves and withdraws
+  (`/dashboard/launch`, in `ADMIN_ONLY`). Staff, invited-but-not-active users, disabled users, suspended organizations
+  and other organizations are refused by the page and by every function (`launch_caller_kind`: owner, customer or
+  nothing). The **platform owner** sees every version and records changes, an approval or a withdrawal only **on the
+  customer's instruction** (who, their title, how, when, a reference), stored as `owner_on_instruction` and never shown
+  like the customer's own approval. The **operator** (service role, the batch CLI) prepares and releases; nobody else
+  can.
+- **No direct writes:** the six `launch_*` tables have RLS on and select-only grants (all revoked from anon,
+  authenticated and the service role, then select granted to authenticated and the service role; anon gets nothing).
+  Reads: the owner, and the organization's active Administrators (`launch_admin_org()`); holds are also readable by
+  the organization's members, for the "waiting" label. Writes happen only inside SECURITY DEFINER functions:
+  `launch_request_changes`, `launch_approve`, `launch_withdraw` (authenticated, then checked per caller);
+  `launch_prepare`, `launch_start_release`, `launch_release_asset`, `launch_finish_release` (service role only);
+  `launch_status`, `launch_render_ack` (authenticated and service role). Anon executes only `launch_hold_active`, which
+  the read backstop needs. A local-parity block re-applies these privileges after the local harness's blanket grant.
+- **The gate binds every role, the service role included:** three triggers keep a held machine private, its page
+  unpublished and without a QR row (`assets_launch_gate`, `equipment_pages_launch_gate`, `qr_links_launch_gate`; the
+  page and QR triggers lock the machine row first). A held machine can't change its id or organization, and a
+  signed-in member can't delete it. The hold is placed by the database when the batch inserts a planned machine. The
+  refusal is SQLSTATE `MH001`; server actions show it in plain words (`lib/launch/errors.ts`).
+- **Approval integrity:** `launch_approve` locks the version, recomputes every machine's hash from live rows and
+  refuses a stale, replayed, superseded or mismatched version; the approval stores the rendered wording, its SHA-256,
+  its version (`pilot-1`) and the version hash, append-only. The release recomputes each machine's hash again under
+  locks and holds back any machine that changed since approval. Hashes are computed only in SQL, with `TimeZone = UTC`.
+- **Hardening for every organization (no screen changes):**
+  - **G1** a page and a QR link must belong to their machine's organization (composite keys to
+    `assets(id, organization_id)`), so one organization can't attach a published page or an active code to another's
+    machine;
+  - **G2** a signed-in user who isn't the owner can't change a QR row's code, machine, organization or URL, and only
+    the owner deletes a QR row (`protect_qr_governance`, restrictive delete policy);
+  - **G3** the coverage trigger locks the organization row, so two requests can't both take the last covered slot;
+  - **G4** the `public-assets` bucket can be listed only by the owner and the members of the folder's organization
+    (public links keep working); anonymous listing of draft photos is closed;
+  - **G5** anonymous reads never return a held machine, even if its flags were set behind the triggers' back
+    (`asset_publicly_eligible()` and `assets_public_select` check the hold).
+- **Tag files:** written by the operator only, never creating a code; staging and local files are marked TEST and
+  never authorized for manufacture; the Production URL is checked with `productionBaseUrlIssue`.
+- **Tests:** `tests/security/rls/launch.test.ts` (roles, no direct writes, the gate per role, the backstop, G1–G3),
+  `tests/security/storage.test.ts` (G4), `tests/phase-e-local/launch.local.test.ts`, `tests/e2e/launch/`,
+  `lib/launch/*.test.ts`.
+
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 
 Recorded accurately for Phase A hardening. **Cross-tenant isolation is enforced in Postgres (RLS): every tenant

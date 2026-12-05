@@ -54,6 +54,13 @@ publishing automatically. Implemented in `lib/onboarding/batch/enrich.ts` ([ONBO
 
 The record stores: approver profile and role, timestamp, content version hash, included and excluded asset codes, and preview reference. Silence, a timeout or a closed preview is never approval. Legal review of this wording is a separate, operator-owned step.
 
+**Adopted for the pilot on 2026-12-04 (E5A):** the operator reviewed this wording, as the kit's `APPROVAL_LINES` word
+it for the customer ("machines" for "assets", the title the approver types), and found it "sufficient for a pilot
+level deployment. It may need to be updated once we fully go to market." That text is used verbatim as approval
+wording version **`pilot-1`** (migration 0044 seeds it in `launch_ack_texts` with its SHA-256 and that review note;
+email 03 carries the same text, and a unit test keeps the kit and the database equal). A go-to-market text becomes a new
+version; approvals keep the exact text they approved. The scope document's commercial and legal DRAFT mark stays.
+
 ## 4. The grouped approval E0 requests
 
 | # | Approve | Where | Unblocks |
@@ -71,3 +78,16 @@ The record stores: approver profile and role, timestamp, content version hash, i
 3. **Photos.** Owned photos of a Big Tex 35SA and 14LP, or written permission from Big Tex. Confirm the Cat photo's generation in E2A.
 4. **Northridge logo.** Approve replacing the hotlinked real dealer logo with owned fictional artwork, and choose a support number: fictional 555-01XX or a real demo line.
 5. **Marketing site.** Replace the TRAILER-014 Twister photo (marketing repo, operator's tool) once the 35SA photo exists.
+
+## 5. Launch approval (E5A, decided 2026-12-04)
+
+1. **The wording:** `pilot-1`, as in §3 above. E5A reaches Production like E4B: a manual dump, the operator's approval
+   of migration 0044 by its SHA-256, a fresh Northridge archive, and no promotion of the app.
+2. **Who approves for the customer:** any **active Administrator** of the customer's organization. Staff, invited users
+   who haven't set a password, disabled users and suspended organizations can't.
+3. **The platform owner can approve in the app too**, but only as Mulemark acting **on the customer's instruction**: the
+   record names the owner, the person who approved at the customer and their title, how they said so (email, phone, in
+   person or another way), the date and an optional reference. It never reads as the customer's own approval. The
+   owner can record changes asked for and a withdrawal the same way.
+
+Design and commands: [LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md).

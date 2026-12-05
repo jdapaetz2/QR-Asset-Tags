@@ -44,6 +44,8 @@ export type OrgSnapshot = {
   documents: { id: string; asset_id: string; content_revision_id: string | null; title: string }[];
   /** Asset ids with at least one QR link (any status): the coverage count's input. */
   qrAssetIds: string[];
+  /** Asset ids the launch gate holds (E5A, migration 0044): drafts not released yet. */
+  heldAssetIds: string[];
   orgTemplates: Map<string, TemplateContent>;
   categoryDefaults: CategoryDefaultRecord[];
   categories: string[];
@@ -88,7 +90,7 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
   const scoped = (table: string, columns: string) => (from: number, to: number) =>
     client.from(table).select(columns).eq("organization_id", organizationId).order("id").range(from, to);
 
-  const [assets, pages, documents, qr, templates, defaults, people, tenantRevisions] = await Promise.all([
+  const [assets, pages, documents, qr, holds, templates, defaults, people, tenantRevisions] = await Promise.all([
     all<SnapshotAsset>(
       scoped(
         "assets",
@@ -102,6 +104,11 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
       "documents"
     ),
     all<{ asset_id: string }>(scoped("qr_links", "id, asset_id") as never, "QR links"),
+    all<{ asset_id: string }>(
+      ((from: number, to: number) =>
+        client.from("launch_holds").select("id, asset_id").eq("organization_id", organizationId).is("released_at", null).order("id").range(from, to)) as never,
+      "launch holds"
+    ),
     all<{ key: string; is_active: boolean } & TemplateContent>(
       scoped(
         "equipment_page_templates",
@@ -158,6 +165,7 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
     pages,
     documents,
     qrAssetIds: qr.map((q) => q.asset_id),
+    heldAssetIds: holds.map((h) => h.asset_id),
     orgTemplates,
     categoryDefaults: defaults,
     categories,

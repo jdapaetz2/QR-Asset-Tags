@@ -12,6 +12,8 @@ import { RelativeTime } from "@/components/relative-time";
 import { NameplateBand } from "@/components/dashboard/nameplate-band";
 import { AttentionQueue, type QueueItem } from "@/components/dashboard/attention-queue";
 import { ReturnDoneNotice } from "@/components/return-done-notice";
+import { LaunchReadyNotice } from "@/components/launch/launch-ready-notice";
+import { openLaunchReview } from "@/lib/launch/queries";
 import { StatCard } from "@/components/ui/stat-card";
 import { countCoveredAssets } from "@/lib/plans/coverage";
 import { deriveAssetStatus } from "@/lib/ui/status-view";
@@ -116,6 +118,7 @@ export default async function DashboardPage({
     { count: issuesResolved },
     { count: returnsCompleted },
     { count: photoBacked },
+    launchReady,
   ] = await Promise.all([
     supabase
       .from("organizations")
@@ -183,6 +186,10 @@ export default async function DashboardPage({
       .from("form_submissions")
       .select("id", { count: "exact", head: true })
       .neq("media_urls", "{}"),
+    // E5A: a launch version waiting for this Administrator (Administrators only; staff can't read the versions).
+    profile.role === ROLES.CUSTOMER_ADMIN && profile.status === "active"
+      ? openLaunchReview(supabase, profile.organization_id)
+      : Promise.resolve(null),
   ]);
 
   const assets = (assetData ?? []) as AssetRow[];
@@ -432,6 +439,9 @@ export default async function DashboardPage({
         stats={stats}
         sparkValues={sparkValues}
       />
+
+      {/* E5A: the launch review waiting for this Administrator, right under the briefing band. */}
+      {launchReady ? <LaunchReadyNotice count={launchReady.included_count} label={launchReady.label} /> : null}
 
       {/* Needs-attention queue — single-open accordion, top pre-expanded. */}
       {queueItems.length > 0 ? (

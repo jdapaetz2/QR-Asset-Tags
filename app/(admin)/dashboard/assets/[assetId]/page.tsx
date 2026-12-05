@@ -12,6 +12,8 @@ import {
   deleteAsset,
 } from "@/lib/assets/actions";
 import { deleteEligibility } from "@/lib/assets/list";
+import { launchHeld } from "@/lib/launch/queries";
+import { LAUNCH_HOLD_MESSAGE } from "@/lib/launch/errors";
 import { getOrgCategories } from "@/lib/assets/categories";
 import { resolveReturnTemplateKey } from "@/lib/inspections/resolve";
 import { getOrgCategoryDefaults } from "@/lib/inspections/category-defaults-data";
@@ -32,6 +34,7 @@ import { OpenDamageAlert } from "@/components/assets/open-damage-alert";
 import { UNRESOLVED_STATUSES } from "@/lib/submissions/inbox";
 import { AssetForm } from "@/components/asset-form";
 import { AssetCodeChip } from "@/components/ui/asset-code-chip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ActionButton } from "@/components/action-button";
 import { QrLinkSection, type QrLinkRow } from "@/components/qr-link-section";
@@ -108,6 +111,9 @@ export default async function EditAssetPage({
     .select("is_published")
     .eq("asset_id", assetId)
     .maybeSingle();
+
+  // E5A: a machine an onboarding batch created waits for its launch approval; the database refuses to publish it.
+  const held = await launchHeld(supabase, assetId);
 
   const { data: qrData } = await supabase
     .from("qr_links")
@@ -194,7 +200,7 @@ export default async function EditAssetPage({
         </h1>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <AssetCodeChip code={asset.asset_code} />
-          <span>{asset.public_status}</span>
+          {held ? <Badge tone="info">Waiting for launch approval</Badge> : <span>{asset.public_status}</span>}
         </div>
       </section>
 
@@ -226,20 +232,22 @@ export default async function EditAssetPage({
         <div className="text-sm">
           <h2 className="font-medium">Visibility</h2>
           <p className="text-muted-foreground">
-            This asset is {isPublic ? "public" : "private"}.
+            {held ? LAUNCH_HOLD_MESSAGE : `This asset is ${isPublic ? "public" : "private"}.`}
           </p>
         </div>
-        <ActionButton
-          action={setAssetPublicStatus.bind(
-            null,
-            assetId,
-            isPublic ? "private" : "public",
-            returnTo
-          )}
-          variant="outline"
-        >
-          {isPublic ? "Make private" : "Make public"}
-        </ActionButton>
+        {held ? null : (
+          <ActionButton
+            action={setAssetPublicStatus.bind(
+              null,
+              assetId,
+              isPublic ? "private" : "public",
+              returnTo
+            )}
+            variant="outline"
+          >
+            {isPublic ? "Make private" : "Make public"}
+          </ActionButton>
+        )}
       </section>
 
       {/* Rental status */}
@@ -341,7 +349,7 @@ export default async function EditAssetPage({
       </section>
 
       {/* QR link management */}
-      <QrLinkSection assetId={assetId} links={links} />
+      <QrLinkSection assetId={assetId} links={links} held={held} />
 
       {/* Asset fields (includes the unified cover-image section) */}
       <AssetForm
@@ -377,7 +385,11 @@ export default async function EditAssetPage({
               Archive
             </ActionButton>
           )}
-          {deleteCheck.canDelete ? (
+          {held ? (
+            <p className="max-w-md text-xs text-muted-foreground">
+              This machine is waiting for its launch approval, so it can&apos;t be deleted here. Ask Mulemark to remove it.
+            </p>
+          ) : deleteCheck.canDelete ? (
             <ActionButton
               action={deleteAsset.bind(null, assetId, returnTo)}
               variant="destructive"

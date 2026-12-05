@@ -385,7 +385,8 @@ async function stepCover(plan: BatchPlan, a: PlannedAsset, item: ItemRow, assetI
 async function stepModel(plan: BatchPlan, m: PlannedModel, item: ItemRow, deps: ApplyDeps): Promise<{ uploaded: number }> {
   const org = plan.organization.id;
   if (m.manual.kind === "none") {
-    await settle(deps, org, item, { status: "done", result: { manual: "none" } });
+    // Keep what is already recorded (the group's human review, E5A).
+    await settle(deps, org, item, { status: "done", result: { ...item.result, manual: "none" } });
     return { uploaded: 0 };
   }
   let bytes: Uint8Array | null = null;
@@ -566,7 +567,11 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
 // review, abort, rollback
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Approve one model group's manual after a person checked it; records who and when in the ledger too. */
+/**
+ * Record that a person checked one model group (photo, page text, manual, return checklist, support contact) and
+ * approve its manual when it has one. The review is recorded in the ledger even without a manual: the launch (E5A)
+ * includes a machine only when its model group's review is recorded.
+ */
 export async function reviewModel(
   plan: BatchPlan,
   planSha: string,
@@ -579,13 +584,21 @@ export async function reviewModel(
   const batch = await batchForPlan<{ id: string; version: number; status: string }>(deps.supabase, org, planSha, "id, version, status");
   if (!batch) throw new BatchRefusal("this plan has not been applied yet: run apply first");
   const item = await must(
-    deps.supabase.from("onboarding_batch_items").select("id, result, attempts, status, item_key, kind, target_id, last_written").eq("batch_id", batch.id).eq("organization_id", org).eq("item_key", `model:${modelKey}`).maybeSingle(),
+    deps.supabase
+      .from("onboarding_batch_items")
+      .select("id, result, attempts, status, item_key, kind, target_id, last_written, last_error")
+      .eq("batch_id", batch.id)
+      .eq("organization_id", org)
+      .eq("item_key", `model:${modelKey}`)
+      .maybeSingle(),
     "reading the model group"
   );
   if (!item) throw new BatchRefusal(`no model group ${modelKey} in this batch`);
+  if (item.status !== "done") {
+    throw new BatchRefusal(`model group ${modelKey} is ${item.status}${item.last_error ? ` (${item.last_error})` : ""}: run apply first, or fix the manual`);
+  }
   const revisionId = (item.result?.revision_id as string | undefined) ?? null;
-  if (!revisionId) return { revisionId: null, state: "no-manual" };
-  const out = await approveRevision(deps.supabase, { revisionId, reviewer, note });
+  const out = revisionId ? await approveRevision(deps.supabase, { revisionId, reviewer, note }) : { state: "no-manual" };
   await must(
     deps.supabase
       .from("onboarding_batch_items")

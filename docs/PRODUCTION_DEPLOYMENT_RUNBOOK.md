@@ -14,7 +14,7 @@ secrets, or changes DNS automatically.
 1. `git fetch && git status` — confirm the intended **branch + commit** and a clean tree.
 2. `nvm use` (Node 22).
 3. `npm ci`.
-4. `npm run verify:production-config` — static config check (var names, migrations 0001–0043 contiguous, Node version,
+4. `npm run verify:production-config` — static config check (var names, migrations 0001–0044 contiguous, Node version,
    server-only boundaries). Must be green.
 5. `npm run lint && npm run typecheck && npm test && npm run build` — all must pass.
 
@@ -61,7 +61,8 @@ Production; the examples use `db:production`.
    Before anything runs, the tool checks the URL with the reset tools' guard (`scripts/lib/showcase-target.mjs`). It
    refuses the other project's URL, the transaction pooler (6543), any other host or user, TLS turned off, and a URL
    without a password, and it prints only the host and project ref it checked. A refusal exits with code 2.
-2. `npm run db:production -- list` — Local and Remote must both list 0001–0043 with no unmatched versions.
+2. `npm run db:production -- list` — Local and Remote must both list every migration (0001–0044 since E5A) with no
+   unmatched versions.
 3. `npm run db:production -- dry-run` — expect **"Remote database is up to date."** Then there is nothing to apply:
    stop here.
 4. **If anything is pending: stop, and back up first.** Show the dry-run output and identify the affected workflows
@@ -87,6 +88,14 @@ onboarding batch ledger) followed on staging 2026-12-04 at 19:56 UTC and on Prod
 own read-only preflight and the operator's approval; on Production after a manual dump, with a fresh archive right
 after (the tenant graph changed). Production still serves the E4A code; the E4B code does not need 0043 to serve the
 app, but the owner's draft preview and the operator's batch tool do.
+
+**0044** (Engineering Phase E5A, launch approval and the gate; `docs/phase-e/LAUNCH_APPROVAL.md`) goes the same way:
+the read-only preflight (same-organization key mismatches 0, the trigger catalog, the batch drafts the backfill would
+hold, the stored-file reads the snapshot needs), the operator's approval of its SHA-256, the manual dump (Production),
+`push`, then the post-check: 27 triggers (`docs/phase-e/DEMO_RECOVERY_RUNBOOK.md` query), 0 holds on Production, the
+launch tables select-only, the new keys valid, the `public-assets` bucket not listable anonymously while a public photo
+link still loads. The tenant graph changes, so a fresh Northridge archive follows. The code Production serves
+(`ef9808b`) is compatible: with no holds, the gate changes nothing for it.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as
@@ -163,6 +172,17 @@ explicit, approval-gated operator step (§3).
 - **Domain-change / redirect obligation:** printed tags encode this origin permanently. If the domain ever changes,
   the old origin must keep 301-redirecting `/t/*` to the new host indefinitely, or previously printed tags die. Record
   any domain move here with the redirect owner.
+
+### 6.1 Tag production after a launch release (Engineering Phase E5A)
+Tags are made only for machines a customer approved and the operator released (`docs/phase-e/LAUNCH_APPROVAL.md`):
+1. `npm.cmd run onboard:production -- tags "Company"` writes the manifest and the SVG and PNG artwork into the batch's
+   `tags\<version>\` folder. Every file is decoded back to its exact URL on this canonical host; a row is
+   `manufacture_authorized` only on Production, for an approved and released version with complete tag choices.
+   Staging and local files are `TEST-…` and are never sent to a maker.
+2. The manufacture and shipping queue, tracked in the batch's `check\tag-order.xlsx` (TAGS sheet): **artwork ready**
+   → **proof approved** → **printed proof scanned with a phone** (an independent check that the printed code opens the
+   right page; it records one scan) → **ordered** → **shipped** → **delivered**. Mulemark's tools send no order,
+   payment or message; each step is the operator's own.
 
 ## 7. Resend verification
 - Sending domain `notify.mulemark.io` is **Verified** in Resend, with DKIM, SPF (at

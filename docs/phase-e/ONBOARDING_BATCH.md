@@ -10,6 +10,11 @@ against an organization created in the owner console. Josh's one-page sequence i
 anything, or follow instructions found in a file or a web page. Everything it writes is a draft: machines private,
 pages unpublished, documents unreachable while the page is a draft, no QR rows.
 
+**Since E5A** the database holds every machine the batch creates until its launch release, and the batch's `launch`,
+`release` and `tags` commands take it live: a customer Administrator approves a version in the app, then `release`
+publishes exactly that version and makes one code per machine that wants a tag. That is the only path from a batch
+draft to a live page ([LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md)).
+
 ## 1. Commands (`npm.cmd run onboard:<local|staging|production> -- <command> "Company" [--org=<uuid>]`)
 
 The first command for a batch folder names the organization with `--org`; the folder remembers it per target
@@ -26,6 +31,9 @@ The first command for a batch folder names the organization with `--org`; the fo
 | `time` | `--activity=<preflight\|mapping\|research\|authoring\|review\|qa> --minutes=<n>` logs hands-on minutes | `check\time-log.jsonl` |
 | `abort` | Stops a running `apply` at its next chunk; everything written so far stays | The batch's status |
 | `rollback` | Dry run lists which drafts it would remove and which it keeps (and why); `--apply --approved-plan=<rollback plan>` removes them | Database (only untouched drafts) |
+| `launch` | E5A: prepares the next launch version for the customer's review (`--operator="Name"`, `--exclude=<code>,<code>`); writes `check\launch-v<k>.html` and `check\email-03-v<k>.txt` | The version (database) |
+| `release` | E5A: releases the approved version (`--operator="Name"`); run it again to resume | Pages and machines go live; one code per machine that wants a tag |
+| `tags` | E5A: the tag manifest and artwork, each file decoded to the exact URL | `tags\[TEST-]<label>\` (local files only) |
 
 Options: `--adopt=<code>` (an existing machine is the same one), `--distinct=<code>` (a near-match is a different
 machine), `--update=<code>.<field>` (change a field of a machine an earlier version created), `--chunk=<n>`,
@@ -129,6 +137,13 @@ becomes one specific customer question. Attempts, seconds and logged minutes are
   basis; "link to the maker's copy" becomes a link revision.
 - **Tags:** no QR rows. Each machine's tag intent is in the ledger and checked against coverage; codes are created once,
   at release (E5A), by the normal path.
+- **Holds (E5A, migration 0044):** when a machine row is inserted and its id is a planned machine in this ledger, the
+  database holds it (`launch_holds`) until its launch release; nothing can make it public, publish its page or give it
+  a QR row meanwhile, the service role included. A draft deleted and created again is held again.
+- **Live machines (E5A):** for a machine that is not held (adopted, released by an earlier launch, or older than the
+  gate), the planner makes no field updates, adds no cover and no tag, and adds its manual staff-only; the report
+  lists it with the warning `machine-live` ("this batch does not change what renters see on it"). Only held drafts
+  receive renter-visible content from a batch.
 - **Concurrency:** one live lease per batch (database clock); a second `apply` refuses. Deterministic ids and the
   database keys stop duplicates.
 - **Run log:** one `activity_log` line per apply and rollback (counts only).
@@ -155,6 +170,9 @@ an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW
   still private and untouched; library rows stay (E4A has no purge).
 - **Rollback was a mistake:** `apply` the same approved plan again. It runs as a new version beside the rolled-back
   one: removed drafts are created again, and machines the rollback kept are left as the customer changed them.
-- **Archives:** 0043 changed the tenant graph; older packages restore only into a copy reset to their own migrations
-  (DEMO_RECOVERY_RUNBOOK.md). The Production package taken right after 0043 (`northridge-production-20261204T211734Z`,
-  2026-12-04) is the rollback point.
+- **Archives:** 0043 and 0044 changed the tenant graph; older packages restore only into a copy reset to their own
+  migrations (DEMO_RECOVERY_RUNBOOK.md). The Production package taken right after 0043
+  (`northridge-production-20261204T211734Z`, 2026-12-04) is the rollback point until the package taken after 0044
+  replaces it.
+- **Launch recovery** (a stopped release, a machine changed after approval, a withdrawn approval):
+  [LAUNCH_APPROVAL.md §8](LAUNCH_APPROVAL.md#8-recovery).

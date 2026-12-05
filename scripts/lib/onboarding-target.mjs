@@ -1,5 +1,6 @@
 /**
- * Engineering Phase E4B — the onboarding batch's target guard (scripts/onboarding/batch.mjs).
+ * Engineering Phase E4B — the onboarding batch's target guard (scripts/onboarding/batch.mjs). E5A adds where tags
+ * point (tagBaseUrl) and the storage origin the launch snapshot binds photos to.
  *
  * Runs BEFORE any TypeScript is loaded or any request is made:
  *   - the target must be what the npm script says, and a hosted Supabase URL must be that target's project
@@ -59,17 +60,42 @@ export function reviewBaseUrl(target, env = process.env) {
   return pick(env.ONBOARDING_REVIEW_BASE_URL, env.NEXT_PUBLIC_SITE_URL);
 }
 
-/** A service-role client for the target, after the target check, and where its review links point. */
+/**
+ * The site URL printed on tags for this target (E5A, the launch's `release` and `tags`). Production: the site itself
+ * (NEXT_PUBLIC_SITE_URL) and nothing else: no override, and the release checks it with productionBaseUrlIssue.
+ * Staging and local: where the review links point (the tags made there are TEST files, never manufactured).
+ */
+export function tagBaseUrl(target, env = process.env) {
+  if (target === "production") return String(env.NEXT_PUBLIC_SITE_URL ?? "").trim() || null;
+  return reviewBaseUrl(target, env);
+}
+
+/** The origin of the target's Supabase API: stored photos are bound by object only when their URL starts with it. */
+export function storageOrigin(apiUrl) {
+  return new URL(String(apiUrl)).origin;
+}
+
+/** A service-role client for the target, after the target check, where its review links point, and its tag URL. */
 export function connectTarget(target, { repoRoot, env = process.env } = {}) {
   if (target === "local") {
     const status = readLocalStackStatus(repoRoot);
-    return { supabase: client(status.apiUrl, status.serviceRoleKey), reviewBaseUrl: reviewBaseUrl(target, env) };
+    return {
+      supabase: client(status.apiUrl, status.serviceRoleKey),
+      reviewBaseUrl: reviewBaseUrl(target, env),
+      tagBaseUrl: tagBaseUrl(target, env),
+      storageOrigin: storageOrigin(status.apiUrl),
+    };
   }
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = env.SUPABASE_SERVICE_ROLE_KEY ?? "";
   if (!supabaseUrl || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required (never printed)");
   assertTarget(target, { supabaseUrl, expectedStagingRef: STAGING_REF });
-  return { supabase: client(supabaseUrl, key), reviewBaseUrl: reviewBaseUrl(target, env) };
+  return {
+    supabase: client(supabaseUrl, key),
+    reviewBaseUrl: reviewBaseUrl(target, env),
+    tagBaseUrl: tagBaseUrl(target, env),
+    storageOrigin: storageOrigin(supabaseUrl),
+  };
 }
 
 function client(url, key) {

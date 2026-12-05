@@ -20,6 +20,7 @@ function snapshot(overrides: Partial<OrgSnapshot> = {}): OrgSnapshot {
     pages: [],
     documents: [],
     qrAssetIds: [],
+    heldAssetIds: [],
     orgTemplates: new Map(),
     categoryDefaults: [],
     categories: [],
@@ -111,6 +112,8 @@ describe("buildPlan", () => {
       inputs({
         snapshot: snapshot({
           assets: created,
+          // The launch gate holds every draft the batch created (migration 0044's insert trigger).
+          heldAssetIds: created.map((a) => a.id),
           categories: ["Utility trailer", "Compact excavator"],
           pages: [{ id: pageIdFor(ORG, "00101"), asset_id: assetIdFor(ORG, "00101"), updated_at: "2026-12-04T00:00:00Z" }],
         }),
@@ -182,6 +185,66 @@ describe("buildPlan", () => {
   it("lists categories new to the organization", () => {
     expect(buildPlan(inputs()).new_categories.sort()).toEqual(["Compact excavator", "Utility trailer"]);
     expect(buildPlan(inputs({ snapshot: snapshot({ assets: [{ id: "x", asset_code: "Z", asset_name: "z", make: null, model: null, category: "Utility trailer", public_status: "private", archived_at: null, cover_image_url: null, serial_number: null, year: null, updated_at: "x" }] }) })).new_categories).toEqual(["Compact excavator"]);
+  });
+});
+
+describe("buildPlan — machines that are already live (E5A)", () => {
+  const live = (code: string, id = assetIdFor(ORG, code)): SnapshotAsset => ({
+    id,
+    asset_code: code,
+    asset_name: `Live ${code}`,
+    make: null,
+    model: null,
+    category: "Utility trailer",
+    public_status: "public",
+    archived_at: null,
+    cover_image_url: null,
+    serial_number: null,
+    year: null,
+    updated_at: "2026-12-04T00:00:00Z",
+  });
+
+  it("a machine the batch created and a launch released (not held) gets no photo, no tag, staff-only documents", () => {
+    const id = assetIdFor(ORG, "00101");
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [live("00101")], heldAssetIds: [] }) }));
+    const a = plan.assets.find((x) => x.code === "00101")!;
+    expect(a.action).toBe("create");
+    expect(a.cover).toBeNull();
+    expect(a.tag).toEqual({ kind: "none" });
+    expect(a.reasons.find((r) => r.code === "machine-live")).toMatchObject({ severity: "warning" });
+    const docs = plan.documents.filter((d) => d.asset_id === id);
+    expect(docs.length).toBeGreaterThan(0);
+    for (const d of docs) expect(d.visibility).toBe("private");
+    // Its twin, not yet launched, keeps its public manual link and its new tag.
+    const other = plan.assets.find((x) => x.code === "00102")!;
+    expect(other.tag).toEqual({ kind: "new" });
+    for (const d of plan.documents.filter((x) => x.asset_id === other.target_id)) expect(d.visibility).toBe("public");
+  });
+
+  it("a held draft is not live: it keeps its photo and its tag", () => {
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [{ ...live("00101"), public_status: "private" }], heldAssetIds: [assetIdFor(ORG, "00101")] }) }));
+    const a = plan.assets.find((x) => x.code === "00101")!;
+    expect(a.reasons.map((r) => r.code)).not.toContain("machine-live");
+    expect(a.cover).not.toBeNull();
+    expect(a.tag).toEqual({ kind: "new" });
+  });
+
+  it("an adopted machine is live too: its manual is added staff-only and nothing renters see changes", () => {
+    const foreign = live("EX-1", "99999999-9999-4999-8999-999999999999");
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [foreign] }), adopt: ["EX-1"] }));
+    const a = plan.assets.find((x) => x.code === "EX-1")!;
+    expect(a).toMatchObject({ action: "adopt", cover: null, tag: { kind: "none" } });
+    expect(a.reasons.map((r) => r.code)).toContain("machine-live");
+    const docs = plan.documents.filter((d) => d.asset_id === foreign.id);
+    expect(docs.length).toBeGreaterThan(0);
+    for (const d of docs) expect(d.visibility).toBe("private");
+  });
+
+  it("an approved field update is not applied to a live machine", () => {
+    const plan = buildPlan(inputs({ snapshot: snapshot({ assets: [live("00101")] }), updates: ["00101.asset_name"] }));
+    const a = plan.assets.find((x) => x.code === "00101")!;
+    expect(a.updates).toEqual({});
+    expect(a.reasons.find((r) => r.code === "update-live")).toMatchObject({ severity: "warning", who: "operator" });
   });
 });
 

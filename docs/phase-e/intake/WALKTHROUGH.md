@@ -80,6 +80,11 @@ Until then, the import and the page review are a short screen share with their A
 `internal/BATCH_QUICK_GUIDE.md`), with draft pages seeded from templates and an owner preview per machine. The in-app
 preview approval and the Approve button are still E5A.
 
+*Update 2026-12-04 (E5A):* the in-app review is built. The customer's Administrator checks one page per model and the
+list at `/dashboard/launch`, then approves or asks for changes; `launch / release / tags` prepare the version, publish
+it and write the tag files (`internal/BATCH_QUICK_GUIDE.md` steps 8–11). The machines a batch creates stay held until
+the release.
+
 ## 2. Independent run (2026-11-24)
 
 **Setup:** a separate agent, with no part in the kit's design, played two roles.

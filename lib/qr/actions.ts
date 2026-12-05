@@ -14,6 +14,7 @@ import {
 import { buildPublicQrUrl } from "@/lib/qr/url";
 import { getCoveredCount } from "@/lib/plans/coverage-query";
 import { isOverCoverage } from "@/lib/plans/coverage";
+import { launchErrorMessage } from "@/lib/launch/errors";
 
 export type QrActionState = { error?: string };
 
@@ -91,7 +92,7 @@ export async function createQrLink(
 
     if (!error) redirect(`/dashboard/assets/${assetId}`);
     if (error.code !== "23505") {
-      return { error: "Could not create the QR link. Please try again." };
+      return { error: launchErrorMessage(error) ?? "Could not create the QR link. Please try again." };
     }
     // 23505 = unique violation on short_code → try a new code.
   }
@@ -131,6 +132,8 @@ export async function setQrLinkStatus(
     .maybeSingle();
 
   if (error) {
+    const held = launchErrorMessage(error);
+    if (held) return { error: held };
     const primary = error.code === "42501" || error.message?.includes("qr_primary_disable_forbidden");
     return { error: primary ? PRIMARY_DISABLE_MESSAGE : "Could not update the QR link." };
   }

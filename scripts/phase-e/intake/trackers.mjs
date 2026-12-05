@@ -94,8 +94,12 @@ export const HANDOFF_FIELDS = [
   ["Mounting", "text", "mounting"],
   ["QR error correction", "text"],
   ["QR size", "text"],
-  ["Ordered on", "date"],
+  // The manufacture and shipping queue (E5A, docs/phase-e/LAUNCH_APPROVAL.md): artwork ready → proof → the printed
+  // proof scanned with a phone (an independent check; it records one scan) → ordered → shipped → delivered.
+  ["Artwork ready on (tags command)", "date"],
   ["Proof approved on", "date"],
+  ["Printed proof scanned with a phone on", "date"],
+  ["Ordered on", "date"],
   ["Shipped on", "date"],
   ["Delivered on", "date"],
   ["Notes", "text"],
@@ -112,7 +116,7 @@ export async function tagHandoffXlsx(values = {}) {
   h.getColumn(2).width = 48;
   h.getCell("A1").value = "Tag-production handoff";
   h.getCell("A1").font = font({ size: 14, bold: true });
-  h.getCell("A2").value = "Only machines in the approval's included list. Paste the owner production CSV (Owner › Production › Export CSV) into TAGS from cell A2.";
+  h.getCell("A2").value = "Only machines the launch approval released. The tags command writes the artwork and its manifest; paste the owner production CSV (Owner › Production › Export CSV) into TAGS from cell A2.";
   h.getCell("A2").font = font({ italic: true, color: { argb: argb(BRAND.iron600) } });
   h.getCell("A2").alignment = { wrapText: true };
   h.mergeCells("A2:B2");

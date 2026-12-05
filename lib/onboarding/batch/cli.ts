@@ -11,7 +11,13 @@
  *   abort      stop a running apply at its next chunk
  *   rollback   remove this batch's untouched drafts (dry run first; --apply with an approved rollback plan)
  *
- * Nothing here publishes, invites, emails or creates tag codes. See docs/phase-e/ONBOARDING_BATCH.md.
+ * The launch (E5A, docs/phase-e/LAUNCH_APPROVAL.md; lib/onboarding/batch/launch.ts):
+ *   launch     prepare the next launch version for the customer's review: check\launch-v<k>.html, check\email-03-v<k>.txt
+ *   release    release the approved version (pages go live; one code per machine that wants a tag); run again to resume
+ *   tags       the tag manifest and artwork (SVG + PNG, each decoded to the exact URL); creates nothing in the database
+ *
+ * Only `release` publishes or creates tag codes, and only for the version the customer approved in the app. Nothing
+ * here invites anyone or sends email. See docs/phase-e/ONBOARDING_BATCH.md.
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -24,12 +30,26 @@ import { inspectContent } from "@/scripts/lib/content-inspect.mjs";
 import { guardedFetch } from "@/scripts/lib/content-fetch.mjs";
 import { planHash, samePlan } from "@/scripts/lib/content-library.mjs";
 import { sha256 } from "@/scripts/lib/showcase-archive.mjs";
+import { diffVersions, type DiffItem } from "@/lib/launch/diff";
+import { EMAILS } from "@/scripts/phase-e/intake/documents.mjs";
 import { checkBatch } from "@/scripts/phase-e/intake/onboard.mjs";
+import { fillTemplate } from "@/scripts/phase-e/intake/outputs.mjs";
 import { freezePackage, readPackage } from "@/scripts/phase-e/intake/package.mjs";
-import { readWorkbook } from "@/scripts/phase-e/intake/read.mjs";
+import { isUnknown, readWorkbook } from "@/scripts/phase-e/intake/read.mjs";
+import { emailDraftText, plainText } from "@/scripts/phase-e/intake/render-docx.mjs";
 
 import { abortBatch, applyPlan, batchForPlan, BatchRefusal, reviewModel, rollbackBatch, type LedgerSummary } from "./apply";
 import { findManuals, type SourceMap } from "./enrich";
+import {
+  buildLaunchVersion,
+  launchReportHtml,
+  preparePayload,
+  prepareVersion,
+  releaseLaunch,
+  tagFiles,
+  type LaunchVersionDraft,
+  type TagOrder,
+} from "./launch";
 import { convertCoverPhoto } from "./photos";
 import { buildPlan, type ContractManifest, type PackageFile, type Person } from "./plan";
 import { machineChecks, reportHtml, type LedgerItem } from "./report";
@@ -47,6 +67,9 @@ export type CliContext = {
   git: { commit: string | null; clean: boolean };
   flags: Record<string, string | boolean>;
   reviewBaseUrl: string | null;
+  /** E5A: the site URL printed on tags (Production: NEXT_PUBLIC_SITE_URL only), and the Supabase API origin. */
+  tagBaseUrl: string | null;
+  storageOrigin: string;
   log: (line: string) => void;
 };
 
@@ -222,13 +245,19 @@ async function ledger(ctx: CliContext, planSha: string): Promise<{ summary: Ledg
   return { summary: batch, items };
 }
 
-function packageReader(ctx: CliContext, plan: BatchPlan) {
+/** The frozen package version the plan was built from. */
+function packageDirFor(ctx: CliContext, plan: BatchPlan): string {
   const root = path.join(ctx.batchDir, "package");
   const versions = existsSync(root) ? readdirSync(root).filter((d) => /^v\d+$/.test(d)) : [];
   const dir = versions
     .map((v) => path.join(root, v))
     .find((d) => existsSync(path.join(d, "package.json")) && JSON.parse(readFileSync(path.join(d, "package.json"), "utf8")).package_sha256 === plan.package_sha256);
   if (!dir) throw new BatchRefusal("the plan's package version is not in package\\ any more");
+  return dir;
+}
+
+function packageReader(ctx: CliContext, plan: BatchPlan) {
+  const dir = packageDirFor(ctx, plan);
   return async (packagePath: string, sha: string) => {
     const file = path.resolve(dir, packagePath);
     const rel = path.relative(dir, file);
@@ -237,6 +266,55 @@ function packageReader(ctx: CliContext, plan: BatchPlan) {
     if (sha256(bytes) !== sha) throw new BatchRefusal(`${packagePath} changed since the package was frozen`);
     return new Uint8Array(bytes);
   };
+}
+
+/** The CALL SHEET values of the frozen package's setup workbook (the tag order and the approver come from it). */
+async function packageCompanyValues(ctx: CliContext, plan: BatchPlan): Promise<Record<string, unknown>> {
+  const dir = packageDirFor(ctx, plan);
+  const doc = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { files: PackageFile[] };
+  const workbook = doc.files.find((f) => f.role === "workbook");
+  if (!workbook) return {};
+  const bytes = readFileSync(path.join(dir, workbook.path));
+  if (sha256(bytes) !== workbook.sha256) throw new BatchRefusal(`${workbook.path} changed since the package was frozen`);
+  const intake = (await readWorkbook(bytes, { file: "setup-workbook.xlsx" })) as { company?: { values?: Record<string, unknown> } };
+  return intake.company?.values ?? {};
+}
+
+const known = (v: unknown) => (typeof v === "string" && v.trim() && !isUnknown(v.trim()) ? v.trim() : null);
+
+function tagOrderFrom(cv: Record<string, unknown>): TagOrder {
+  return { size: known(cv["tags.size"]), material: known(cv["tags.material"]), mounting: known(cv["tags.mounting"]), ship_to: known(cv["tags.ship_to"]), contact: known(cv["tags.contact"]) };
+}
+
+/** Email 03 for this version (the kit's template, filled). Nothing is sent: the operator sends it. */
+function launchEmail(input: { cv: Record<string, unknown>; company: string; label: string; draft: LaunchVersionDraft; reviewUrl: string | null; sender: string }): string {
+  const email = EMAILS.find((e: { file: string }) => e.file === "03-preview-ready");
+  if (!email) throw new Error("the kit has no email 03");
+  const first = (name: unknown) => known(name)?.split(/\s+/)[0] ?? null;
+  return plainText(
+    fillTemplate(emailDraftText(email), {
+      company_name: input.company,
+      approver_first_name: first(input.cv["approver.name"]),
+      approver_title: known(input.cv["approver.title"]),
+      content_version: input.label,
+      asset_count: input.draft.items.length,
+      included_codes_summary: input.draft.included_codes_summary,
+      excluded_note: input.draft.excluded_note,
+      preview_link: input.reviewUrl,
+      sender_name: input.sender,
+    })
+  );
+}
+
+async function versionItems(ctx: CliContext, reviewId: string): Promise<DiffItem[]> {
+  const { data, error } = await ctx.supabase
+    .from("launch_review_items")
+    .select("asset_id, asset_code, snapshot, snapshot_sha256")
+    .eq("review_id", reviewId)
+    .eq("organization_id", ctx.organizationId)
+    .order("ordinal");
+  if (error) throw new Error(`reading the version's machines failed (${error.message})`);
+  return (data ?? []) as DiffItem[];
 }
 
 export async function runCommand(ctx: CliContext): Promise<number> {
@@ -307,7 +385,8 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       const reviewer = flag(ctx, "reviewer");
       if (!reviewer) throw new BatchRefusal('--reviewer="Your Name" is required');
       const out = await reviewModel(plan, sha, modelKey, reviewer, flag(ctx, "note"), { supabase: ctx.supabase });
-      ctx.log(`${modelKey}: ${out.state}${out.revisionId ? ` (revision ${out.revisionId})` : ""}. Run apply again to link its manual to the machines.`);
+      if (out.revisionId) ctx.log(`${modelKey}: reviewed; manual ${out.state} (revision ${out.revisionId}). Run apply again to link its manual to the machines.`);
+      else ctx.log(`${modelKey}: reviewed (no manual).`);
       return 0;
     }
     case "report": {
@@ -392,7 +471,101 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       ctx.log(`manual finder: ${Math.round((Date.now() - started) / 1000)} s. Accept with: enrich --accept=<id> --reviewer="Your Name"`);
       return 0;
     }
+    case "launch": {
+      if (hosted && !ctx.git.clean) throw new BatchRefusal("a hosted launch needs a clean git tree");
+      const operator = flag(ctx, "operator");
+      if (!operator) throw new BatchRefusal('--operator="Your Name" is required (it is recorded as who prepared the version)');
+      const plan = readPlanFile(ctx);
+      const sha = planHash(plan);
+      const { summary, items } = await ledger(ctx, sha);
+      if (!summary) throw new BatchRefusal("this plan has not been applied yet: run apply first");
+      const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
+      const checks = machineChecks(plan, after, items);
+      const cv = await packageCompanyValues(ctx, plan);
+      const draft = buildLaunchVersion({
+        plan,
+        ledger: items,
+        checks,
+        held: new Set(after.heldAssetIds),
+        existing: new Set(after.assets.map((a) => a.id)),
+        exclude: list(ctx, "exclude"),
+        tagOrder: tagOrderFrom(cv),
+      });
+      for (const e of draft.excluded) ctx.log(`left out ${e.code}: ${e.why}`);
+      if (!draft.items.length) throw new BatchRefusal("no machine is ready for a launch version yet (see the reasons above)");
+      const prepared = await prepareVersion(
+        ctx.supabase,
+        ctx.organizationId,
+        preparePayload(draft, {
+          preparedBy: operator,
+          storageOrigin: ctx.storageOrigin,
+          batchRef: { intake: plan.intake_ref, plan_sha256: sha, batch_version: summary.version, package_sha256: plan.package_sha256, commit: ctx.git.commit },
+        })
+      );
+      const previousLabel = prepared.previous_review_id
+        ? (((await ctx.supabase.from("launch_reviews").select("label").eq("id", prepared.previous_review_id).eq("organization_id", ctx.organizationId).maybeSingle()).data?.label as string | undefined) ?? null)
+        : null;
+      const diff = prepared.previous_review_id ? diffVersions(await versionItems(ctx, prepared.previous_review_id), await versionItems(ctx, prepared.review_id)) : [];
+      const reviewUrl = ctx.reviewBaseUrl ? `${ctx.reviewBaseUrl.replace(/\/+$/, "")}/dashboard/launch` : null;
+      const consoleUrl = ctx.reviewBaseUrl ? `${ctx.reviewBaseUrl.replace(/\/+$/, "")}/owner/organizations/${ctx.organizationId}/launch` : null;
+      const company = plan.organization.name;
+      const report = path.join(checkDir(ctx), `launch-v${prepared.version}.html`);
+      writeFileSync(
+        report,
+        launchReportHtml({ company, target: ctx.target, label: prepared.label, previousLabel, draft, diff, generatedAt: new Date().toISOString(), reviewUrl, consoleUrl })
+      );
+      const emailFile = path.join(checkDir(ctx), `email-03-v${prepared.version}.txt`);
+      writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator }));
+      ctx.log(`${prepared.label}: ${draft.items.length} machines for review · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${previousLabel ? ` · replaces ${previousLabel} (${prepared.previous_status?.replace("_", " ")}) · ${diff.length} machines changed` : ""}`);
+      if (draft.already_live.length) ctx.log(`already live (not in this version): ${draft.already_live.join(", ")}`);
+      ctx.log(`report ${report}`);
+      ctx.log(`email to send (nothing was sent): ${emailFile}`);
+      return 0;
+    }
+    case "release": {
+      if (hosted && !ctx.git.clean) throw new BatchRefusal("a hosted release needs a clean git tree");
+      const operator = flag(ctx, "operator");
+      if (!operator) throw new BatchRefusal('--operator="Your Name" is required');
+      const failAfter = flag(ctx, "fail-after");
+      const result = await releaseLaunch({
+        supabase: ctx.supabase,
+        organizationId: ctx.organizationId,
+        target: ctx.target,
+        tagBaseUrl: ctx.tagBaseUrl,
+        operator,
+        log: ctx.log,
+        ...(failAfter ? { failAfter: Number(failAfter) } : {}),
+      });
+      const by = (status: string) => result.outcomes.filter((o) => o.status === status);
+      const skipped = by("skipped_changed");
+      const stopped = by("stopped");
+      ctx.log(`${result.label}: ${result.status.replace("_", " ")} · released ${by("released").length + by("already_released").length} · changed since approval ${skipped.length} · stopped ${stopped.length} · still to do ${result.pending}`);
+      if (skipped.length) ctx.log(`changed since approval, still held: ${skipped.map((o) => o.code).join(", ")}. Prepare a new version (launch) for them.`);
+      if (stopped.length) ctx.log(`stopped (unexpected state; check them in the owner console): ${stopped.map((o) => o.code).join(", ")}`);
+      if (result.orgChanged) ctx.log("the company's own details changed after this version was prepared (name, logo, colour, support contacts): check the live pages.");
+      if (result.status === "releasing") {
+        ctx.log("not finished: run release again to resume (released machines are skipped; no second code is made).");
+        return 3;
+      }
+      return result.status === "released" ? 0 : 1;
+    }
+    case "tags": {
+      if (hosted && !ctx.git.clean) throw new BatchRefusal("hosted tag files need a clean git tree");
+      const { dir, rows } = await tagFiles({
+        supabase: ctx.supabase,
+        organizationId: ctx.organizationId,
+        target: ctx.target,
+        tagBaseUrl: ctx.tagBaseUrl,
+        batchDir: ctx.batchDir,
+        repoRoot: ctx.repoRoot,
+        log: ctx.log,
+      });
+      const ready = rows.filter((r) => r.artwork_ready).length;
+      const authorized = rows.filter((r) => r.manufacture_authorized).length;
+      ctx.log(`${rows.length} tags · artwork ready ${ready} · authorized for manufacture ${authorized}${ctx.target === "production" ? "" : " (TEST files: never manufactured)"} · ${dir}`);
+      return ready === rows.length ? 0 : 1;
+    }
     default:
-      throw new BatchRefusal("commands: preflight · enrich · plan · apply · review · report · time · abort · rollback");
+      throw new BatchRefusal("commands: preflight · enrich · plan · apply · review · report · time · abort · rollback · launch · release · tags");
   }
 }

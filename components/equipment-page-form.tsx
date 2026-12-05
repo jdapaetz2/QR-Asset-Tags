@@ -59,6 +59,7 @@ export function EquipmentPageForm({
   hasActiveQr,
   assetId,
   returnTemplateName,
+  held = false,
 }: {
   action: EquipmentFormAction;
   page?: PageDefaults;
@@ -71,6 +72,8 @@ export function EquipmentPageForm({
   /** For the read-only return-inspection line (managed on asset details). */
   assetId?: string;
   returnTemplateName?: string;
+  /** E5A: the machine waits for its launch approval, so the page can't be published here (the database refuses). */
+  held?: boolean;
 }) {
   const [state, formAction, pending] = useActionState<EquipmentFormState, FormData>(
     action,
@@ -147,19 +150,25 @@ export function EquipmentPageForm({
           </p>
         ) : null}
 
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="is_published"
-            checked={isPublished}
-            onChange={(e) => setIsPublished(e.target.checked)}
-            className="size-4"
-          />
-          <span className="font-medium">Published</span>
-          <span className="text-muted-foreground">
-            (visible on the public page once the asset is also public)
-          </span>
-        </label>
+        {held ? (
+          <p className="text-sm text-muted-foreground">
+            This machine goes live when its launch approval is released. You can still edit the page text.
+          </p>
+        ) : (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="is_published"
+              checked={isPublished}
+              onChange={(e) => setIsPublished(e.target.checked)}
+              className="size-4"
+            />
+            <span className="font-medium">Published</span>
+            <span className="text-muted-foreground">
+              (visible on the public page once the asset is also public)
+            </span>
+          </label>
+        )}
 
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={pending}>

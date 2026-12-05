@@ -1,10 +1,10 @@
-[DRAFT: legal review pending. Don't send the approval wording to a customer until it's reviewed. Delete this line before sending.]
-
 Subject: Your Mulemark pages are ready to check
 
 Hi Dana,
 
-Your pages are ready: {{preview_link}}
+Your pages are ready to check: {{preview_link}}
+
+First time signing in? Use the personal link we sent you to choose your password.
 
 Please check them on your phone. Machines of the same model share the same page content, so one page per model is enough, plus the list of names:
 
@@ -13,9 +13,9 @@ Please check them on your phone. Machines of the same model share the same page 
 - The manual buttons
 - Your rules
 
-If everything's right, reply "Approved". Want changes? Reply with them, and we'll send a new version. If someone else approves, please forward this email to them.
+Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply "Approved", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.
 
-Replying "Approved" confirms this:
+Approving confirms this:
 
 Content approval: Northridge Rentals, content version {{content_version}}. Included: 42 machines (E20-01, E20-02, DT-14, 00101–00111, 00113–00140). Not included yet: E20-03, PC-07 (waiting on your answers); C301-1, C301-2, 00112 (we're still finishing them).
 

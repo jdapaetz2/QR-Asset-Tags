@@ -26,6 +26,9 @@ const ADMIN_ONLY = [
   "app/(admin)/dashboard/assets/templates/page.tsx",
   // Phase A3.1: the submissions inbox CSV is a customer data export, not an operational surface.
   "app/(admin)/dashboard/submissions/export/route.ts",
+  // Engineering Phase E5A: the launch review (an Administrator approves; staff never see it).
+  "app/(admin)/dashboard/launch/page.tsx",
+  "app/(admin)/dashboard/launch/[reviewId]/[assetId]/page.tsx",
 ];
 
 // Operational surfaces that both customer_admin AND customer_staff may use — must NOT be admin-gated.

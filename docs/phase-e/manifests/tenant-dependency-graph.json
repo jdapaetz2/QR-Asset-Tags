@@ -44,7 +44,8 @@
     "0040_qr_primary_disable_guard",
     "0041_demo_organization_flag",
     "0042_content_library",
-    "0043_onboarding_batches"
+    "0043_onboarding_batches",
+    "0044_launch_approval"
   ],
   "classes": {
     "activity_log": {
@@ -131,6 +132,45 @@
       },
       "nullableOrganization": false
     },
+    "launch_ack_texts": {
+      "class": "shared",
+      "reason": "the launch approval wording by version (E5A, 0044); written only by migrations, so every environment has the same rows; launch_approvals reference it by version and keep the exact text they approved; never archived or restored"
+    },
+    "launch_approvals": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
+    "launch_holds": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
+    "launch_review_events": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
+    "launch_review_items": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
+    "launch_reviews": {
+      "class": "tenant",
+      "scope": {
+        "via": "organization_id"
+      },
+      "nullableOrganization": false
+    },
     "notification_digest_runs": {
       "class": "tenant",
       "scope": {
@@ -205,6 +245,7 @@
     "content_files",
     "equipment_page_templates",
     "inspection_templates",
+    "launch_reviews",
     "notification_digest_runs",
     "onboarding_batches",
     "profiles",
@@ -212,6 +253,10 @@
     "assets",
     "content_revisions",
     "inspection_category_defaults",
+    "launch_approvals",
+    "launch_holds",
+    "launch_review_events",
+    "launch_review_items",
     "onboarding_batch_items",
     "tag_requests",
     "asset_rental_sessions",
@@ -234,6 +279,10 @@
     "asset_rental_sessions",
     "tag_requests",
     "onboarding_batch_items",
+    "launch_review_items",
+    "launch_review_events",
+    "launch_holds",
+    "launch_approvals",
     "inspection_category_defaults",
     "content_revisions",
     "assets",
@@ -241,6 +290,7 @@
     "profiles",
     "onboarding_batches",
     "notification_digest_runs",
+    "launch_reviews",
     "inspection_templates",
     "equipment_page_templates",
     "content_files",
@@ -252,7 +302,8 @@
     ]
   },
   "shared_tables": {
-    "rate_limit_counters": "salted hash keys with no organization column and no id; short-lived (60 s / 3600 s windows); never archived or restored"
+    "rate_limit_counters": "salted hash keys with no organization column and no id; short-lived (60 s / 3600 s windows); never archived or restored",
+    "launch_ack_texts": "the launch approval wording by version (E5A, 0044); written only by migrations, so every environment has the same rows; launch_approvals reference it by version and keep the exact text they approved; never archived or restored"
   },
   "shared_records": {
     "auth.users": "referenced by profiles.auth_user_id; never copied — a restore recreates local users with the archived ids",
@@ -880,6 +931,18 @@
             "UPDATE"
           ],
           "function": "public.enforce_asset_template_org",
+          "enabled": "O"
+        },
+        {
+          "name": "assets_launch_gate",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "function": "public.launch_gate_assets",
           "enabled": "O"
         },
         {
@@ -2004,6 +2067,24 @@
           "deferrable": false
         },
         {
+          "name": "equipment_pages_asset_same_org_fkey",
+          "columns": [
+            "asset_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "assets",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
           "name": "equipment_pages_organization_id_fkey",
           "columns": [
             "organization_id"
@@ -2031,6 +2112,17 @@
       ],
       "checks": [],
       "triggers": [
+        {
+          "name": "equipment_pages_launch_gate",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "INSERT",
+            "UPDATE"
+          ],
+          "function": "public.launch_gate_pages",
+          "enabled": "O"
+        },
         {
           "name": "equipment_pages_set_updated_at",
           "level": "row",
@@ -2529,6 +2621,1058 @@
           "enabled": "O"
         }
       ]
+    },
+    "launch_ack_texts": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "version",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "body_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "review_note",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "is_current",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "version"
+      ],
+      "foreign_keys": [],
+      "unique": [
+        {
+          "name": "launch_ack_texts_one_current",
+          "columns": [
+            "is_current"
+          ],
+          "predicate": "is_current"
+        }
+      ],
+      "checks": [
+        {
+          "name": "launch_ack_texts_body_check",
+          "definition": "CHECK (((char_length(body) >= 100) AND (char_length(body) <= 8000)))"
+        },
+        {
+          "name": "launch_ack_texts_check",
+          "definition": "CHECK ((body_sha256 = encode(sha256(convert_to(body, 'UTF8'::name)), 'hex'::text)))"
+        },
+        {
+          "name": "launch_ack_texts_review_note_check",
+          "definition": "CHECK (((char_length(review_note) >= 1) AND (char_length(review_note) <= 1000)))"
+        },
+        {
+          "name": "launch_ack_texts_version_check",
+          "definition": "CHECK ((version ~ '^[a-z0-9][a-z0-9-]{0,39}$'::text))"
+        }
+      ],
+      "triggers": []
+    },
+    "launch_approvals": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "review_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "approver_kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "approver_user_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "approver_profile_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "typed_name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "typed_title",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "recorded_by_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "instructed_channel",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "instructed_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "instructed_reference",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ack_version",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ack_text",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ack_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "content_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "review_label",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "launch_approvals_ack_version_fkey",
+          "columns": [
+            "ack_version"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_ack_texts",
+            "columns": [
+              "version"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_approvals_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_approvals_review_fkey",
+          "columns": [
+            "review_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_reviews",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "launch_approvals_review_id_key",
+          "columns": [
+            "review_id"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "launch_approvals_approver_kind_check",
+          "definition": "CHECK ((approver_kind = ANY (ARRAY['customer'::text, 'owner_on_instruction'::text])))"
+        },
+        {
+          "name": "launch_approvals_check",
+          "definition": "CHECK ((ack_sha256 = encode(sha256(convert_to(ack_text, 'UTF8'::name)), 'hex'::text)))"
+        },
+        {
+          "name": "launch_approvals_content_sha256_check",
+          "definition": "CHECK ((content_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "launch_approvals_instructed_channel_check",
+          "definition": "CHECK (((instructed_channel IS NULL) OR (instructed_channel = ANY (ARRAY['email'::text, 'phone'::text, 'in_person'::text, 'other'::text]))))"
+        },
+        {
+          "name": "launch_approvals_instructed_reference_check",
+          "definition": "CHECK (((instructed_reference IS NULL) OR (char_length(instructed_reference) <= 300)))"
+        },
+        {
+          "name": "launch_approvals_kind_fields",
+          "definition": "CHECK ((((approver_kind = 'customer'::text) AND (recorded_by_name IS NULL) AND (instructed_channel IS NULL) AND (instructed_at IS NULL) AND (instructed_reference IS NULL)) OR ((approver_kind = 'owner_on_instruction'::text) AND (recorded_by_name IS NOT NULL) AND (instructed_channel IS NOT NULL) AND (instructed_at IS NOT NULL))))"
+        },
+        {
+          "name": "launch_approvals_recorded_by_name_check",
+          "definition": "CHECK (((recorded_by_name IS NULL) OR ((char_length(recorded_by_name) >= 1) AND (char_length(recorded_by_name) <= 200))))"
+        },
+        {
+          "name": "launch_approvals_typed_name_check",
+          "definition": "CHECK (((char_length(typed_name) >= 1) AND (char_length(typed_name) <= 120)))"
+        },
+        {
+          "name": "launch_approvals_typed_title_check",
+          "definition": "CHECK (((char_length(typed_title) >= 1) AND (char_length(typed_title) <= 120)))"
+        }
+      ],
+      "triggers": []
+    },
+    "launch_holds": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "asset_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "batch_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "released_review_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "released_approval_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "qr_link_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "short_code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "launch_holds_batch_fkey",
+          "columns": [
+            "batch_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "onboarding_batches",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_holds_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_holds_review_fkey",
+          "columns": [
+            "released_review_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_reviews",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "launch_holds_one_active_per_asset",
+          "columns": [
+            "asset_id"
+          ],
+          "predicate": "(released_at IS NULL)"
+        }
+      ],
+      "checks": [
+        {
+          "name": "launch_holds_release_fields",
+          "definition": "CHECK (((released_at IS NULL) = (released_review_id IS NULL)))"
+        }
+      ],
+      "triggers": []
+    },
+    "launch_review_events": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "review_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "asset_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "actor_kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "actor_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "instructed",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "details",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "clock_timestamp()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "launch_review_events_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_review_events_review_fkey",
+          "columns": [
+            "review_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_reviews",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [],
+      "checks": [
+        {
+          "name": "launch_review_events_actor_kind_check",
+          "definition": "CHECK ((actor_kind = ANY (ARRAY['customer'::text, 'owner'::text, 'operator'::text])))"
+        },
+        {
+          "name": "launch_review_events_actor_name_check",
+          "definition": "CHECK (((actor_name IS NULL) OR (char_length(actor_name) <= 200)))"
+        },
+        {
+          "name": "launch_review_events_details_check",
+          "definition": "CHECK ((jsonb_typeof(details) = 'object'::text))"
+        },
+        {
+          "name": "launch_review_events_instructed_check",
+          "definition": "CHECK (((instructed IS NULL) OR (jsonb_typeof(instructed) = 'object'::text)))"
+        },
+        {
+          "name": "launch_review_events_kind_check",
+          "definition": "CHECK ((kind = ANY (ARRAY['prepared'::text, 'superseded'::text, 'changes_requested'::text, 'approved'::text, 'withdrawn'::text, 'release_started'::text, 'asset_released'::text, 'asset_skipped_changed'::text, 'asset_stopped'::text, 'release_finished'::text])))"
+        }
+      ],
+      "triggers": []
+    },
+    "launch_review_items": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "review_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "asset_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ordinal",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "asset_code",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "asset_name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "group_key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tag_kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "warnings",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "snapshot",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "snapshot_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "release_status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "qr_link_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "short_code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "launch_review_items_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_review_items_review_fkey",
+          "columns": [
+            "review_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_reviews",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "launch_review_items_review_asset_key",
+          "columns": [
+            "review_id",
+            "asset_id"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "launch_review_items_group_key_check",
+          "definition": "CHECK (((char_length(group_key) >= 1) AND (char_length(group_key) <= 200)))"
+        },
+        {
+          "name": "launch_review_items_ordinal_check",
+          "definition": "CHECK (((ordinal >= 1) AND (ordinal <= 1000)))"
+        },
+        {
+          "name": "launch_review_items_release_status_check",
+          "definition": "CHECK (((release_status IS NULL) OR (release_status = ANY (ARRAY['released'::text, 'skipped_changed'::text, 'stopped'::text]))))"
+        },
+        {
+          "name": "launch_review_items_snapshot_check",
+          "definition": "CHECK ((jsonb_typeof(snapshot) = 'object'::text))"
+        },
+        {
+          "name": "launch_review_items_snapshot_sha256_check",
+          "definition": "CHECK ((snapshot_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "launch_review_items_state_check",
+          "definition": "CHECK ((state = ANY (ARRAY['READY'::text, 'READY_WITH_WARNINGS'::text])))"
+        },
+        {
+          "name": "launch_review_items_tag_kind_check",
+          "definition": "CHECK ((tag_kind = ANY (ARRAY['new'::text, 'none'::text])))"
+        },
+        {
+          "name": "launch_review_items_warnings_check",
+          "definition": "CHECK ((jsonb_typeof(warnings) = 'array'::text))"
+        }
+      ],
+      "triggers": []
+    },
+    "launch_reviews": {
+      "rls": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "organization_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "previous_review_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "content_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "org_snapshot",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "org_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "included_count",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "included_codes_summary",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "excluded",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "excluded_note",
+          "type": "text",
+          "nullable": false,
+          "default": "''::text"
+        },
+        {
+          "name": "warnings",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "groups",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "tag_order",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "company_name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "prepared_by",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "storage_origin",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "batch_ref",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "lease_holder",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "release_started_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "release_finished_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "status_changed_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "launch_reviews_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "organizations",
+            "columns": [
+              "id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
+          "name": "launch_reviews_previous_fkey",
+          "columns": [
+            "previous_review_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "launch_reviews",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "no action",
+          "on_update": "no action",
+          "deferrable": false
+        }
+      ],
+      "unique": [
+        {
+          "name": "launch_reviews_id_org_key",
+          "columns": [
+            "id",
+            "organization_id"
+          ],
+          "predicate": null
+        },
+        {
+          "name": "launch_reviews_one_active_per_org",
+          "columns": [
+            "organization_id"
+          ],
+          "predicate": "(status = ANY (ARRAY['open'::text, 'changes_requested'::text, 'approved'::text, 'releasing'::text]))"
+        },
+        {
+          "name": "launch_reviews_version_key",
+          "columns": [
+            "organization_id",
+            "version"
+          ],
+          "predicate": null
+        }
+      ],
+      "checks": [
+        {
+          "name": "launch_reviews_batch_ref_check",
+          "definition": "CHECK ((jsonb_typeof(batch_ref) = 'object'::text))"
+        },
+        {
+          "name": "launch_reviews_company_name_check",
+          "definition": "CHECK (((char_length(company_name) >= 1) AND (char_length(company_name) <= 200)))"
+        },
+        {
+          "name": "launch_reviews_content_sha256_check",
+          "definition": "CHECK ((content_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "launch_reviews_excluded_check",
+          "definition": "CHECK ((jsonb_typeof(excluded) = 'array'::text))"
+        },
+        {
+          "name": "launch_reviews_excluded_note_check",
+          "definition": "CHECK ((char_length(excluded_note) <= 2000))"
+        },
+        {
+          "name": "launch_reviews_groups_check",
+          "definition": "CHECK ((jsonb_typeof(groups) = 'array'::text))"
+        },
+        {
+          "name": "launch_reviews_included_codes_summary_check",
+          "definition": "CHECK (((char_length(included_codes_summary) >= 1) AND (char_length(included_codes_summary) <= 2000)))"
+        },
+        {
+          "name": "launch_reviews_included_count_check",
+          "definition": "CHECK (((included_count >= 1) AND (included_count <= 1000)))"
+        },
+        {
+          "name": "launch_reviews_label_check",
+          "definition": "CHECK ((label ~ '^v[0-9]{1,5}-[0-9a-f]{8}$'::text))"
+        },
+        {
+          "name": "launch_reviews_lease_holder_check",
+          "definition": "CHECK (((lease_holder IS NULL) OR ((char_length(lease_holder) >= 1) AND (char_length(lease_holder) <= 120))))"
+        },
+        {
+          "name": "launch_reviews_org_sha256_check",
+          "definition": "CHECK ((org_sha256 ~ '^[0-9a-f]{64}$'::text))"
+        },
+        {
+          "name": "launch_reviews_org_snapshot_check",
+          "definition": "CHECK ((jsonb_typeof(org_snapshot) = 'object'::text))"
+        },
+        {
+          "name": "launch_reviews_prepared_by_check",
+          "definition": "CHECK (((char_length(prepared_by) >= 1) AND (char_length(prepared_by) <= 120)))"
+        },
+        {
+          "name": "launch_reviews_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['open'::text, 'changes_requested'::text, 'approved'::text, 'superseded'::text, 'withdrawn'::text, 'releasing'::text, 'released'::text, 'partly_released'::text])))"
+        },
+        {
+          "name": "launch_reviews_storage_origin_check",
+          "definition": "CHECK ((storage_origin ~ '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'::text))"
+        },
+        {
+          "name": "launch_reviews_tag_order_check",
+          "definition": "CHECK ((jsonb_typeof(tag_order) = 'object'::text))"
+        },
+        {
+          "name": "launch_reviews_version_check",
+          "definition": "CHECK (((version >= 1) AND (version <= 10000)))"
+        },
+        {
+          "name": "launch_reviews_warnings_check",
+          "definition": "CHECK ((jsonb_typeof(warnings) = 'array'::text))"
+        }
+      ],
+      "triggers": []
     },
     "notification_digest_runs": {
       "rls": true,
@@ -3518,6 +4662,24 @@
           "deferrable": false
         },
         {
+          "name": "qr_links_asset_same_org_fkey",
+          "columns": [
+            "asset_id",
+            "organization_id"
+          ],
+          "references": {
+            "schema": "public",
+            "table": "assets",
+            "columns": [
+              "id",
+              "organization_id"
+            ]
+          },
+          "on_delete": "cascade",
+          "on_update": "no action",
+          "deferrable": false
+        },
+        {
           "name": "qr_links_organization_id_fkey",
           "columns": [
             "organization_id"
@@ -3581,6 +4743,17 @@
             "INSERT"
           ],
           "function": "public.enforce_qr_coverage_limit",
+          "enabled": "O"
+        },
+        {
+          "name": "qr_links_launch_gate",
+          "level": "row",
+          "timing": "BEFORE",
+          "events": [
+            "INSERT",
+            "UPDATE"
+          ],
+          "function": "public.launch_gate_qr",
           "enabled": "O"
         },
         {
@@ -4043,5 +5216,5 @@
       ]
     }
   },
-  "graph_sha256": "89ad44548ad4082fbb8305cddcbee4bee3426ea1673ded4ce6b548624fd414ea"
+  "graph_sha256": "e19c4cecc4bdd09f03efa30407ce2bb9eba562aee16d8b422f4ba4d8a4d65bc8"
 }

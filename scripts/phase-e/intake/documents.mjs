@@ -9,8 +9,13 @@
  */
 import { KIT } from "./kit-config.mjs";
 
-/** Flip after the operator-owned reviews, then rebuild: the DRAFT marks disappear from the affected wording. */
-export const REVIEWED = { commercial: false, legal: false };
+/**
+ * Flip after the operator-owned reviews, then rebuild: the DRAFT marks disappear from the affected wording.
+ * `approval` names the reviewed version of the approval wording (APPROVAL_LINES, DECISIONS §3): the operator reviewed
+ * it on 2026-12-04 as sufficient for a pilot level deployment, to be updated once Mulemark fully goes to market. The
+ * app stores the same text under the same version (launch_ack_texts, migration 0044); a test keeps them equal.
+ */
+export const REVIEWED = { commercial: false, legal: false, approval: "pilot-1" };
 
 export const DRAFT_COMMERCIAL = "DRAFT: commercial review pending";
 export const DRAFT_LEGAL = "DRAFT: legal review pending";
@@ -148,7 +153,7 @@ export const SCOPE = {
     { t: "h2", text: "Launching in parts" },
     { t: "p", text: "If some machines aren't ready, the complete ones can go live first, but only when the customer asks. The approval lists what's included and what's left out." },
     { t: "h2", text: "Approval" },
-    { t: "p", text: "The customer approves a specific content version for the listed machines (until the in-app record exists, by replying \"Approved\" to the preview email, which quotes the approval wording). The approval records who checked what and when. It isn't an electronic signature, a contract or a waiver, and it doesn't change either company's responsibilities." },
+    { t: "p", text: "An Administrator of the customer's company approves a specific content version for the listed machines in the app, typing their name and title under the approval wording. A reply of \"Approved\" to the preview email also works: Mulemark records it in the app as approved on the customer's instruction, never as the customer's own. Nothing goes live and no tag is made before that approval. The approval records who checked what and when. It isn't an electronic signature, a contract or a waiver, and it doesn't change either company's responsibilities." },
     { t: "h2", text: "The customer's data" },
     {
       t: "bullets",
@@ -177,18 +182,21 @@ export const PLACEHOLDERS = [
   ["missing_items", "The numbered questions (filled by onboard:check)."],
   ["approver_first_name", "The approver's first name (filled from the CALL SHEET)."],
   ["approver_title", "The approver's job title (filled from the CALL SHEET)."],
-  ["preview_link", "The preview link for this version."],
-  ["content_version", "The content version being approved, e.g. v1 2026-12-01."],
-  ["asset_count", "Number of machines in this version (filled by onboard:check)."],
-  ["included_codes_summary", "Their unit numbers, in short form (filled by onboard:check)."],
-  ["excluded_note", "Machines not in this version, with the reason, if any (filled by onboard:check; empty when none)."],
+  ["preview_link", "Where the customer reviews and approves: the app's launch page (filled by launch)."],
+  ["content_version", "The launch version being approved, e.g. v2-1a2b3c4d (filled by launch)."],
+  ["asset_count", "Number of machines in this version (filled by onboard:check, then by launch)."],
+  ["included_codes_summary", "Their unit numbers, in short form (filled by onboard:check, then by launch)."],
+  ["excluded_note", "Machines not in this version, with the reason, if any (filled by onboard:check, then by launch; empty when none)."],
   ["live_count", "Number of machines now live (filled by onboard:check; edit it for a partial launch)."],
   ["not_live_note", "Machines not live yet, if any (filled by onboard:check; empty when none)."],
   ["tag_status", "Where the tags are: in production, shipped or delivered."],
   ["notification_email", "Where renter reports go (filled from the CALL SHEET)."],
 ];
 
-/** The approval wording (DECISIONS §3, DRAFT for legal review), as the approver's "Approved" reply confirms it. */
+/**
+ * The approval wording, version pilot-1 (DECISIONS §3; REVIEWED.approval). The app shows it filled in above the
+ * Approve button (launch_render_ack, migration 0044) and email 3 quotes it.
+ */
 export const APPROVAL_LINES = [
   "Content approval: {{company_name}}, content version {{content_version}}. Included: {{asset_count}} machines ({{included_codes_summary}}).{{excluded_note}}",
   "I confirm, as {{approver_title}}, that I have reviewed the content in this preview. To the best of my knowledge, the equipment facts and files our company supplied are accurate. The content may be published on the public equipment pages for the included machines, and tags may be produced for them.",
@@ -233,18 +241,19 @@ export const EMAILS = [
   {
     file: "03-preview-ready",
     title: "Preview email (with the approval wording)",
-    when: "When the preview is ready. onboard:check writes it as email-3-preview-ready.txt with names, counts and unit numbers filled in; add the preview link and the content version. Save the customer's \"Approved\" reply in the batch folder: until E5A, it is the approval record.",
-    review: "legal",
+    when: "When a launch version is ready for the customer. The launch command writes it as check\\email-03-v<k>.txt with the version, the machines and the link filled in (onboard:check's email-3-preview-ready.txt is an early draft). The customer approves in the app. If they reply \"Approved\" instead, record it in the owner console as approved on their instruction.",
+    review: "approval",
     subject: "Your Mulemark pages are ready to check",
     body: [
       "Hi {{approver_first_name}},",
-      "Your pages are ready: {{preview_link}}",
+      "Your pages are ready to check: {{preview_link}}",
+      "First time signing in? Use the personal link we sent you to choose your password.",
       {
         lead: "Please check them on your phone. Machines of the same model share the same page content, so one page per model is enough, plus the list of names:",
         list: ["Names and models", "Your support phone and email", "The manual buttons", "Your rules"],
       },
-      "If everything's right, reply \"Approved\". Want changes? Reply with them, and we'll send a new version. If someone else approves, please forward this email to them.",
-      "Replying \"Approved\" confirms this:",
+      "Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply \"Approved\", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.",
+      "Approving confirms this:",
       ...APPROVAL_LINES,
       "{{sender_name}}\nMulemark",
     ],

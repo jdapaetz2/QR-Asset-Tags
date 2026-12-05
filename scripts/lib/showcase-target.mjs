@@ -93,15 +93,16 @@ export function productionDbConfig(env, { readFile = readFileSync } = {}) {
  * content-library guards: content_files_guard, content_revisions_guard, documents_content_link_guard.
  */
 export const EXPECTED_TRIGGERS = Object.freeze([
-  "asset_rental_sessions_set_updated_at", "assets_enforce_template_org", "assets_set_updated_at",
+  "asset_rental_sessions_set_updated_at", "assets_enforce_template_org", "assets_launch_gate", "assets_set_updated_at",
   "content_files_guard", "content_revisions_guard", "documents_content_link_guard",
-  "documents_set_updated_at", "equipment_page_templates_set_updated_at", "equipment_pages_set_updated_at",
+  "documents_set_updated_at", "equipment_page_templates_set_updated_at", "equipment_pages_launch_gate",
+  "equipment_pages_set_updated_at",
   "form_submissions_set_return_session", "inspection_category_defaults_enforce_template_org",
   "inspection_category_defaults_set_updated_at", "inspection_templates_enforce_lifecycle",
   "inspection_templates_set_updated_at", "organizations_protect_commercial_fields", "organizations_set_updated_at",
   "profiles_protect_privileged_fields", "profiles_set_updated_at", "qr_links_enforce_coverage",
-  "qr_links_protect_governance", "qr_links_set_default_production_primary", "qr_links_set_updated_at",
-  "tag_requests_protect_insert", "tag_requests_set_updated_at",
+  "qr_links_launch_gate", "qr_links_protect_governance", "qr_links_set_default_production_primary",
+  "qr_links_set_updated_at", "tag_requests_protect_insert", "tag_requests_set_updated_at",
 ]);
 
 /** Read-only catalog query: public triggers, any not created by the migrations, and scheduled database jobs. */

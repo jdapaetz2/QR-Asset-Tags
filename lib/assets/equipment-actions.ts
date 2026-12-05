@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth/session";
+import { launchErrorMessage } from "@/lib/launch/errors";
 import {
   normalizeEquipmentPageForm,
   EQUIPMENT_TEXT_FIELDS,
@@ -62,7 +63,7 @@ export async function saveEquipmentPage(
   );
 
   if (error) {
-    return { error: "Could not save the equipment page. Please try again." };
+    return { error: launchErrorMessage(error) ?? "Could not save the equipment page. Please try again." };
   }
 
   redirect(`/dashboard/assets/${assetId}/page`);

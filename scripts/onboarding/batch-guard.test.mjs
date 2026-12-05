@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { ONBOARDING_TEST_ORGS, onboardingRefusal, reviewBaseUrl } from "../lib/onboarding-target.mjs";
+import { ONBOARDING_TEST_ORGS, onboardingRefusal, reviewBaseUrl, storageOrigin, tagBaseUrl } from "../lib/onboarding-target.mjs";
 import { PROTECTED } from "../lib/qa-targets.mjs";
 
 // Engineering Phase E4B structural checks for the onboarding batch: the runner guards the target before any TypeScript
@@ -143,5 +143,28 @@ describe("reviewBaseUrl: where the report's draft-preview links point", () => {
     for (const target of ["local", "staging", "production"]) {
       expect(reviewBaseUrl(target, { ONBOARDING_REVIEW_BASE_URL: SITE, QA_BASE_URL: STAGING_PREVIEW, NEXT_PUBLIC_SITE_URL: OLD_PREVIEW })).toBe(SITE);
     }
+  });
+});
+
+describe("tagBaseUrl and storageOrigin (E5A release and tags)", () => {
+  // Fictional hosts only.
+  const SITE = "https://site.example.com";
+  const PREVIEW = "https://example-git-phase-e.vercel.app";
+
+  it("Production prints the site itself on tags: no override, no fallback", () => {
+    expect(tagBaseUrl("production", { NEXT_PUBLIC_SITE_URL: SITE, ONBOARDING_REVIEW_BASE_URL: PREVIEW, QA_BASE_URL: PREVIEW })).toBe(SITE);
+    expect(tagBaseUrl("production", { ONBOARDING_REVIEW_BASE_URL: PREVIEW })).toBeNull();
+    expect(tagBaseUrl("production", { NEXT_PUBLIC_SITE_URL: "  " })).toBeNull();
+  });
+
+  it("staging and local tags (TEST files) point where the review links point", () => {
+    expect(tagBaseUrl("staging", { QA_BASE_URL: PREVIEW, NEXT_PUBLIC_SITE_URL: SITE })).toBe(PREVIEW);
+    expect(tagBaseUrl("local", {})).toBe("http://localhost:3000");
+  });
+
+  it("the storage origin is the API's origin, without path or trailing slash", () => {
+    expect(storageOrigin("http://127.0.0.1:54321")).toBe("http://127.0.0.1:54321");
+    expect(storageOrigin("https://abcdefghijklmnop.supabase.co/")).toBe("https://abcdefghijklmnop.supabase.co");
+    expect(storageOrigin("https://abcdefghijklmnop.supabase.co/rest/v1")).toBe("https://abcdefghijklmnop.supabase.co");
   });
 });

@@ -7,7 +7,7 @@ import { ASSET, ORG_A, ORG_B, STORAGE, anonClient, serviceClient, signInAs } fro
 // Executed storage-policy tests (Phase A3.2, Part D). Real Storage API calls prove the object
 // policies in 0002/0005/0006/0037: submissions accept NO direct anon writes (only server-issued, path-bound
 // signed uploads) + org-scoped read; documents are private unless a published-public document backs them;
-// public-assets is public-by-URL.
+// public-assets is public by URL, and only the owner and the folder's own organization can list it (0044, G4).
 
 let adminA: SupabaseClient;
 let adminB: SupabaseClient;
@@ -250,11 +250,23 @@ describe("documents bucket (private unless a published-public document backs the
   });
 });
 
-describe("public-assets bucket (accepted pilot limitation: public by URL)", () => {
-  it("anon MAY read a cover image object directly (documents the accepted limitation)", async () => {
-    const { data, error } = await anon.storage.from("public-assets").download(STORAGE.A_COVER);
-    expect(error?.message ?? null, "anon/public-assets/download").toBeNull();
-    expect(data, "anon/public-assets/download returned no data").toBeTruthy();
+describe("public-assets bucket (public by URL; listed only by its own organization — 0044 G4)", () => {
+  it("anyone can load a photo by its public URL", async () => {
+    const { data } = anon.storage.from("public-assets").getPublicUrl(STORAGE.A_COVER);
+    const response = await fetch(data.publicUrl);
+    expect(response.status, "anon/public-assets/public-url").toBe(200);
+    expect((await response.arrayBuffer()).byteLength, "anon/public-assets/public-url returned no bytes").toBeGreaterThan(0);
+  });
+
+  it("anon and other organizations cannot list it (draft photos stay unfindable); the organization's members can", async () => {
+    // An object whose exact path is known is public by design (it is a public bucket); only enumeration is closed.
+    const folder = `org/${ORG_A}`;
+    const anonList = await anon.storage.from("public-assets").list(folder);
+    expect(anonList.data ?? [], "anon/public-assets/list").toEqual([]);
+    const crossList = await adminB.storage.from("public-assets").list(folder);
+    expect(crossList.data ?? [], "admin_b/public-assets/list-cross-org").toEqual([]);
+    const ownList = await adminA.storage.from("public-assets").list(folder);
+    expect((ownList.data ?? []).map((o) => o.name), "admin_a/public-assets/list-own").toContain("cover.png");
   });
 
   it("only public-assets is a public bucket; submissions and documents are private (basis of the limitation)", async () => {

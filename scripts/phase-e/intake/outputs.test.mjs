@@ -251,7 +251,10 @@ describe("reports and the one request", () => {
     const preview = read("email-3-preview-ready.txt");
     expect(preview).toContain("Included: 42 machines (E20-01, E20-02, DT-14, 00101–00111, 00113–00140). Not included yet: E20-03, PC-07 (waiting on your answers); C301-1, C301-2, 00112 (we're still finishing them).");
     expect(preview).toContain("I confirm, as Operations manager, that I have reviewed the content in this preview.");
-    expect(preview).toContain("If someone else approves, please forward this email to them.");
+    // E5A: the customer approves in the app; a reply still works, recorded by Mulemark on their instruction.
+    expect(preview).toContain("Choose Approve on that page and type your name and title.");
+    expect(preview).toContain("Only an Administrator of your company can approve: if someone else approves, please forward this email to them.");
+    expect(preview).not.toMatch(/DRAFT/);
     expect(read("email-4-live.txt")).toContain("Not live yet: E20-03, C301-1, C301-2, PC-07, 00112. We'll add them as soon as they're ready.");
   });
 

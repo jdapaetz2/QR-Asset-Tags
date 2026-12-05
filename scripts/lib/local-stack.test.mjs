@@ -91,13 +91,19 @@ describe("grant parity", () => {
   it("reads each migration's local-parity block", () => {
     const blocks = localParityBlocks(REPO);
     // 0035 (tag request columns), 0042 (the content library tables) and 0043 (the onboarding batch ledger) are
-    // service-role only.
-    expect(blocks).toHaveLength(3);
+    // service-role only. 0044 (launch approval) takes every write away, the service role's included, and re-applies its
+    // function grants (the blanket service-role grant above would otherwise let it approve).
+    expect(blocks).toHaveLength(4);
     for (const block of blocks) expect(block.startsWith("-- local-parity:begin")).toBe(true);
     expect(blocks[1]).toMatch(/revoke all on public\.content_files from anon, authenticated;/);
     expect(blocks[1]).toMatch(/revoke all on public\.content_revisions from anon, authenticated;/);
     expect(blocks[2]).toMatch(/revoke all on public\.onboarding_batches from anon, authenticated;/);
     expect(blocks[2]).toMatch(/revoke all on public\.onboarding_batch_items from anon, authenticated;/);
+    for (const t of ["launch_ack_texts", "launch_reviews", "launch_review_items", "launch_review_events", "launch_approvals", "launch_holds"]) {
+      expect(blocks[3]).toContain(`revoke all on public.${t} from anon, authenticated, service_role;`);
+      expect(blocks[3]).toContain(`grant select on public.${t} to authenticated, service_role;`);
+    }
+    expect(blocks[3]).toMatch(/revoke execute on function public\.launch_approve\([^)]*\) from public, anon, service_role;/);
   });
 });
 
