@@ -591,9 +591,9 @@ entry when `exceljs` moves.
 
 | | |
 |---|---|
-| Branch | `fix/lint-advisories-2026-12`, cut from `phase-e/showcase-onboarding` at `36e51df` (worktree `mulemark-worktrees\lint-advisories`). Not pushed and not merged: E5A is in progress on phase-e, and the operator decides when this joins it |
+| Branch | `fix/lint-advisories-2026-12` (`67686d2`), cut from `phase-e/showcase-onboarding` at `36e51df` (worktree `mulemark-worktrees\lint-advisories`). Merged into phase-e on 2026-12-07 as `9440fd7`, after E5A closed. Not pushed |
 | Change | `package-lock.json` only, 1 entry. `package.json` unchanged (`typescript-estree` asks for `minimatch ^11.0.1`) |
-| Status | **Ready for review.** Lint-only: the build does not run lint, so no release is needed and the website does not change. `cross-spawn` stays at 7.0.6 until its fix is two weeks old, on 2026-12-13 |
+| Status | **Merged into phase-e** (see "Merged into phase-e" below). Lint-only: the build does not run lint, so no release is needed and the website does not change. `cross-spawn` stays at 7.0.6 until its fix is two weeks old, on 2026-12-13 |
 
 ### Why
 
@@ -658,11 +658,47 @@ env; the worktree holds no `.env*` file except the tracked `.env.local.example`,
 | `npm run build` | Compiled (Turbopack) | Compiled from an empty `.next`. Identical route table; the 17 static media files and 2 CSS files are byte-identical |
 | `npm audit` | 4: 1 critical, 1 high, 2 moderate | **3**: 1 critical (`cross-spawn`), 2 moderate (`uuid`, `exceljs`) |
 
+### Merged into phase-e (2026-12-07)
+
+E5A closed at `a36e25a`, and the operator had approved this merge for then ("Yes, after E5A"). The merge is
+`9440fd7`.
+
+- **One conflict, at the end of this file.** E5A had appended its own 2026-12-04 section, above this one. The merge
+  keeps both whole, E5A's first.
+- **`package-lock.json` merged cleanly.** E5A changed no package file, so the merged lockfile is this branch's, byte
+  for byte.
+- **`npm audit` still counts 9.** phase-e had grown to 9 since this branch was cut; E5A's section above records why
+  (the third `cross-spawn` advisory, and a new `glob` advisory under `exceljs`). The merge clears both advisories this
+  branch targeted, but a low one published after this branch's checks covers 11.0.8, so `minimatch` stays on the list
+  at low:
+
+| Entry | Advisory | Fixed in | Needs | Here |
+|---|---|---|---|---|
+| `minimatch` 11.0.8 (under `typescript-estree`) | [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) low, published 2026-12-04 21:52 UTC: a `__proto__` key in the `options` object poisons minimatch's shared matcher cache, so later calls with the same pattern can change case-sensitivity. Range `>=11.0.6 <=11.0.9`, so 11.0.1 was not affected | 11.0.10 | A caller that passes untrusted `options`, for example parsed JSON | Does not apply: `typescript-estree`'s only call passes the literal `{ dot: true }`, and in this config that call never runs (above) |
+
+Taking 11.0.8 still trades a high and a moderate advisory for a low one. 11.0.10 (2026-11-30) has the same
+dependencies and engines as 11.0.8, and is eligible under the 14-day rule from **2026-12-14 19:39 UTC**.
+
+Same worktree, Node and npm as above:
+
+| Check | phase-e (`a36e25a`) | Merged |
+|---|---|---|
+| `npm ci` | 632 packages | 632 packages |
+| `npm ls --all` | Exit 0 | Exit 0; the same tree apart from `minimatch` 11.0.8 |
+| `npm run lint` | Clean | Clean |
+| `npm run typecheck` | Clean, from a cold cache | Clean, from a cold cache |
+| `npm test` | 245 files: 3,228 passed, 1 skipped. The first run hit the 5-second limit on 2 slow tests (6.9 s and 5.2 s) while the machine was busy; both files pass on their own, and a second full run passed | Same, on the first run |
+| `npm run build` | Compiled (Turbopack) | Compiled from an empty `.next`. Identical route table; the 19 static media and CSS files are byte-identical |
+| `check:scan-bundle` | Passes | Passes |
+| `npm audit` | 9: 1 critical, 1 high (`minimatch`), 7 moderate | 9: 1 critical (`cross-spawn`), 7 moderate (`uuid`, `exceljs`, and the `glob` chain: `glob`, `archiver-utils`, `archiver`, `zip-stream`, `rimraf`), **1 low (`minimatch`, GHSA-3924)** |
+
 ### Follow-ups
 
 - **`cross-spawn` 7.1.2 from 2026-12-13 03:57 UTC.** It is in range and lockfile-only (`eslint` asks `^7.0.6`): one
-  entry, with no `overrides` left behind. `npm audit` then drops to the 2 `uuid`/`exceljs` entries. Afterwards, run
-  `npx eslint --env-info` on Windows: it runs `npm.cmd` through `cross-spawn`.
-- **Joining phase-e.** This branch changes one lockfile entry and appends this section. If E5A also appends to this
-  file, the merge shows a conflict at the end of it: keep both sections in date order.
+  entry, with no `overrides` left behind. Afterwards, run `npx eslint --env-info` on Windows: it runs `npm.cmd` through
+  `cross-spawn`.
+- **`minimatch` 11.0.10 from 2026-12-14 19:39 UTC.** It clears GHSA-3924-r96c-gp9w. It is in range (`typescript-estree`
+  asks `^11.0.1`) and has the same dependencies as 11.0.8, so it is one lockfile entry. Both updates can go in one
+  change after 2026-12-14 19:39 UTC; `npm audit` then keeps only the `exceljs` entries (`uuid`, and the `glob` chain
+  E5A recorded).
 - **`exceljs` / `uuid`.** Revisit when `exceljs` releases a version on `uuid` ≥ 11.1.1.

@@ -1901,3 +1901,37 @@ The database only, as for E4B: no batch ran on Production, and nothing was promo
 ### Next command
 
 - **Stop before E5B:** E5B starts only when the operator runs it, never automatically.
+
+## Lint advisories (2026-12-04 to 2026-12-07, done)
+
+E4B left four development-only `npm audit` entries for a separate triage. It ran on the side branch `fix/lint-advisories-2026-12` while E5A was in progress, and joined phase-e after E5A closed. The full record is the 2026-12-04 `minimatch` entry in [DEPENDENCY_ADVISORIES.md](../DEPENDENCY_ADVISORIES.md).
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-04 | The triage prompt: the 14-day rule, the smallest change, a side worktree, no push, and no merge while E5A runs | Pasted by the operator |
+| 2026-12-04 | The plan | The approval card |
+| 2026-12-04 | Merging into phase-e once E5A is finished | "Yes, after E5A" |
+
+### What changed
+
+- **`package-lock.json`, one entry:** the `minimatch` under `@typescript-eslint/typescript-estree` goes from 11.0.1 to 11.0.8 (published 2026-11-11). This clears GHSA-cf2h-pxjq-68xw (high) and GHSA-c859-jr93-m5j4 (moderate), neither of which applied here. `package.json` is unchanged. Only lint uses this copy, so the website does not change. A low advisory published after the triage, GHSA-3924-r96c-gp9w (11.0.6 to 11.0.9), covers 11.0.8; it does not apply either, and its fix 11.0.10 is eligible from 2026-12-14 19:39 UTC.
+- **Not changed:**
+  - `cross-spawn` 7.0.6, under `eslint`: three Windows-only advisories, none of which applies. Its fix, 7.1.2, is eligible under the 14-day rule from 2026-12-13 03:57 UTC. 7.1.1 is skipped because it breaks `npm.cmd` and `npx.cmd`, which ESLint spawns.
+  - The `exceljs` entries (`uuid`, and the `glob` chain E5A recorded): no fixed `exceljs` exists.
+- **Commits:** `67686d2` (the change and its ledger entry), the merge `9440fd7`, and this record.
+
+### Gates (2026-12-07)
+
+On the merged tree, against phase-e at `a36e25a`: lint and typecheck are clean; `npm test` passes 245 files (3,228 tests, 1 skipped); the build's route table and its 19 static media and CSS files are identical; `check:scan-bundle` passes. `npm audit` stays at 9, with `minimatch` down from high to low. The table is in the ledger entry.
+
+### Open, operator-pending
+
+1. **Not pushed.** phase-e is three commits ahead of `origin`: `67686d2`, the merge and this record.
+2. **`cross-spawn` 7.1.2 from 2026-12-13 03:57 UTC, and `minimatch` 11.0.10 from 2026-12-14 19:39 UTC:** one lockfile entry each, so one small change after the later date; then `npx eslint --env-info` on Windows.
+3. **The side branch and its worktree** (`mulemark-worktrees\lint-advisories`) can be deleted once phase-e is pushed.
+
+### Next command
+
+- **Stop:** E5B starts only when the operator runs it, never automatically.
