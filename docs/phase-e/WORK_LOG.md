@@ -1896,7 +1896,7 @@ The database only, as for E4B: no batch ran on Production, and nothing was promo
 1. **The encrypted Production database password** stays until Phase E's Production database work is finished; then `production-db.ps1 forget` deletes it (the operator's own instruction).
 2. **A Production promotion** carries the E5A screens to `mulemark.io`: the operator's call, and needed before a real customer's launch.
 3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
-4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited; deleting a released machine also removes its codes and scan history (archiving is the safe path).
+4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited (fixed in the repository by 0045, not yet applied: "`activity_log` append-only" below); deleting a released machine also removes its codes and scan history (archiving is the safe path).
 
 ### Next command
 
@@ -1931,6 +1931,66 @@ On the merged tree, against phase-e at `a36e25a`: lint and typecheck are clean; 
 1. **Not pushed.** phase-e is three commits ahead of `origin`: `67686d2`, the merge and this record.
 2. **`cross-spawn` 7.1.2 from 2026-12-13 03:57 UTC, and `minimatch` 11.0.10 from 2026-12-14 19:39 UTC:** one lockfile entry each, so one small change after the later date; then `npx eslint --env-info` on Windows.
 3. **The side branch and its worktree** (`mulemark-worktrees\lint-advisories`) can be deleted once phase-e is pushed.
+
+### Next command
+
+- **Stop:** E5B starts only when the operator runs it, never automatically.
+
+## `activity_log` append-only (2026-12-07; in the repository, 0045 not applied)
+
+E5A found that any signed-in member of an organization, staff included, could edit and delete that organization's `activity_log` lines (E5A, "Open, operator-pending" item 4). Migration 0045 makes the table append-only for members. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("Activity log (migration 0045)"), and the ledger's 0045 row has the verify queries.
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-07 | The prompt: a migration 0045 that keeps today's reads and inserts and makes the lines append-only for signed-in users; a survey of every reader and writer and of the Phase E tools; security tests; the docs; nothing applied to staging or Production, and no push | Pasted by the operator |
+| 2026-12-07 | The platform owner keeps edit and delete; only members lose them | "Owner may edit and delete" |
+| 2026-12-07 | A signed-in line must name the caller as its actor, and the database sets its id and time; service-role writes are unchanged | "Also stop forged rows (Recommended)" |
+| 2026-12-07 | The plan | The approval card |
+
+### What changed
+
+- **Migration `0045_activity_log_append_only.sql`** (SHA-256 `1e6ca04b70a5a14860778ac388980d18742a067a570d4e0289d3f2ff9b7bd87a`):
+  - 0001's `activity_log_rw` (one policy for every command) gives way to four policies for `authenticated`: `activity_log_select` (unchanged), `activity_log_insert` (own organization, the owner any; the line must name the caller's own profile), and owner-only `activity_log_update` and `activity_log_delete`;
+  - privileges, in a local-parity block: all revoked from `anon` and `authenticated`, then SELECT, UPDATE, DELETE and INSERT on the six content columns only to `authenticated`, so the database sets `id` and `created_at`. A member's edit or delete changes 0 rows without an error;
+  - no table, column, key, index, trigger (27) or data change; the service role, the table owner and the foreign-key actions are unchanged.
+- **Survey:** nothing in the app reads or writes the table, on phase-e or in `ef9808b`. The only writer is the onboarding batch's run lines (`lib/onboarding/batch/apply.ts`, service role, no actor); the only reader is the Phase E audit's count (service role). Archive, reset and restore work as the service role or `postgres`, and the local fixture inserts as `postgres`.
+- **Tooling:**
+  - `LOCAL_PARITY_MIGRATIONS` lists 0045, so the local harness re-applies its grants after its blanket grant;
+  - `FUNCTION_ONLY_MIGRATIONS` lists 0045, so packages under the 0044 graph `e19c4cec…`, including the Production rollback point `northridge-production-20261207T170255Z`, still restore directly;
+  - the graph was regenerated: `98663b2b…`, 28 tables, 45 migrations; only its migration list changed.
+- **Tests:**
+  - `tests/security/rls/activity-log.test.ts`, 8 tests: the catalog and privileges; reads; allowed and refused inserts as admin_a, staff_a, admin_b, the owner and anon; members' edits and deletes change nothing; the owner and the service role keep their powers;
+  - with 0001's policy put back on the local stack, 3 of them fail: the catalog, staff_a naming admin_a, and admin_a's edit;
+  - `local-stack.test.mjs` and `tenant-graph.test.mjs` were updated.
+- **Docs:** SECURITY_MODEL (a new section and the RLS exception), DATA_MODEL (`activity_log`), MIGRATION_LEDGER (the 0045 row: not applied), PRODUCTION_DEPLOYMENT_RUNBOOK (the §1 count; §3, how 0045 goes), DEMO_RECOVERY_RUNBOOK §4 (graph `98663b2b…`, compatible).
+- **Commits:** `e023485` (the change), then this record.
+
+### Differences from the plan
+
+1. **PRODUCTION_DEPLOYMENT_RUNBOOK too.** Its §1 count and its §3 state named 0001–0044 only; §3 now says how 0045 goes (no data preflight, the ledger's verify queries, no promotion tied to it).
+2. **Two migrations numbered 0045 for a moment.** A parallel session (stopping machine deletes from erasing tag codes and scans) created its own `0045_…` file two minutes after this one, and the local reset refused the duplicate version. The two sessions agreed that this change keeps 0045 and commits first, and that session's migration follows as 0046. Its uncommitted files were in the tree for the gates below; none is in these commits.
+3. **The graph test's last check.** A changed graph's compatible list used to hold only its own hash; now that the tracked graph ends in a policy-only migration, it holds two. The test now checks that none of the changed graph's other hashes is one the tracked graph accepts.
+
+### Gates (2026-12-07)
+
+| Check | Result |
+|---|---|
+| `test:security` | 15 files, 201 tests (193 before; 8 new) |
+| `test:phase-e-local` | 4 files, 73 tests (14.8 min, with lint, typecheck, the unit tests and the build running alongside): the Northridge, library, onboarding and launch rehearsals. The archive and restore round trip carries the fixture's activity line, and the onboarding CLI's applies and rollback write their run lines with the service role |
+| Tenant graph check | `phase-e:graph:local -- --check`: matches (`98663b2b…`: 28 tables, 45 migrations) |
+| Lint, typecheck | Pass (the only lint warning is in an untracked scratch file, as before) |
+| `npm test` | 246 files: 3,243 passed, 1 skipped (the parallel session's new test file included) |
+| Build | Passes |
+| The mutation check | With 0001's `activity_log_rw` put back on the local stack, 3 of the 8 new tests fail; a reset restores 0045 |
+| The commit `e023485` | 12 files, 0 carriage returns; the committed migration has the SHA-256 above; no credential and no Windows user path in the added lines |
+
+### Open, operator-pending
+
+1. **0045 on staging, then Production:** the operator's approval of its SHA-256 (`1e6ca04b…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No promotion is tied to it.
+2. **Not pushed.** phase-e is five commits ahead of `origin`: the lint advisories' three, and these two.
+3. **The other E5A finding** (deleting a released machine removes its codes and scans) is being fixed in a separate session; its migration is to be 0046.
 
 ### Next command
 
