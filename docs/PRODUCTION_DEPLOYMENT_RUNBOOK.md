@@ -52,15 +52,19 @@ Production; the examples use `db:production`.
 1. **The address.** Staging reads `PHASE_E_STAGING_DB_URL` from `.env.staging.local`. Production's address is kept
    **encrypted, not in a file** (since E5A, at the operator's request: no file is created and deleted for each rollout):
    - **Once**, and again only if the database password changes, the operator stores it with one line in their own
-     PowerShell window. It asks for the address without showing it and encrypts it to their Windows account (DPAPI):
-     `New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Mulemark" | Out-Null; Read-Host -AsSecureString "Paste the Production database address (it will not show), then press Enter" | ConvertFrom-SecureString | Set-Content "$env:LOCALAPPDATA\Mulemark\production-db-url.dpapi"`.
-     The address is the Production session-pooler connection string (port 5432, user `postgres.<ref>`;
-     percent-encode `@ / ? #` in the password).
+     PowerShell window. It asks for the Production database password without showing it and encrypts it to their
+     Windows account (DPAPI):
+     `New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Mulemark" | Out-Null; Read-Host -AsSecureString "Paste the Production database password (it will not show), then press Enter" | ConvertFrom-SecureString | Set-Content "$env:LOCALAPPDATA\Mulemark\production-db-url.dpapi"`.
+     The password alone is enough: the tool adds the Production session-pooler address (port 5432, user
+     `postgres.<ref>`) and percent-encodes it. The whole session-pooler connection string also works (then
+     percent-encode `@ / ? #` in its password).
    - Each Production step runs through the operator tool `%USERPROFILE%\Mulemark-Ops-Archive\operator-scripts\production-db.ps1`
      (outside Git; it prints nothing of the address). `status` checks the address with the guard below, without
      connecting. `run <command>` unlocks it into that one process's environment as `PHASE_E_PRODUCTION_DB_URL`, with
      `PHASE_E_PRODUCTION_DB_CA_FILE` set to the project's `prod-ca-2021.crt` (Supabase's root CA, gitignored), runs the
-     command and clears both, for example `production-db.ps1 run npm.cmd run db:production '--' list`. `db:production`
+     command and clears both, for example `production-db.ps1 run npm.cmd run db:production -- list`. Everything after
+     `run` is passed on as typed, npm's `--` and flags included; called with `&` inside PowerShell, quote it as `'--'`,
+     or PowerShell's own parser swallows it. `db:production`
      reads `.env.production-db.local` only if it exists, so nothing is written to disk. `forget` deletes the stored
      copy when the Production database work is finished.
    - **Without the tool**, the old way still works: `.env.production-db.local` in the project folder, created for the
@@ -88,9 +92,10 @@ Production; the examples use `db:production`.
    first. Then repeat steps 2–3. Never edit an applied migration — fix forward with a new migration.
 
 The tool exits with the CLI's own code, or 1 when a dump fails its checks. E4A's run, done with scratch versions of
-these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A"); E4B's, the tool's first real use, is under "E4B".
+these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A"); E4B's, the tool's first real use, is under "E4B"; E5A's, the
+first through the encrypted store, is under "E5A".
 
-Current state (2026-12-04): 0001–0043 are **operator-verified applied** on staging and Production
+Current state (2026-12-07): 0001–0044 are **operator-verified applied** on staging and Production
 (`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
 Production 2026-12-01 at 00:18 UTC, each after the read-only preflight in `docs/phase-e/CONTENT_LIBRARY.md` §8, and on
 Production after a manual dump). The E4A code was promoted only after that. **0043** (Engineering Phase E4B, the
@@ -106,7 +111,10 @@ hold, the stored-file reads the snapshot needs), the operator's approval of its 
 launch tables select-only, the new keys valid, the `public-assets` bucket not listable anonymously while a public photo
 link still loads. The tenant graph changes, so a fresh Northridge archive follows. The code Production serves
 (`ef9808b`) is compatible: with no holds, the gate changes nothing for it. On staging since 2026-12-07 (16:25 UTC):
-preflight CLEAN, post-check PASS, then the launch rehearsal (`docs/phase-e/WORK_LOG.md`, "E5A").
+preflight CLEAN, post-check PASS, then the launch rehearsal (`docs/phase-e/WORK_LOG.md`, "E5A"). On Production since
+2026-12-07 (17:00 UTC): preflight CLEAN, a verified manual dump, post-check PASS, the bucket check PASS (nothing
+listable anonymously, the public photo still loads), smoke and health as before, and the rollback archive
+`northridge-production-20261207T170255Z`. Production still serves `ef9808b`; the E5A screens need a promotion.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

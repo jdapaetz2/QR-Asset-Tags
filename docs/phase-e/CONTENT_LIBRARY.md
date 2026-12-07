@@ -194,9 +194,13 @@ app's servers.
   the showcase links and carries the library rows and both files in `library.json`. Both are in
   `%USERPROFILE%\Mulemark-Ops-Archive\e4a\`, with verified copies on the USB backup drive. Since 0043 (E4B) changed the
   graph, they restore into a copy reset to their own migrations (`DEMO_RECOVERY_RUNBOOK.md`).
-- **The rollback point since 0043** is `northridge-production-20261204T211734Z` (manifest `3a49bf72…`, 2026-12-04),
-  taken right after 0043; its `library.json` holds the 4 approved revisions and both files. It is in
-  `%USERPROFILE%\Mulemark-Ops-Archive\e4b\`, with a verified copy on the USB backup drive.
+- **The rollback point from 0043 to 0044** was `northridge-production-20261204T211734Z` (manifest `3a49bf72…`,
+  2026-12-04), taken right after 0043; its `library.json` holds the 4 approved revisions and both files. It is in
+  `%USERPROFILE%\Mulemark-Ops-Archive\e4b\`, with a verified copy on the USB backup drive. Since 0044 (E5A) changed
+  the graph, it restores into a copy reset to its own migrations (`DEMO_RECOVERY_RUNBOOK.md`).
+- **The rollback point since 0044** is `northridge-production-20261207T170255Z` (manifest `b91aab95…`, 2026-12-07),
+  taken right after 0044; its `library.json` again holds the 4 approved revisions and both files. It is in
+  `%USERPROFILE%\Mulemark-Ops-Archive\e5a\`, with a verified copy on the USB backup drive.
 - **Staging's library** keeps the E4A rehearsal's revision of `bigtex-owners-2020` (`f5416767…`), withdrawn, and its
   file. A repeat ingest of that entry on staging converges on the withdrawn revision, so hosting it there again needs a
   new manifest entry that supersedes it.

@@ -157,8 +157,9 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
     archived or restored). Packages taken under `89ad4454…` (0001–0043) restore the same way: into a copy reset to
     their own migrations, then migrated forward. A restore skips triggers, so a restored hold's flags could disagree
     with its triggers; the anonymous read backstop (G5) still hides a held machine.
-  - **The Production rollback point after 0044** is the package taken right after 0044 is applied on Production
-    (recorded in WORK_LOG "E5A" when it is taken).
+  - **The Production rollback point after 0044** is the package taken right after 0044 was applied on Production
+    (2026-12-07): `northridge-production-20261207T170255Z`, manifest `b91aab95…`, under `e19c4cec…`. It is in
+    `%USERPROFILE%\Mulemark-Ops-Archive\e5a\`, with a verified copy on the USB backup drive.
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).

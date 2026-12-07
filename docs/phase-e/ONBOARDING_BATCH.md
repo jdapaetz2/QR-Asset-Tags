@@ -171,8 +171,8 @@ an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW
 - **Rollback was a mistake:** `apply` the same approved plan again. It runs as a new version beside the rolled-back
   one: removed drafts are created again, and machines the rollback kept are left as the customer changed them.
 - **Archives:** 0043 and 0044 changed the tenant graph; older packages restore only into a copy reset to their own
-  migrations (DEMO_RECOVERY_RUNBOOK.md). The Production package taken right after 0043
-  (`northridge-production-20261204T211734Z`, 2026-12-04) is the rollback point until the package taken after 0044
-  replaces it.
+  migrations (DEMO_RECOVERY_RUNBOOK.md). The Production package taken right after 0044
+  (`northridge-production-20261207T170255Z`, 2026-12-07) is the rollback point; the one taken after 0043
+  (`northridge-production-20261204T211734Z`) now restores only into such a copy.
 - **Launch recovery** (a stopped release, a machine changed after approval, a withdrawn approval):
   [LAUNCH_APPROVAL.md §8](LAUNCH_APPROVAL.md#8-recovery).

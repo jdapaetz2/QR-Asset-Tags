@@ -1771,7 +1771,7 @@ The first real use of `npm run db:production` (PRODUCTION_DEPLOYMENT_RUNBOOK.md 
 
 - **Stop:** E5A starts only when the operator runs it, never automatically.
 
-## E5A — customer review, versioned approval and controlled go-live (2026-12-04, in progress)
+## E5A — customer review, versioned approval and controlled go-live (2026-12-04 to 2026-12-07, done; 0044 on staging and Production)
 
 A customer's Administrator checks a prepared version of their machines in the app, asks for changes once, and approves exactly what they saw by typing their name and title. Only then does the operator release it (pages go live, one code per machine that wants a tag) and make the tag files. Machines a batch creates are held by the database until that release. The model, commands and recovery are in [LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md); Josh's steps 8 to 11 are in [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md).
 
@@ -1786,6 +1786,8 @@ A customer's Administrator checks a prepared version of their machines in the ap
 | 2026-12-04 | The E5A plan | The approval card |
 | 2026-12-07 | 0044 on staging, by its SHA-256 (`25ca56f2…`) | The operator's message |
 | 2026-12-07 | No more creating and deleting the Production database file for each rollout ("create a temporary file and delete it once we're not pushing to production") | The operator's message; done as an encrypted store (difference 5) |
+| 2026-12-07 | The Production database password, stored once and encrypted | The operator, in their own PowerShell window |
+| 2026-12-07 | 0044 on Production, by its SHA-256 (`25ca56f2…`); to be used only after a clean preflight and a verified dump | The operator's message |
 
 ### What was built
 
@@ -1813,6 +1815,8 @@ A customer's Administrator checks a prepared version of their machines in the ap
    - The operator tool `%USERPROFILE%\Mulemark-Ops-Archive\operator-scripts\production-db.ps1` (outside Git) unlocks it for one command at a time and writes nothing to disk. It has three commands: `status` (the guard's check, no connection), `run <command>` and `forget`.
    - It was self-tested with a dummy address in a throwaway store: the guard's pass and refusals, no echo of the password, arguments passed intact, the variables cleared, and `forget`.
    - The runbooks say so (PRODUCTION_DEPLOYMENT §3, DEMO_RECOVERY, PRESENTER). The file still works as a fallback.
+   - **The operator stored the database password, not the whole address,** and `status` refused it ("not a valid connection URL"); nothing had connected. The tool now builds the address around a bare password: the Production project's session pooler (its host from the E4B logs), user `postgres.<ref>`, port 5432, the password percent-encoded. A dummy password with `@ / ? # % : ' !` in a throwaway store round-trips through the guard. The guard still checks the result, and the runbook's one line now asks for the password.
+   - **npm's `--` and flags pass through.** Started with `-File` from Git Bash, the tool's first version refused a bare `--` (its PowerShell parameter block binds every argument that starts with `-`); this stopped the first `list` before anything connected. The tool now reads its arguments verbatim. It was tested with a dummy store, from Git Bash and from PowerShell, through node and through an npm script (`-- plan --manifest=…` arrives intact).
 
 ### Gates (2026-12-04)
 
@@ -1866,14 +1870,31 @@ A customer's Administrator checks a prepared version of their machines in the ap
 
 - **Left on staging:** in the test organization, the 11 released fictional machines (public pages, 11 TEST codes), the 7 held ones, both versions, the approval and the history. The fictional Administrator's sign-in is gone.
 
-### Production rollout
+### Production rollout (2026-12-07)
 
-Pending: the operator stores the database address once (encrypted: difference 5); the read-only preflight; the manual dump; the operator's approval; apply; post-check; smoke and health; a fresh Northridge archive copied to USB.
+The database only, as for E4B: no batch ran on Production, and nothing was promoted. Every database step ran through the encrypted store (difference 5); no `.env.production-db.local` existed.
+
+| UTC | Step | Result |
+|---|---|---|
+| 16:52 | The operator stored the database password, encrypted | `status` refused it at first (the password alone, not a URL), then passed once the tool builds the address (difference 5): the Production session pooler, project `apeiswnkheiwrpvumder`, with the Supabase CA file |
+| 16:58 | Read-only preflight | CLEAN: no staging probe row; latest migrations 0043, 0042, 0041; 24 triggers, none unexpected; no 0044 object yet, and the objects it replaces present; 0 same-organization mismatches (pages, QR links); the backfill would hold 0 (no batch on Production); the migration role (`postgres`) can read the stored-file records. 3 organizations, 12 machines, 13 QR links |
+| 16:58 | `list`, `dry-run` | 0001–0043 on both sides, 0044 local only; the dry run listed only `0044_launch_approval.sql` |
+| 16:59 | Manual dump | `production-schema-20261207T165907Z.sql` (144,575 bytes, `daa21a91…`) and `production-data-20261207T165907Z.sql` (1,912,607 bytes, `92dcd3bd…`), in `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\`. Checked separately: the hashes match; the schema is 0043's (no launch table or gate); the data holds 3 organizations, 12 machines and 13 QR links, 2,761 rows in 26 tables (2,752 on 2026-12-04; the difference is scans). `pg_dump` gave its usual circular-key warnings for a data-only dump |
+| 17:00 | 0044 | A second dry run listed only 0044; the file still had the approved SHA-256, and the tree was clean at `d265727`. `push` applied it (17:00:28–17:00:31). Its notice: 0 batch drafts held, 0 left as they are |
+| 17:00 | Post-check (read-only) | PASS, as on staging. Latest 0044; 27 triggers, none unexpected. The six tables have RLS on, one read policy each and select-only grants. `pilot-1` current (body SHA-256 `1eeda9e1…`, 951 characters, the same as staging); 0 holds, versions and approvals. The function grants match staging's. G1 to G5 are in place: 2 same-organization keys valid, owner-only QR deletes, the governance rule, the coverage lock, `public-assets` readable by signed-in users only, and the read backstop |
+| 17:00 | The photo bucket, live (G4) | As an anonymous visitor, listing the bucket's root, Northridge's folder and a public photo's folder returns nothing (0, 0, 0; before 0044: 1, 1, 1). The service role still sees the photo. Its public link still loads: 200, `image/webp`, 28,026 bytes, as before. 9 public machines with a cover, as before |
+| 17:01 | `list`, `dry-run` | 0001–0044 on both sides; "Remote database is up to date." |
+| 17:01–17:02 | The live site, E4A code on the new schema | `smoke:production` 13 pass, 0 fail, 1 skipped (the scan check, never run on Production); health 5/5 on `mulemark.io` and on `qr-asset-tags.vercel.app`, whose conditional code `7gzt4aqc` still shows the unavailable notice. Both hosts serve `ef9808b` (`/api/version`, again at 17:05) |
+| 17:02–17:04 | **Rollback archive** | `northridge-production-20261207T170255Z`, verified, manifest `b91aab95…`, under the new graph `e19c4cec…` (28 tables). 11 assets, 11 documents, 12 tags, 1,310 scans, 179 submissions; the five launch tables and both ledger tables empty; 283 objects (49,534,390 bytes); 457 references, 0 missing; `library.json` holds the 4 approved revisions and the 2 files. Moved into `%USERPROFILE%\Mulemark-Ops-Archive\e5a\` and verified again there |
+| 17:05 | USB | The package is in `D:\Mulemark Backup\` and verifies on the drive; both dumps are in `D:\Mulemark Backup\e5a\db-dumps\`, and their hashes match |
+
+- **Logs:** `%USERPROFILE%\Mulemark-Ops-Archive\e5a\production-logs\` (00–17); none holds the address. The operator scripts are beside them in `operator-scripts\`.
+- **The archive summary** is `docs/phase-e/archives/northridge-production-20261207T170255Z.json`.
 
 ### Open, operator-pending
 
-1. **Approve 0044 on Production** by its SHA-256 (staging: approved and applied on 2026-12-07).
-2. **Store the Production database address once**, with one PowerShell line (difference 5). It stays, encrypted, until the Phase E Production database work is finished; then `forget` deletes it.
+1. **The encrypted Production database password** stays until Phase E's Production database work is finished; then `production-db.ps1 forget` deletes it (the operator's own instruction).
+2. **A Production promotion** carries the E5A screens to `mulemark.io`: the operator's call, and needed before a real customer's launch.
 3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
 4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited; deleting a released machine also removes its codes and scan history (archiving is the safe path).
 
