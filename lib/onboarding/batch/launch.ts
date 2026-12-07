@@ -87,7 +87,9 @@ export function excludedNote(excluded: LaunchExclusion[]): string {
 /**
  * Decide the launch version from the applied batch. A drafted machine is included only when it is still held, it has
  * no customer blocker, its model group's human review is recorded (`review --approve`), it has no row blocker left and
- * its machine checks pass; `exclude` leaves more out at the customer's request.
+ * its machine checks pass; `exclude` leaves more out at the customer's request. Each machine is named as it is now
+ * (`names`, from the organization snapshot), which is the name the version stores and the customer sees: a draft
+ * corrected after apply shows its new name; the plan's name is only the fallback.
  */
 export function buildLaunchVersion(input: {
   plan: BatchPlan;
@@ -97,6 +99,7 @@ export function buildLaunchVersion(input: {
   existing: ReadonlySet<string>;
   exclude: string[];
   tagOrder: TagOrder;
+  names?: ReadonlyMap<string, string>;
 }): LaunchVersionDraft {
   const { plan, ledger, checks, held, existing, tagOrder } = input;
   const exclude = new Set(input.exclude.map((c) => c.trim()).filter(Boolean));
@@ -158,7 +161,7 @@ export function buildLaunchVersion(input: {
     items.push({
       asset_id: a.target_id,
       code: a.code,
-      name: String(a.values.asset_name ?? a.code),
+      name: input.names?.get(a.target_id) ?? String(a.values.asset_name ?? a.code),
       group_key: model.model_key,
       state: warnings.length ? "READY_WITH_WARNINGS" : "READY",
       warnings,

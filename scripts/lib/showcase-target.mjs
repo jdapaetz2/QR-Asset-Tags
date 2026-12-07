@@ -89,8 +89,9 @@ export function productionDbConfig(env, { readFile = readFileSync } = {}) {
 }
 
 /**
- * The 24 triggers the migrations create (the same list as the runbook's operator query). E4A (0042) added the three
- * content-library guards: content_files_guard, content_revisions_guard, documents_content_link_guard.
+ * The 27 triggers the migrations create (the same list as the runbook's operator query). E4A (0042) added the three
+ * content-library guards: content_files_guard, content_revisions_guard, documents_content_link_guard. E5A (0044) added
+ * the three launch gates: assets_launch_gate, equipment_pages_launch_gate, qr_links_launch_gate.
  */
 export const EXPECTED_TRIGGERS = Object.freeze([
   "asset_rental_sessions_set_updated_at", "assets_enforce_template_org", "assets_launch_gate", "assets_set_updated_at",

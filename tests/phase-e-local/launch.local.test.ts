@@ -243,6 +243,8 @@ describe("a synthetic launch, from held drafts to tag files", () => {
   it("version 3: a wrong hash, an unticked box and a replay are refused; the approval records the wording; then it is withdrawn", async () => {
     expect((await onboard(["launch", company, `--root=${ROOT}`, `--operator=${OPERATOR}`, `--exclude=${leftOut.code}`])).status).toBe(0);
     const v3 = await latest(org);
+    // The operator's report names each machine as the version stores it: the machine renamed after version 2 shows its new name.
+    expect(readFileSync(path.join(batchDir, "check", "launch-v3.html"), "utf8")).toContain(" (renamed)");
     const approve = (over: Record<string, unknown> = {}) =>
       admin.client.rpc("launch_approve", { p_review_id: v3.id, p_content_sha256: v3.content_sha256, p_typed_name: "Synthetic Approver", p_typed_title: "Operations Manager", p_checked: true, ...over });
     expect(refusal(await approve({ p_content_sha256: "0".repeat(64) }))?.code).toBe("ML004");

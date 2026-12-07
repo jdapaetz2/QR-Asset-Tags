@@ -490,6 +490,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
         existing: new Set(after.assets.map((a) => a.id)),
         exclude: list(ctx, "exclude"),
         tagOrder: tagOrderFrom(cv),
+        names: new Map(after.assets.map((a) => [a.id, a.asset_name])),
       });
       for (const e of draft.excluded) ctx.log(`left out ${e.code}: ${e.why}`);
       if (!draft.items.length) throw new BatchRefusal("no machine is ready for a launch version yet (see the reasons above)");

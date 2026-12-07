@@ -74,7 +74,10 @@ function plan(assets: PlannedAsset[], models: PlannedModel[] = [model("bigtex.35
 const done = (item_key: string, result: Record<string, unknown> = {}): [string, LedgerItem] => [item_key, { item_key, kind: item_key.split(":")[0], status: "done", last_error: null, result }];
 const REVIEWED: [string, LedgerItem] = done("model:bigtex.35sa", { review: { reviewer: "Josh", at: "2026-12-04T10:00:00Z" } });
 
-function version(p: BatchPlan, opts: { ledger?: [string, LedgerItem][]; checks?: MachineCheck[]; held?: string[]; existing?: string[]; exclude?: string[]; order?: TagOrder } = {}): LaunchVersionDraft {
+function version(
+  p: BatchPlan,
+  opts: { ledger?: [string, LedgerItem][]; checks?: MachineCheck[]; held?: string[]; existing?: string[]; exclude?: string[]; order?: TagOrder; names?: [string, string][] } = {}
+): LaunchVersionDraft {
   const ids = p.assets.map((a) => a.target_id);
   return buildLaunchVersion({
     plan: p,
@@ -84,6 +87,7 @@ function version(p: BatchPlan, opts: { ledger?: [string, LedgerItem][]; checks?:
     existing: new Set(opts.existing ?? ids),
     exclude: opts.exclude ?? [],
     tagOrder: opts.order ?? ORDER,
+    ...(opts.names ? { names: new Map(opts.names) } : {}),
   });
 }
 
@@ -165,6 +169,17 @@ describe("buildLaunchVersion", () => {
 
   it("refuses an --exclude code that is not in the batch", () => {
     expect(() => version(plan([asset("00101")]), { exclude: ["00999"] })).toThrow(BatchRefusal);
+  });
+
+  it("names each machine as it is now: a draft corrected after apply shows its new name, as the version stores it", () => {
+    const p = plan([asset("00101"), asset("00102")]);
+    expect(version(p, { names: [["id-00102", "Trailer 00102 - Yard 2"]] }).items.map((i) => [i.code, i.name])).toEqual([
+      ["00101", "Trailer 00101"],
+      ["00102", "Trailer 00102 - Yard 2"],
+    ]);
+    expect(launchReportHtml({ company: "Synthetic Rentals", target: "local", label: "v2-00000000", previousLabel: null, draft: version(p, { names: [["id-00102", "Trailer 00102 - Yard 2"]] }), diff: [], generatedAt: "2026-12-07T00:00:00Z", reviewUrl: null, consoleUrl: null })).toContain(
+      "Trailer 00102 - Yard 2"
+    );
   });
 
   it("warns when new tags are wanted and the ship-to address is missing; carries the organization's warnings", () => {
