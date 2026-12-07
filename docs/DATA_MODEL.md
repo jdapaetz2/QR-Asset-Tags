@@ -157,6 +157,11 @@ Damage reports, support requests, return checklists, pre-use inspections.
 
 Public users may **insert** rows but never select/list them. Field shapes per form are in `submission_data_json`; see the form requirements in `docs/PROJECT_CONTEXT.md`.
 
+**History stays as written (migration 0047):** signed-in users, the platform owner included, change only `status`; a
+member adds only staff submissions, which the insert trigger (0028) attributes to them. Renters' submissions come from
+the public pages as `anon`, unchanged. The service role is unaffected (`docs/SECURITY_MODEL.md`, "History rows
+(migration 0047)").
+
 ### scan_events
 Basic scan analytics.
 
@@ -171,6 +176,9 @@ Basic scan analytics.
 | ip_hash | text | **hash or truncate — do not store raw IP** |
 | referrer | text | nullable |
 | device_type | text | derived |
+
+Added by the public scan page as `anon`. Since 0047 only the platform owner edits or adds a scan as a signed-in user;
+members read their organization's scans.
 
 ### activity_log
 Internal audit trail.
@@ -205,6 +213,11 @@ Added after the MVP baseline above. Authoritative column details + verify querie
 | `asset_rental_sessions` | 0014 | Rental sessions (outbound → renter → staff), auth-only |
 | `inspection_category_defaults` | 0025 | Org category → return-template default map (no anon) |
 | `inspection_templates` | 0026 | Versioned, immutable return-inspection templates + `get_asset_return_template` RPC |
+
+**Rentals and acknowledgements since 0047:** a renter acknowledgement is edited or added as a signed-in user only by
+the platform owner (the scan page adds them as `anon`). A member starts only an active rental in their own name (the
+database sets its id and times), changes only an active one (status, return time and returner, renter label,
+reference) and records a return in their own name (`docs/SECURITY_MODEL.md`, "History rows (migration 0047)").
 
 **New columns (existing tables)**
 

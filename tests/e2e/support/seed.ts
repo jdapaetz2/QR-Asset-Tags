@@ -190,8 +190,8 @@ export async function createRentedWithBaseline(): Promise<RentedAsset & { baseli
   return { ...rented, baselineId };
 }
 
-/** Look up a fixture profile id by email (for actor columns on seeded evidence rows). */
-async function profileIdByEmail(email: string): Promise<string> {
+/** Look up a fixture profile id by email (for actor columns on seeded evidence rows, and for checking them). */
+export async function profileIdByEmail(email: string): Promise<string> {
   const { data } = await admin().from("profiles").select("id").eq("email", email).maybeSingle();
   if (!data) throw new Error(`profileIdByEmail: no profile for ${email}`);
   return data.id as string;
@@ -432,6 +432,28 @@ export async function readAssetActiveSession(assetId: string): Promise<string | 
 export async function readSessionStartedAt(sessionId: string): Promise<string | null> {
   const { data } = await admin().from("asset_rental_sessions").select("started_at").eq("id", sessionId).maybeSingle();
   return (data?.started_at as string | null) ?? null;
+}
+
+export type RentalSessionRow = {
+  id: string;
+  status: string;
+  started_at: string;
+  returned_at: string | null;
+  created_by_profile_id: string | null;
+  returned_by_profile_id: string | null;
+  renter_label: string | null;
+  rental_reference: string | null;
+};
+
+/** Every rental session on an asset, oldest first (service role): who started and closed each, and when. */
+export async function readRentalSessions(assetId: string): Promise<RentalSessionRow[]> {
+  const { data, error } = await admin()
+    .from("asset_rental_sessions")
+    .select("id, status, started_at, returned_at, created_by_profile_id, returned_by_profile_id, renter_label, rental_reference")
+    .eq("asset_id", assetId)
+    .order("started_at", { ascending: true });
+  if (error) throw new Error(`readRentalSessions: ${error.message}`);
+  return (data ?? []) as RentalSessionRow[];
 }
 
 /** Read a rental session's status + the asset's active pointer (staff workflow assertions). */

@@ -96,7 +96,8 @@ Automated browser coverage, by persona directory under `tests/e2e/`:
   enabled → CSV), settings/team reachability + wordmark + "Return checklist" terminology.
 - **staff/** (org A) — nav omits Settings + every admin route 302s to `/dashboard`; outbound inspection's
   three session states (create / attach / blocked) verified via a service read; staff return closes the
-  rental and frees the asset.
+  rental and frees the asset; **Mark rented** then **Mark returned** from the Assets list, each recorded in the
+  staff member's own name (migration 0047).
 - **owner/** — org list + subnav, always-available owner export CSV, the customer-export toggle control,
   QR code-alias creation, and a customer bounced off `/owner`.
 - **cross-tenant/** — an org-B customer sees no org-A record through any admin URL, an org-B export never

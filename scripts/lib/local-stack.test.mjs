@@ -93,8 +93,10 @@ describe("grant parity", () => {
     // 0035 (tag request columns), 0042 (the content library tables) and 0043 (the onboarding batch ledger) are
     // service-role only. 0044 (launch approval) takes every write away, the service role's included, and re-applies its
     // function grants (the blanket service-role grant above would otherwise let it approve). 0045 (activity_log) leaves
-    // members read and insert, the insert on the content columns only (the database sets id and created_at).
-    expect(blocks).toHaveLength(5);
+    // members read and insert, the insert on the content columns only (the database sets id and created_at). 0047 (history
+    // rows) lets signed-in users change only a submission's status and a rental's return fields, and start a rental with
+    // the six columns the app sends.
+    expect(blocks).toHaveLength(6);
     for (const block of blocks) expect(block.startsWith("-- local-parity:begin")).toBe(true);
     expect(blocks[1]).toMatch(/revoke all on public\.content_files from anon, authenticated;/);
     expect(blocks[1]).toMatch(/revoke all on public\.content_revisions from anon, authenticated;/);
@@ -111,6 +113,16 @@ describe("grant parity", () => {
       /grant insert \(organization_id, actor_user_id, action, entity_type, entity_id, metadata_json\)\s+on public\.activity_log to authenticated;/
     );
     expect(blocks[4]).not.toMatch(/service_role/);
+    expect(blocks[5]).toContain("revoke update on public.form_submissions from authenticated;");
+    expect(blocks[5]).toContain("grant update (status) on public.form_submissions to authenticated;");
+    expect(blocks[5]).toContain("revoke insert, update on public.asset_rental_sessions from authenticated;");
+    expect(blocks[5]).toMatch(
+      /grant insert \(organization_id, asset_id, status, rental_reference, renter_label, created_by_profile_id\)\s+on public\.asset_rental_sessions to authenticated;/
+    );
+    expect(blocks[5]).toMatch(
+      /grant update \(status, returned_at, returned_by_profile_id, renter_label, rental_reference\)\s+on public\.asset_rental_sessions to authenticated;/
+    );
+    expect(blocks[5]).not.toMatch(/anon|service_role/);
   });
 });
 

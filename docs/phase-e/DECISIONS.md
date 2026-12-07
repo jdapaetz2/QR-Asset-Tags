@@ -114,3 +114,23 @@ Design and commands: [LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md).
    then, Production's dashboard shows "Could not delete the asset." when the database refuses.
 
 Design: [SECURITY_MODEL.md](../SECURITY_MODEL.md), "Machine deletion and history (migration 0046)".
+
+## 7. A machine's history (decided 2026-12-07)
+
+1. **Scans and renter acknowledgements:** the platform owner keeps editing them through the API; members can't edit
+   them, and only the public pages add them.
+2. **Submissions and rentals:** members still triage a submission's status, start a rental in their own name, fill its
+   label and reference, and close it in their own name. Nobody, the owner included, rewrites a submission's details or
+   a rental's machine, creator or times through the API; such a correction goes through the service role, because a
+   column rule can't single out the owner without a new trigger.
+3. **Made-up history stops:** a member can't add a scan, an acknowledgement or a "renter" report, or start a rental
+   that is already returned, backdated or in someone else's name. A member's own submissions are recorded as staff
+   ones, in their name, as the outbound and return flows already were.
+4. **Unchanged:** reads, the public pages, deletes (§6), and the service role and `postgres` tools (the seeders, the
+   onboarding batch, the Phase E archive, restore and reset tools).
+5. **Restrictive policies and column privileges, not a trigger**, for the reasons in §6.5: the tools' trigger check and
+   the tenant graph stay as they are, and archives from before 0047 still restore.
+6. **Rollout:** after 0046: the operator's approval of 0047 by its SHA-256, staging, then Production after a manual
+   dump. No promotion is needed: the code Production serves already makes only the writes 0047 allows.
+
+Design: [SECURITY_MODEL.md](../SECURITY_MODEL.md), "History rows (migration 0047)".

@@ -161,7 +161,7 @@ Nothing in this queue is automated: no order, payment or message is sent by Mule
 | The invite link expired | Owner console › Users › the same email: a fresh link replaces the old one |
 | A wrong batch, before release | E4B `rollback` (held drafts the batch created and nobody touched are removed; the version history stays) |
 | A machine released by mistake | Make it private or archive it in the app (archiving keeps its codes and scan history). It can't be deleted in the app: a released machine has a code, and since 0046 only the owner deletes a machine with history |
-| Archives | 0044 changed the tenant graph; packages from before it restore only into a copy reset to their own migrations ([DEMO_RECOVERY_RUNBOOK.md](DEMO_RECOVERY_RUNBOOK.md)). 0045 and 0046 change only its migration list, so packages taken from 0044 on restore directly |
+| Archives | 0044 changed the tenant graph; packages from before it restore only into a copy reset to their own migrations ([DEMO_RECOVERY_RUNBOOK.md](DEMO_RECOVERY_RUNBOOK.md)). 0045, 0046 and 0047 change only its migration list, so packages taken from 0044 on restore directly |
 
 ## 9. Error codes
 

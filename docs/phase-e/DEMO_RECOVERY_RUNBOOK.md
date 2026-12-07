@@ -174,6 +174,13 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
     packages under `98663b2b…` and `e19c4cec…`, the Production rollback point after 0044 included, restore directly.
     The restore, the reset and the onboarding rollback delete as `postgres` or the service role, which the new rules do
     not limit. A package taken with this code on a target still at 0044 or 0045 is recorded under `e8935c3f…`.
+  - **0047 (a machine's history stays as written, 2026-12-07; in the repository, not yet applied) changed only the
+    graph's migration list**, to `e715b962…`: seven restrictive rules and column privileges on the four history tables,
+    none of which the graph records; no table, column, key, check, index or trigger changes (still 27 triggers). It
+    follows 0045 and 0046 in `FUNCTION_ONLY_MIGRATIONS`, so packages under `e8935c3f…`, `98663b2b…` and `e19c4cec…`,
+    the Production rollback point after 0044 included, restore directly. The restore, the reset and the onboarding batch
+    write as `postgres` or the service role, which the new rules and privileges do not limit. A package taken with this
+    code on a target still at 0044, 0045 or 0046 is recorded under `e715b962…`.
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).

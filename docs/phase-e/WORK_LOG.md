@@ -2062,8 +2062,75 @@ E5A found that any signed-in member of an organization, staff included, could de
 
 1. **0046 on staging, then Production, after 0045:** the operator's approval of its SHA-256 (`91a98577…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No fresh archive is needed.
 2. **A Production promotion** carries the admin-only delete and the new wording to `mulemark.io`. Until then, once 0046 is applied, Production's dashboard says "Could not delete the asset." when the database refuses.
-3. **Not pushed.** phase-e is one commit ahead of `origin`: this one. The lint advisories' and `activity_log` commits were pushed on 2026-12-07 (`a36e25a..c2153b8`); pushing this one needs the operator's own approval.
-4. **Found, not fixed:** members can still edit scans, renter acknowledgements and the content of submissions through the API. It is the same kind of gap as `activity_log` was, and is offered as a separate task.
+3. **Not pushed.** This commit and 0047's ("History rows guard", below) are ahead of `origin`. The lint advisories' and `activity_log` commits were pushed on 2026-12-07 (`a36e25a..c2153b8`); pushing these needs the operator's own approval.
+4. **Found here, fixed in the repository by 0047:** members could still edit scans, renter acknowledgements and the content of submissions through the API, the same kind of gap as `activity_log` was. "History rows guard", below; not applied yet.
+
+### Next command
+
+- **Stop:** E5B starts only when the operator runs it, never automatically.
+
+## History rows guard (2026-12-07; in the repository, 0047 not applied)
+
+Building 0046 showed that any signed-in member of an organization, staff included, could still use the API to rewrite a machine's history (a scan, a renter's acknowledgement, a renter's report, a rental) or add history that never happened ("Machine deletion guard", "Open, operator-pending" item 4). Migration 0047 keeps that history as written: only the platform owner edits or adds a scan or an acknowledgement as a signed-in user; submissions change only their status, and a member adds only staff ones, in their own name; a member starts a rental only as an active one in their own name, changes only an active one and returns it in their own name. The app needed no change. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("History rows (migration 0047)"), the decisions are [DECISIONS.md](DECISIONS.md) §7, and the ledger's 0047 row has the verify queries.
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-07 | Plan the fix for 0046's open item 4 in this session | The wrap-up button "Yes, plan it here" |
+| 2026-12-07 | The owner keeps editing scans and acknowledgements through the API; submission details and rental history stay fixed for everyone | The operator's answer "Yes, owner keeps edit" |
+| 2026-12-07 | Also stop made-up rows: scans, acknowledgements, "renter" reports and rentals a member types in | The operator's answer "Yes, stop forged rows" |
+| 2026-12-07 | The plan: restrictive policies and column privileges, no trigger and no app change; security tests, an E2E spec, the docs; one local commit, not pushed; nothing applied to staging or Production | The approval card |
+
+### What changed
+
+- **Migration `0047_history_rows_guard.sql`** (SHA-256 `df57028a802b899df51f86638dbf79a1be52ed7c8017b0345a233791eaedc854`):
+  - scans and acknowledgements: restrictive `*_update_owner_only` and `*_insert_owner_only` rules, so only the platform owner edits or adds one as a signed-in user. The public pages still add them as anon;
+  - submissions: `authenticated` updates only `status` (a column privilege), and `form_submissions_insert_staff_only` lets a member add only a staff submission, which the 0028 trigger attributes to them;
+  - rentals: `authenticated` inserts only the six columns the app sends, so the database sets the id and times, and updates only the return fields, the renter label and the reference. `asset_rental_sessions_insert_own`: a member's new rental is active and names them as its creator. `asset_rental_sessions_update_open`: members change only an active rental, and a return names the caller;
+  - the privileges sit in a local-parity block. No table, column, key, check, index, trigger (27) or data change; reads, anon's inserts, deletes (0046), the service role, `postgres` and the foreign-key actions are unchanged.
+- **Survey:** the signed-in writes are status triage (`lib/submissions/actions.ts`), **Mark rented** and **Mark returned** (`lib/rentals/actions.ts`) and the SECURITY INVOKER functions `mark_return_and_resolve`, `complete_staff_return` and `start_outbound_rental`; all of them fit. Scans, acknowledgements and renters' submissions come only from the public pages, through the anon client that never carries a session (`lib/supabase/public.ts`), so a signed-in visitor still records them. Every other writer (the seeders, the onboarding batch, the Phase E tools, the presenter reset, test clean-up) is the service role or `postgres`. The code Production serves (`ef9808b`) makes the same writes, so no promotion is tied to 0047.
+- **App:** no change.
+- **Tooling:** `LOCAL_PARITY_MIGRATIONS` and `FUNCTION_ONLY_MIGRATIONS` list 0047. The graph was regenerated: `e715b962…`, 28 tables, 47 migrations; only its migration list changed, so packages under `e8935c3f…`, `98663b2b…` and `e19c4cec…`, the Production rollback point `northridge-production-20261207T170255Z` included, still restore directly. `EXPECTED_TRIGGERS` stays 27.
+- **Tests:**
+  - `tests/security/rls/history-rows.test.ts`, 13 tests, on machines of its own:
+    - members' edits of a scan, an acknowledgement or a returned rental change 0 rows and leave them intact; the owner's change 1;
+    - members and the owner change a submission's status, but not its words, contact details, photos, form type, origin, author, rental link, time, machine or template (42501, row intact);
+    - nobody changes a rental's start, machine, creator, organization or record time; a return naming someone else is refused; the renter label still changes on an active rental, and the owner corrects a returned one;
+    - members can't add a scan, an acknowledgement, a renter-origin submission or a rental that is returned, backdated, has a return time or names someone else; anon and the owner still add scans, acknowledgements and submissions; a member's staff submission names them even when it names someone else;
+    - the app's own start and close, `start_outbound_rental`, then `complete_staff_return`, and `mark_return_and_resolve` as staff; the service role edits anything;
+    - the seven rules and the column privileges in the catalog;
+  - `scripts/lib/local-stack.test.mjs` (the sixth parity block) and `tenant-graph.test.mjs` (four compatible hashes);
+  - E2E: `tests/e2e/staff/rental-session.spec.ts` (new, `@critical`): staff mark a machine rented from the Assets list, then returned, each recorded in their own name. The seed helpers gain `readRentalSessions()` and export `profileIdByEmail()`.
+- **Docs:** SECURITY_MODEL (a new section; the 0032 and 0046 notes), DATA_MODEL, MIGRATION_LEDGER (the 0047 row: not applied), PRODUCTION_DEPLOYMENT_RUNBOOK (the §1 count; §3, how 0047 goes), SECURITY_TESTING, E2E_TESTING, DEMO_RECOVERY_RUNBOOK §4, LAUNCH_APPROVAL (the archives line) and DECISIONS §7; in this log, 0046's open items 3 and 4.
+- **Commit:** one, the change with this record.
+
+### Differences from the plan
+
+1. **Two machines for the three flows.** `complete_staff_return` closes the rental that `start_outbound_rental` opened, so `mark_return_and_resolve` runs on a second machine with its own active rental and a renter's return.
+2. **More refusals checked than planned:** a rental's organization and record time, and a new rental carrying a return time.
+3. **Two more docs:** E2E_TESTING (the staff specs) and LAUNCH_APPROVAL (its archives line) name 0047.
+
+### Gates (2026-12-07)
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | Pass (the only lint warning is in the untracked scratch file `qa-artifacts/focus-gap/playwright.config.ts`, as before) |
+| `npm test` | 246 files: 3,243 passed, 1 skipped (the new parity and graph checks sit in existing tests) |
+| Build | Passes |
+| `verify:production-config` | 0 failures, migrations 0001–0047 contiguous; 3 warnings about local environment values, as before |
+| `test:security` | 17 files, 235 tests (222 before; 13 new) |
+| Tenant graph check | `phase-e:graph:local -- --check`: matches (`e715b962…`: 28 tables, 47 migrations) |
+| `test:phase-e-local` | 4 files, 73 tests (12.5 min) with 0047 applied: the Northridge, library, onboarding and launch rehearsals, their archive and restore round trips under the new graph included |
+| `test:phase-e-showcase-local` | 1 file, 13 tests (2.9 min); the showcase completes a staff return and resolves it as a signed-in Administrator |
+| E2E | 127 tests: 119 passed, 8 skipped (3.7 min; 118 and 8 at 0046, plus the new spec), no retries. `tests/e2e/staff/` included: outbound creates, attaches and is blocked; the new rental spec; both staff returns |
+| The mutation check | With the seven 0047 rules dropped and the table-level grants put back (0047 taken out of the local parity list for the run), 9 of the 13 new tests fail; the 4 that pass are the legitimate writes (the app's close, the outbound and return functions, mark returned and resolve, the service role). With the parity list restored (byte-identical) and the database reset, all 13 pass |
+| The commit | 19 files, 0 carriage returns; the committed migration has the SHA-256 above; no credential and no Windows user path in the added lines |
+
+### Open, operator-pending
+
+1. **0047 on staging, then Production, after 0045 and 0046:** the operator's approval of its SHA-256 (`df57028a…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No promotion and no fresh archive are needed.
+2. **Not pushed.** phase-e is two commits ahead of `origin`: 0046's (`a255920`) and this one. Pushing needs the operator's own approval.
 
 ### Next command
 

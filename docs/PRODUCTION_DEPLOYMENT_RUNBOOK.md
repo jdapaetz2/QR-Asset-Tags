@@ -14,7 +14,7 @@ secrets, or changes DNS automatically.
 1. `git fetch && git status` — confirm the intended **branch + commit** and a clean tree.
 2. `nvm use` (Node 22).
 3. `npm ci`.
-4. `npm run verify:production-config` — static config check (var names, migrations 0001–0046 contiguous, Node version,
+4. `npm run verify:production-config` — static config check (var names, migrations 0001–0047 contiguous, Node version,
    server-only boundaries). Must be green.
 5. `npm run lint && npm run typecheck && npm test && npm run build` — all must pass.
 
@@ -146,6 +146,20 @@ submissions, documents or page, and shows "Could not delete the asset." when the
 a machine with a renter acknowledgement, rental session or tag request). The phase-e asset page (delete for
 Administrators only, with the reason when an asset must be archived) needs a promotion. The tenant graph changes only
 in its migration list, so the rollback archive after 0044 stays valid.
+
+**0047** (a machine's history stays as written; `docs/SECURITY_MODEL.md`, "History rows (migration 0047)") is in the
+repository only (2026-12-07) and goes after 0046, on the operator's approval of its own SHA-256 (the ledger's 0047
+row). Like 0045 and 0046 it has no data preflight, since it changes no table, key, trigger or row:
+- `list` and `dry-run`, which must show only 0047 pending (or 0046 and 0047, or all three, if approved together);
+- the manual dump (Production only);
+- `push`;
+- the ledger row's verify queries: seven restrictive rules, `status` the only submission column signed-in users
+  update, no `started_at` on a signed-in rental insert, the returner still settable;
+- the trigger check, which stays at 27.
+
+No code needs a promotion for it: the code Production serves (`ef9808b`) and phase-e write the same columns as a
+signed-in user (status triage, **Mark rented**, **Mark returned**, the outbound and return functions), all of which fit.
+The tenant graph changes only in its migration list, so the rollback archive after 0044 stays valid.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

@@ -137,7 +137,8 @@ customer write policies were pure org-membership checks. 0032 adds:
 **Untouched by design:** `assets`, `asset_rental_sessions`, `form_submissions`, and storage — the staff outbound/return
 RPCs (`start_outbound_rental`, `complete_staff_return`) are **SECURITY INVOKER**, so staff INSERT/UPDATE rights on
 those tables are load-bearing. (0046 later limited DELETE on `assets`, `asset_rental_sessions` and `form_submissions`;
-INSERT and UPDATE are unchanged.)
+0047 narrowed INSERT and UPDATE on the last two to the columns and rows the app and these functions write, and they
+still work: "History rows (migration 0047)".)
 
 **Server layer (independent of the DB):** every administrative server action now calls `requireCustomerAdmin(OrgId)`.
 Next server actions are independently invocable POST endpoints, so an admin-only *page* is not a guard for the action
@@ -320,12 +321,59 @@ security never applies to a cascade (found in Engineering Phase E5A). Since 0046
   history. No table, column, key, check, unique index or trigger (the catalog stays 27); `scan_events_asset_id_idx`
   serves the check and the cascade.
 - **Known limits:** row level security is checked before the row is locked, so a history row written in the same instant
-  as an Administrator's delete of a machine that has none can go with it. Members can still **edit** scans, renter
-  acknowledgements and submission content through the API; that is not fixed here.
+  as an Administrator's delete of a machine that has none can go with it. Editing scans, renter
+  acknowledgements, submissions and rentals through the API is limited by 0047 ("History rows", below).
 - **Tests:** `tests/security/rls/asset-delete.test.ts` (who deletes which machine, each kind of history, the owner, the
   service role, an organization's deletion, archive and restore, direct history-row deletes, the history check, the
   catalog), `tests/security/rls/launch.test.ts` (staff get 0 rows on a held machine; Administrators still meet the
   gate), `lib/assets/delete-actions.test.ts`, `lib/assets/list.test.ts`, `tests/e2e/admin/asset-lifecycle.spec.ts`.
+
+## History rows (migration 0047)
+
+Until 0047, `scan_events`, `asset_acknowledgements`, `form_submissions` and `asset_rental_sessions` each had one policy
+for every command (0001, 0013, 0014) and every table privilege, so any signed-in member of an organization, staff
+included, could use the API to rewrite its history: a scan, a renter's acknowledgement, the words, contact details,
+photos, origin, author, time or rental link of a renter's report, a rental's start, machine, creator or returner. They
+could also reopen a closed rental, or add history that never happened: scans, acknowledgements, a "renter" report typed
+in by a member, a backdated or already-returned rental (found while building 0046). Since 0047 **a machine's history
+stays as written**:
+
+- **Scans and renter acknowledgements:** only the platform owner edits or adds one as a signed-in user
+  (`scan_events_update_owner_only`, `scan_events_insert_owner_only` and the two `asset_acknowledgements_*_owner_only`
+  rules, restrictive), by the operator's decision of 2026-12-07. The scan page and the acknowledgement form write as
+  `anon` through a client that never carries the visitor's session (`lib/supabase/public.ts`), so they are unchanged,
+  for signed-in visitors too.
+- **Submissions:** signed-in users, the owner included, change only `status` (triage; a column privilege). A member
+  adds only a staff submission (`form_submissions_insert_staff_only`, restrictive), which the insert trigger (0028)
+  attributes to the caller, as the outbound and return flows already did; a "renter" report typed in by a member is
+  refused, while the owner may still add one. Insert columns stay open, because those flows send their own id and
+  capture time.
+- **Rentals:** signed-in users insert only `organization_id`, `asset_id`, `status`, `rental_reference`, `renter_label`
+  and `created_by_profile_id`, so the id and the start, return and record times come from the database, and update only
+  `status`, `returned_at`, `returned_by_profile_id`, `renter_label` and `rental_reference`. A member's new rental must be
+  active and name the caller as its creator (`asset_rental_sessions_insert_own`); only an active rental changes, so a
+  returned or cancelled one is closed to members, and a return must name the caller as returner
+  (`asset_rental_sessions_update_open`). Both rules are restrictive and let the owner through, within the same columns.
+- **What a refusal looks like:** an edit of a protected column is an error (42501, permission denied); a member's edit
+  of a scan, an acknowledgement or a closed rental changes 0 rows without an error; a member's refused insert, and a
+  return naming someone else, are row level security errors. No screen offers any of these.
+- **Unchanged:** reads; `anon`'s insert policies; deletes (0046); the service role and `postgres` (the seeders, the
+  Phase E archive, restore and reset tools, the presenter reset, test clean-up), which bypass row level security and
+  keep every privilege; foreign-key actions. No table, column, key, check, index or trigger (the catalog stays 27).
+  Nothing in the app changed: status triage (`lib/submissions/actions.ts`), **Mark rented** and **Mark returned**
+  (`lib/rentals/actions.ts`) and the SECURITY INVOKER functions `mark_return_and_resolve`, `complete_staff_return` and
+  `start_outbound_rental` already write only these columns, and so does the code serving Production (`ef9808b`).
+- **Known limits:** members still set a submission's status freely, fill or change the label and reference of an
+  active rental, and close it as returned or cancelled. A staff submission still carries the id and capture time its
+  device sent, so a member can still choose that time; the submission is attributed to them. The owner, too, can't
+  change a submission's details or a rental's machine, creator or times through the API: a column privilege can't
+  single out one user without a trigger, so those corrections go through the service role.
+- **Local parity:** the column privileges sit in a `local-parity` block, re-applied after the local harness's blanket
+  grant (`scripts/lib/local-stack.mjs`).
+- **Tests:** `tests/security/rls/history-rows.test.ts` (members' edits and inserts refused with the rows intact, the
+  owner's powers, the public pages' inserts, the app's own writes, the three functions as staff, the service role, the
+  catalog and column privileges), `tests/e2e/staff/rental-session.spec.ts` (**Mark rented**, then **Mark returned**,
+  from the Assets list).
 
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 
