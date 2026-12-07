@@ -584,3 +584,85 @@ against packages already in the tree:
 Unchanged from E4B: `minimatch` 11.0.1 (lint) and `uuid` 8.3.2 / `exceljs` (does not apply). Nothing is fixed in E5A:
 the only `npm audit fix` for the `exceljs` chain is a semver-major move to `exceljs` 3.4.0. Revisit it with the `uuid`
 entry when `exceljs` moves.
+
+---
+
+## 2026-12-04 — `minimatch` 11.0.1 → 11.0.8 (lint); `cross-spawn` waits until 2026-12-13
+
+| | |
+|---|---|
+| Branch | `fix/lint-advisories-2026-12`, cut from `phase-e/showcase-onboarding` at `36e51df` (worktree `mulemark-worktrees\lint-advisories`). Not pushed and not merged: E5A is in progress on phase-e, and the operator decides when this joins it |
+| Change | `package-lock.json` only, 1 entry. `package.json` unchanged (`typescript-estree` asks for `minimatch ^11.0.1`) |
+| Status | **Ready for review.** Lint-only: the build does not run lint, so no release is needed and the website does not change. `cross-spawn` stays at 7.0.6 until its fix is two weeks old, on 2026-12-13 |
+
+### Why
+
+The E4B entry above left 4 `npm audit` entries for a separate triage. At 19:52 UTC the same day, GitHub published a
+third `cross-spawn` advisory, so this triage covers 6 advisories in 4 entries. All of them are in development tools,
+and none applies here.
+
+| Entry | Advisory | Fixed in | Needs | Here |
+|---|---|---|---|---|
+| `cross-spawn` 7.0.6 (under `eslint` 9.39.4, `^7.0.6`) | [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) critical: command injection when spawning batch files | 7.1.0 | Windows, and untrusted text in the arguments of a command that runs through `cmd.exe` | Does not apply (below) |
+| | [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh) high: argument injection via backslashes before a double quote | 7.1.0 | The same | Does not apply |
+| | [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) high: command injection when the command is not a plain program name or path | 7.1.1 | The same, with a command written with quotes or spaces, or a `PATHEXT` in `options.env` | Does not apply |
+| `minimatch` 11.0.1 (under `@typescript-eslint/typescript-estree` 8.73.0) | [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw) high: quadratic compile time for long wildcard patterns (a regression in 11.0.0) | 11.0.7 | Compiling a very long attacker-supplied pattern | Does not apply. **Fixed here** |
+| | [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) moderate: `minimatch.escape()` output matches more or less than the literal input (`>=7.4.0 <=11.0.7`) | 11.0.8 | Passing untrusted text through `escape()` | Does not apply. **Fixed here** |
+| `uuid` 8.3.2 / `exceljs` 4.4.0 | GHSA-w5hq-g745-h8pq moderate | — | See the 2026-11-27 entry | Unchanged |
+
+- **`cross-spawn`.** ESLint calls it only for `--init`, `--mcp`, `--inspect-config` and `--env-info`. Each runs `npm` or
+  `npx` by plain name with ESLint's own arguments; `--inspect-config` adds only the path of the developer's own config
+  file and its folder. `npm run lint` runs plain `eslint`, which spawns nothing. The repository never imports
+  `cross-spawn`.
+- **`minimatch` 11.** `typescript-estree` calls it in one place, to match
+  `parserOptions.projectService.allowDefaultProject` patterns, and never calls `escape()`. Neither `eslint.config.mjs`
+  nor `eslint-config-next` sets `projectService`, so that call never runs. The other copies in the tree, 3.1.5 under
+  ESLint and 5.1.9 under `readdir-glob`, are below both ranges.
+- **Not visible to `npm audit`.** Next 16.4.5 bundles its own older `cross-spawn` (`next/dist/compiled/cross-spawn`,
+  with the escaping from before 7.0.4). Only Next's command-line tooling uses it (`next info`, `next upgrade`,
+  `next test`, TypeScript setup and type checking), with Next's own arguments, never the deployed app. Vercel builds on
+  Linux, where these Windows-only advisories do not apply. It changes only with a Next release.
+
+### Version choice
+
+| Package | Was | Now | Published | Age on 2026-12-04 | Notes |
+|---|---|---|---|---|---|
+| `minimatch` (under `typescript-estree`, `^11.0.1`) | 11.0.1 | **11.0.8** | 2026-11-11 | 23 days | The lowest release that clears both advisories: 11.0.7 (2026-11-10) fixes only GHSA-cf2h. Its dependencies are already met in the tree: `@isaacs/nonrecursive-glob-match` 1.1.0 and the nested `brace-expansion` 5.0.12 |
+| `cross-spawn` (`eslint` asks `^7.0.6`) | 7.0.6 | **unchanged** | — | — | Target **7.1.2** (2026-11-29 03:57 UTC), eligible from **2026-12-13 03:57 UTC**. 7.1.1 (2026-11-28) is the first that clears all three, but 7.1.0 and 7.1.1 start a batch file found on `PATH` with the current directory in `%~dp0` (fixed in 7.1.2). `npm.cmd` and `npx.cmd` find `node.exe` and their own scripts through `%~dp0`, and they are what ESLint spawns. 7.1.x has 7.0.6's dependencies, so this will be one lockfile entry. 8.0.0 is out of range (an ES module, Node ≥ 22.13) |
+| `exceljs` / `uuid` | 4.4.0 / 8.3.2 | **unchanged** | — | — | 4.4.0 (2023-10-19) is still the latest release. The only later publish, `4.4.1-prerelease.0` (2024-12-20), still asks for `uuid ^8.3.0` |
+
+- **How:**
+  1. A temporary scoped `overrides` entry, `"@typescript-eslint/typescript-estree": { "minimatch": "11.0.8" }`, next to
+     the `@napi-rs/canvas` one.
+  2. `npm install --before=2026-11-20T00:00:00Z`, so nothing younger than 14 days could come in. npm changed 1 package.
+  3. `package.json` restored byte for byte.
+- **Lockfile diff against `36e51df`:** 0 added, 0 removed, 1 changed:
+  `node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch` 11.0.1 → 11.0.8 (published 2026-11-11
+  09:50 UTC). Besides `version`, `resolved` and `integrity`, its `@isaacs/nonrecursive-glob-match` range moves from
+  `^1.0.1` to `^1.1.0` (met by the 1.1.0 already in the tree), and its `engines` from `18 || 20 || >=22` to
+  `20 || >=22`. Nothing else moved this time.
+
+### Verification
+
+In the worktree, on Node 24.16.0 and npm 12.0.2 (outside the Node 22 baseline). The build used CI's placeholder public
+env; the worktree holds no `.env*` file except the tracked `.env.local.example`, which Next does not load.
+
+| Check | Baseline (`36e51df`) | After |
+|---|---|---|
+| `npm ci` | 632 packages | 632 packages, from an empty `node_modules` |
+| `npm install` after `package.json` was restored, and again after a fresh `npm ci` | — | Up to date; both package files unchanged |
+| `npm ls --all` | Exit 0 | Exit 0; the same tree apart from `minimatch` 11.0.8 |
+| `npm run lint` | Clean | Clean |
+| `npm run typecheck` | Clean | Clean, also from a cold cache |
+| `npm test` | 239 files: 3,166 passed, 1 skipped | Same |
+| `npm run build` | Compiled (Turbopack) | Compiled from an empty `.next`. Identical route table; the 17 static media files and 2 CSS files are byte-identical |
+| `npm audit` | 4: 1 critical, 1 high, 2 moderate | **3**: 1 critical (`cross-spawn`), 2 moderate (`uuid`, `exceljs`) |
+
+### Follow-ups
+
+- **`cross-spawn` 7.1.2 from 2026-12-13 03:57 UTC.** It is in range and lockfile-only (`eslint` asks `^7.0.6`): one
+  entry, with no `overrides` left behind. `npm audit` then drops to the 2 `uuid`/`exceljs` entries. Afterwards, run
+  `npx eslint --env-info` on Windows: it runs `npm.cmd` through `cross-spawn`.
+- **Joining phase-e.** This branch changes one lockfile entry and appends this section. If E5A also appends to this
+  file, the merge shows a conflict at the end of it: keep both sections in date order.
+- **`exceljs` / `uuid`.** Revisit when `exceljs` releases a version on `uuid` ≥ 11.1.1.
