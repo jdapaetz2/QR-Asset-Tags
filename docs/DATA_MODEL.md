@@ -169,14 +169,19 @@ Internal audit trail.
 
 | Field | Type | Notes |
 |---|---|---|
-| id | uuid (pk) | |
-| organization_id | uuid | FK → organizations |
-| actor_user_id | uuid | FK → profiles/auth |
+| id | uuid (pk) | set by the database for signed-in writers (0045) |
+| organization_id | uuid | FK → organizations (on delete cascade) |
+| actor_user_id | uuid | FK → profiles (on delete set null); a signed-in writer must name themselves (0045); the onboarding batch's run lines (service role) leave it empty |
 | action | text | |
 | entity_type | text | |
 | entity_id | uuid | |
 | metadata_json | jsonb | |
-| created_at | timestamptz | |
+| created_at | timestamptz | set by the database for signed-in writers (0045) |
+
+**Append-only for members (migration 0045):** members read their organization's lines and add new ones, but never
+edit or delete a line; the platform owner reads every organization's lines and can still edit and delete them. The
+service role (the onboarding batch, the Phase E tools) is unchanged. Rules and tests: `docs/SECURITY_MODEL.md`,
+"Activity log (migration 0045)".
 
 ## Schema additions since MVP (migrations 0008–0031)
 

@@ -92,8 +92,9 @@ describe("grant parity", () => {
     const blocks = localParityBlocks(REPO);
     // 0035 (tag request columns), 0042 (the content library tables) and 0043 (the onboarding batch ledger) are
     // service-role only. 0044 (launch approval) takes every write away, the service role's included, and re-applies its
-    // function grants (the blanket service-role grant above would otherwise let it approve).
-    expect(blocks).toHaveLength(4);
+    // function grants (the blanket service-role grant above would otherwise let it approve). 0045 (activity_log) leaves
+    // members read and insert, the insert on the content columns only (the database sets id and created_at).
+    expect(blocks).toHaveLength(5);
     for (const block of blocks) expect(block.startsWith("-- local-parity:begin")).toBe(true);
     expect(blocks[1]).toMatch(/revoke all on public\.content_files from anon, authenticated;/);
     expect(blocks[1]).toMatch(/revoke all on public\.content_revisions from anon, authenticated;/);
@@ -104,6 +105,12 @@ describe("grant parity", () => {
       expect(blocks[3]).toContain(`grant select on public.${t} to authenticated, service_role;`);
     }
     expect(blocks[3]).toMatch(/revoke execute on function public\.launch_approve\([^)]*\) from public, anon, service_role;/);
+    expect(blocks[4]).toContain("revoke all on public.activity_log from anon, authenticated;");
+    expect(blocks[4]).toContain("grant select, update, delete on public.activity_log to authenticated;");
+    expect(blocks[4]).toMatch(
+      /grant insert \(organization_id, actor_user_id, action, entity_type, entity_id, metadata_json\)\s+on public\.activity_log to authenticated;/
+    );
+    expect(blocks[4]).not.toMatch(/service_role/);
   });
 });
 

@@ -160,6 +160,13 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
   - **The Production rollback point after 0044** is the package taken right after 0044 was applied on Production
     (2026-12-07): `northridge-production-20261207T170255Z`, manifest `b91aab95…`, under `e19c4cec…`. It is in
     `%USERPROFILE%\Mulemark-Ops-Archive\e5a\`, with a verified copy on the USB backup drive.
+  - **0045 (`activity_log` append-only, 2026-12-07; in the repository, not yet applied to staging or Production)
+    changed only the graph's migration list**, to `98663b2b…`: it swaps one policy for four and re-grants
+    privileges, which the graph does not record; no table, column, key, index or trigger changes. It is listed in
+    `FUNCTION_ONLY_MIGRATIONS`, so packages under `e19c4cec…`, the Production rollback point after 0044 included,
+    restore directly. A restore runs as the table owner, which the new policies do not limit. An archive records the
+    tracked graph, and its table-and-column check passes on a target still at 0044, so a package taken there with
+    this code is recorded under `98663b2b…`.
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).

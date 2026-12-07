@@ -23,6 +23,8 @@ Every tenant-scoped table (`assets`, `qr_links`, `equipment_pages`, `documents`,
 - Authenticated non-owner users may read/write rows only where `organization_id` matches their own profile's organization.
 - `platform_owner` policies bypass the org match (a role check in the policy) so the owner can operate across organizations.
 - A request for another organization's data returns zero rows / is rejected by the policy — denial happens in Postgres, not in application code.
+- **Exception, `activity_log` (migration 0045):** members may read and add lines but never edit or delete them; only
+  the platform owner edits or deletes. See "Activity log (migration 0045)".
 
 RLS is enabled on all tenant tables before any data is loaded. No table relies solely on application-layer filtering.
 
@@ -263,6 +265,33 @@ Design and commands: `docs/phase-e/LAUNCH_APPROVAL.md`.
 - **Tests:** `tests/security/rls/launch.test.ts` (roles, no direct writes, the gate per role, the backstop, G1–G3),
   `tests/security/storage.test.ts` (G4), `tests/phase-e-local/launch.local.test.ts`, `tests/e2e/launch/`,
   `lib/launch/*.test.ts`.
+
+## Activity log (migration 0045)
+
+`activity_log` is the internal audit trail. Until 0045 it had one policy for every command (`activity_log_rw`, 0001),
+so any signed-in member of an organization, staff included, could edit or delete its lines and add lines naming
+someone else or carrying any time (found in Engineering Phase E5A). Since 0045 it is **append-only for members**:
+
+- **Read:** members (Administrators and staff) read their own organization's lines; the platform owner reads every
+  organization's (`activity_log_select`, unchanged).
+- **Add:** members add lines to their own organization, the owner to any, and every signed-in line must name the
+  caller's own profile as `actor_user_id` (`activity_log_insert`). `authenticated` may insert only the content columns
+  (`organization_id`, `actor_user_id`, `action`, `entity_type`, `entity_id`, `metadata_json`), so the database sets
+  `id` and `created_at`: no backdated line, no chosen id, no upsert onto an existing line.
+- **Edit and delete:** the platform owner only (`activity_log_update`, `activity_log_delete`), by the operator's
+  decision of 2026-12-07; members can no longer edit or delete any line, their own included. Because the owner keeps
+  the table grant, a member's attempt is refused by the policies: it changes 0 rows without an error.
+- **anon:** no policy and, since 0045, no privilege at all. `TRUNCATE`, `REFERENCES` and `TRIGGER` (hosted default
+  privileges) are revoked from both `anon` and `authenticated`.
+- **Unchanged:** the service role and the table owner. The onboarding batch writes its run lines with the service role
+  and no actor; the Phase E audit, archive, reset and restore tools read and write as the service role or `postgres`.
+  Foreign-key actions run as the table owner, so deleting an organization still removes its lines and deleting a
+  profile still clears `actor_user_id`. No app screen reads or writes the table.
+- **Local parity:** the grants sit in a `local-parity` block, re-applied after the local harness's blanket grant
+  (`scripts/lib/local-stack.mjs`).
+- **Tests:** `tests/security/rls/activity-log.test.ts` (catalog and privileges; reads, inserts and refusals for
+  admin_a, staff_a, admin_b, the owner and anon; members' edits and deletes change nothing; the owner and the service
+  role keep their powers).
 
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 

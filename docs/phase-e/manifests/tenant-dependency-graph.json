@@ -45,7 +45,8 @@
     "0041_demo_organization_flag",
     "0042_content_library",
     "0043_onboarding_batches",
-    "0044_launch_approval"
+    "0044_launch_approval",
+    "0045_activity_log_append_only"
   ],
   "classes": {
     "activity_log": {
@@ -5216,5 +5217,5 @@
       ]
     }
   },
-  "graph_sha256": "e19c4cecc4bdd09f03efa30407ce2bb9eba562aee16d8b422f4ba4d8a4d65bc8"
+  "graph_sha256": "98663b2b9f2ad4071a1eb8bf6b3e63e80773d2330fb3f639ca5fa7da577eb8ef"
 }

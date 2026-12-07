@@ -31,15 +31,21 @@ const col = (name, nullable = false) => ({ name, nullable });
 const catalog = (tables) => ({ tables });
 
 describe("the tracked graph", () => {
-  it("keeps archives taken before the reviewed function-only migrations restorable, and nothing else (E2C, E4A)", () => {
+  it("keeps archives taken before the reviewed function-only migrations restorable, and nothing else (E2C, E4A, 0045)", () => {
     const shas = compatibleGraphShas(GRAPH);
     expect(shas[0]).toBe(GRAPH.graph_sha256);
+    // 0045 changes only activity_log's policies and grants, which the graph does not record, so packages taken under the
+    // E5A graph (0001–0044, e19c4cec…, including the Production rollback point northridge-production-20261207T170255Z)
+    // still restore directly.
+    expect(GRAPH.migrations.at(-1)).toBe("0045_activity_log_append_only");
+    expect(shas).toEqual([GRAPH.graph_sha256, "e19c4cecc4bdd09f03efa30407ce2bb9eba562aee16d8b422f4ba4d8a4d65bc8"]);
     // E4A: 0042 adds tables and a column, so it is not function-only. Archives taken under 0001–0039 (f90f1d97…, E1 and
     // E2B) or 0001–0041 (f4425744…, E2C, including the 2026-11-23 Production package) no longer restore directly: they
-    // restore into a copy reset to their own migrations, then migrated forward (DEMO_RECOVERY_RUNBOOK.md).
-    expect(shas).toEqual([GRAPH.graph_sha256]);
+    // restore into a copy reset to their own migrations, then migrated forward (DEMO_RECOVERY_RUNBOOK.md). The same
+    // holds for 0043 (89ad4454…, E4B) and 0044, which add tables.
     expect(shas).not.toContain("f90f1d97894199a1dbc3535a231c6a35f25ba87736a3d2cf0f6763c98500e065");
     expect(shas).not.toContain("f4425744b6796f3d33c84e68faaf44428e231ce092a8ae5fd9106a08ce4639ff");
+    expect(shas).not.toContain("89ad44548ad4082fbb8305cddcbee4bee3426ea1673ded4ce6b548624fd414ea");
     // The rule itself: under a graph ending in the function-only 0040 and 0041, the hashes before each are accepted,
     // computed exactly as schema-graph.mjs does.
     const sha = (body) => createHash("sha256").update(JSON.stringify(body)).digest("hex");
@@ -52,9 +58,12 @@ describe("the tracked graph", () => {
       sha({ ...body, migrations: upTo41.slice(0, -1) }),
       sha({ ...body, migrations: upTo41.slice(0, -2) }),
     ]);
-    // Any other change (a table, a column) gives a hash no archive may claim.
+    // Any other change (a table, a column) gives hashes no archive may claim: the ones computed for a changed graph
+    // (here one, for its trailing function-only 0045) are hashes of the changed body, never the tracked graph's.
     const changed = { ...GRAPH, tables: { ...GRAPH.tables, extra: { columns: [] } } };
-    expect(compatibleGraphShas(changed).slice(1)).toEqual([]);
+    const changedShas = compatibleGraphShas(changed).slice(1);
+    expect(changedShas).toHaveLength(1);
+    for (const s of changedShas) expect(shas).not.toContain(s);
   });
 
   it("is internally consistent: graph_sha256 covers the body", () => {

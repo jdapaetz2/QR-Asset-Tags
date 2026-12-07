@@ -14,7 +14,7 @@ secrets, or changes DNS automatically.
 1. `git fetch && git status` — confirm the intended **branch + commit** and a clean tree.
 2. `nvm use` (Node 22).
 3. `npm ci`.
-4. `npm run verify:production-config` — static config check (var names, migrations 0001–0044 contiguous, Node version,
+4. `npm run verify:production-config` — static config check (var names, migrations 0001–0045 contiguous, Node version,
    server-only boundaries). Must be green.
 5. `npm run lint && npm run typecheck && npm test && npm run build` — all must pass.
 
@@ -115,6 +115,21 @@ preflight CLEAN, post-check PASS, then the launch rehearsal (`docs/phase-e/WORK_
 2026-12-07 (17:00 UTC): preflight CLEAN, a verified manual dump, post-check PASS, the bucket check PASS (nothing
 listable anonymously, the public photo still loads), smoke and health as before, and the rollback archive
 `northridge-production-20261207T170255Z`. Production still serves `ef9808b`; the E5A screens need a promotion.
+
+**0045** (`activity_log` append-only; `docs/SECURITY_MODEL.md`, "Activity log (migration 0045)") is in the repository
+only (2026-12-07). Staging and Production stay at 0001–0044 until the operator approves its SHA-256 (the ledger's 0045
+row); until then `list` shows 0045 as local only. It goes the same way as 0044 but has no data preflight, since it
+changes no table, key, trigger or row:
+- `list` and `dry-run`, which must show only 0045 pending;
+- the manual dump (Production only);
+- `push`;
+- the ledger row's verify queries: four policies, no table-level INSERT for `authenticated` and none on `created_at`,
+  nothing for `anon`;
+- the trigger check, which stays at 27.
+
+No code needs 0045: neither `ef9808b` nor phase-e reads or writes the table as a signed-in user, so no promotion is
+tied to it. The tenant graph changes only in its migration list, so the rollback archive after 0044 stays valid
+(`docs/phase-e/DEMO_RECOVERY_RUNBOOK.md` §4).
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as
