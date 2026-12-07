@@ -508,10 +508,13 @@ describe("the gate — a held machine stays off the public site, for every role"
   });
 
   it("members of the organization cannot delete it", async () => {
-    for (const who of ["admin_a", "staff_a"] as const) {
-      const { error } = await clients[who].from("assets").delete().eq("id", HELD[0]);
-      expect(error?.code, `${who} delete`).toBe("MH001");
-    }
+    // An Administrator reaches the gate (MH001); staff never do, because only Administrators delete a machine at all
+    // (0046), which the database answers with 0 rows rather than an error.
+    const admin = await clients.admin_a.from("assets").delete().eq("id", HELD[0]);
+    expect(admin.error?.code, "admin_a delete").toBe("MH001");
+    const staff = await clients.staff_a.from("assets").delete({ count: "exact" }).eq("id", HELD[0]);
+    expect(staff.error?.message ?? null, "staff_a delete").toBeNull();
+    expect(staff.count, "staff_a delete").toBe(0);
     expect(await assetRow(HELD[0])).toBeDefined();
   });
 

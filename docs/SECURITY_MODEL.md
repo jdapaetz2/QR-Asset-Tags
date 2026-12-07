@@ -12,7 +12,7 @@ The system must support multi-tenant organization isolation from the first migra
 
 **Customer admin** (`customer_admin`) — full access scoped to a single organization: manage org profile, assets, equipment pages, documents, QR links, and review that org's submissions.
 
-**Customer staff** (`customer_staff`) — same org scope as customer admin, for the limited day-to-day loop. **The admin/staff split is now defined and route-enforced** (Wave 3N.1): configuration surfaces (Settings, Users, Export, Tag requests, Templates, Import) require `customer_admin` server-side via `requireCustomerAdminOrgId`, while operational surfaces (Dashboard, Assets + detail, Submissions, Rentals, Analytics, and the staff scan workflow) allow both roles. Navigation visibility matches these guards. **The same split is now enforced independently at the database** (Phase A3.1, migration 0032 — applied): administrative write policies require `is_current_org_admin()`, so a `customer_staff` cannot write organization config, tag requests, or templates via direct PostgREST. See "Role enforcement at the database" below.
+**Customer staff** (`customer_staff`) — same org scope as customer admin, for the limited day-to-day loop. **The admin/staff split is now defined and route-enforced** (Wave 3N.1): configuration surfaces (Settings, Users, Export, Tag requests, Templates, Import) require `customer_admin` server-side via `requireCustomerAdminOrgId`, while operational surfaces (Dashboard, Assets + detail, Submissions, Rentals, Analytics, and the staff scan workflow) allow both roles. Navigation visibility matches these guards. **The same split is now enforced independently at the database** (Phase A3.1, migration 0032 — applied): administrative write policies require `is_current_org_admin()`, so a `customer_staff` cannot write organization config, tag requests, or templates via direct PostgREST. See "Role enforcement at the database" below. **One operational exception (migration 0046):** permanently deleting an asset is `customer_admin` only, and only for an asset with no history; staff archive instead. See "Machine deletion and history" below.
 
 **Public scanner** — anonymous, no auth. Read-only access to published public content; insert-only access to form submissions and their media.
 
@@ -136,7 +136,8 @@ customer write policies were pure org-membership checks. 0032 adds:
 
 **Untouched by design:** `assets`, `asset_rental_sessions`, `form_submissions`, and storage — the staff outbound/return
 RPCs (`start_outbound_rental`, `complete_staff_return`) are **SECURITY INVOKER**, so staff INSERT/UPDATE rights on
-those tables are load-bearing.
+those tables are load-bearing. (0046 later limited DELETE on `assets`, `asset_rental_sessions` and `form_submissions`;
+INSERT and UPDATE are unchanged.)
 
 **Server layer (independent of the DB):** every administrative server action now calls `requireCustomerAdmin(OrgId)`.
 Next server actions are independently invocable POST endpoints, so an admin-only *page* is not a guard for the action
@@ -292,6 +293,39 @@ someone else or carrying any time (found in Engineering Phase E5A). Since 0045 i
 - **Tests:** `tests/security/rls/activity-log.test.ts` (catalog and privileges; reads, inserts and refusals for
   admin_a, staff_a, admin_b, the owner and anon; members' edits and deletes change nothing; the owner and the service
   role keep their powers).
+
+## Machine deletion and history (migration 0046)
+
+Every table that records a machine's history references it with `on delete cascade`. Until 0046, `assets_rw` (0001)
+let any signed-in member of an organization, staff included, delete a machine through the API, and that one delete
+removed its QR rows (the printed codes stop resolving), scans, submissions, renter acknowledgements, rental sessions
+and tag-request lines, with its page and documents. 0044's G2 kept direct QR-row deletes for the owner, but row level
+security never applies to a cascade (found in Engineering Phase E5A). Since 0046 **deleting never erases history**:
+
+- **Who deletes a machine:** the platform owner, or an active Administrator of its organization
+  (`assets_delete_admin_only`, restrictive). Staff read, add, edit, archive and restore machines as before.
+- **Which machines:** an Administrator deletes only a machine with no history (`assets_delete_without_history`,
+  restrictive): no QR row of any status, scan, submission, renter acknowledgement, rental session of any status or
+  tag-request line in its organization. Scans are matched by machine, so a tag the owner moved to another machine still
+  counts. The check is `asset_has_history(machine, organization)` (SECURITY DEFINER, `search_path` locked, execute
+  revoked from `anon`); for a caller outside that organization it answers `true`, so it reveals nothing about another
+  company's machines. The owner deletes any machine. Everything else is archived (0009), which keeps it all.
+- **History rows:** only the platform owner deletes a single scan, submission, renter acknowledgement or rental session
+  directly (restrictive owner-only delete rules, as G2 did for QR rows). Members still read and add them as before.
+- **What a refusal looks like:** 0 rows and no error. The dashboard checks first and says why: only Administrators see
+  **Delete permanently**, and only for an asset with no history, documents or page (`lib/assets/delete-actions.ts`,
+  `requireCustomerAdmin()`); otherwise "This asset has … Archive it instead to keep its history."
+- **Unchanged:** the service role and `postgres` (the onboarding batch rollback, the Phase E archive, restore and
+  reset tools, test clean-up) and foreign-key actions, so deleting an organization still removes its machines and their
+  history. No table, column, key, check, unique index or trigger (the catalog stays 27); `scan_events_asset_id_idx`
+  serves the check and the cascade.
+- **Known limits:** row level security is checked before the row is locked, so a history row written in the same instant
+  as an Administrator's delete of a machine that has none can go with it. Members can still **edit** scans, renter
+  acknowledgements and submission content through the API; that is not fixed here.
+- **Tests:** `tests/security/rls/asset-delete.test.ts` (who deletes which machine, each kind of history, the owner, the
+  service role, an organization's deletion, archive and restore, direct history-row deletes, the history check, the
+  catalog), `tests/security/rls/launch.test.ts` (staff get 0 rows on a held machine; Administrators still meet the
+  gate), `lib/assets/delete-actions.test.ts`, `lib/assets/list.test.ts`, `tests/e2e/admin/asset-lifecycle.spec.ts`.
 
 ## Known security gaps (Phase A1 record — status updated in A3.1)
 

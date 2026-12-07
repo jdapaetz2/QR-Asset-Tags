@@ -40,7 +40,7 @@ tests/security/
     fixtures.ts      service-role SETUP/TEARDOWN only: builds the fixture graph + signed-in clients
     global-setup.ts  Vitest globalSetup — guard, grant parity, seed (runs once)
     assertions.ts    behavioral RLS assertions (insert-denied / rows / no-rows / unchanged / changed)
-  rls/               org+profiles, config tables, operational tables
+  rls/               org+profiles, config tables, operational tables, machine deletion (asset-delete, 0046)
   rpc.test.ts        RPC role/org boundaries (behavioral)
   catalog.test.ts    migration application + object existence + RPC execute grants (via pg)
   storage.test.ts    storage-object policies (submissions / documents / public-assets)
@@ -80,6 +80,7 @@ migration, guarded by the same loopback check.
 | `profiles.role`/`organization_id`/`status` self-escalation (0032 trigger) | ✅ | ✅ | |
 | Commercial/export-flag protection (0015/0016/0019) | ✅ | | |
 | Disabled profile / suspended org lockout (0018/0019) | ✅ | | |
+| Deleting a machine keeps its history (0046): Administrators only, machines with no history only; owner-only deletes of single history rows; `asset_has_history` | ✅ (`rls/asset-delete.test.ts`) | ✅ (`lib/assets/delete-actions.test.ts`, role enforcement) | |
 | RPC role/org boundaries + anon execute revoked | ✅ | | |
 | Storage: submissions / documents / public-assets policies | ✅ | | |
 | Public rate limiter (A4): grant boundary, burst/abuse denial, key isolation, no raw IP | ✅ | ✅ (policy) | |

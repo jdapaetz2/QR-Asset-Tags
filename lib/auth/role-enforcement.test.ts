@@ -122,6 +122,8 @@ describe("admin-only server actions (A3.1)", () => {
     "lib/inspections/category-defaults-actions.ts",
     "lib/inspections/org-templates-actions.ts",
     "lib/onboarding/org-templates-actions.ts",
+    // Permanent asset delete (migration 0046 enforces the same in the database).
+    "lib/assets/delete-actions.ts",
   ];
 
   it("guards every administrative action with a customer-admin check", () => {
@@ -137,8 +139,10 @@ describe("admin-only server actions (A3.1)", () => {
   });
 
   it("leaves operational asset actions staff-callable", () => {
-    // Asset CRUD is an operational surface both roles share (Wave 3N.1 decision).
+    // Asset CRUD is an operational surface both roles share (Wave 3N.1 decision); only the permanent delete moved
+    // to the admin-only lib/assets/delete-actions.ts (0046).
     expect(read("lib/assets/actions.ts")).not.toContain("requireCustomerAdmin(");
+    expect(read("lib/assets/actions.ts")).not.toContain("export async function deleteAsset");
   });
 });
 

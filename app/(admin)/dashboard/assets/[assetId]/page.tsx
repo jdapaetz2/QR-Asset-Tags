@@ -2,16 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { requireOrgId } from "@/lib/auth/session";
+import { requireOrgContext } from "@/lib/auth/session";
+import { ROLES } from "@/lib/auth/roles";
 import {
   prepareCoverUpload,
   updateAsset,
   setAssetPublicStatus,
   archiveAsset,
   restoreAsset,
-  deleteAsset,
 } from "@/lib/assets/actions";
-import { deleteEligibility } from "@/lib/assets/list";
+import { deleteAsset } from "@/lib/assets/delete-actions";
+import { deleteEligibility, type DeleteEligibility } from "@/lib/assets/list";
 import { launchHeld } from "@/lib/launch/queries";
 import { LAUNCH_HOLD_MESSAGE } from "@/lib/launch/errors";
 import { getOrgCategories } from "@/lib/assets/categories";
@@ -64,7 +65,9 @@ export default async function EditAssetPage({
   params: Promise<{ assetId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireOrgId();
+  const { profile } = await requireOrgContext();
+  // Staff edit, archive and restore; only an Administrator deletes, and only an asset with no history (0046).
+  const isAdmin = profile.role === ROLES.CUSTOMER_ADMIN;
   const { assetId } = await params;
   const sp = await searchParams;
   // Originating (filtered) Assets-list URL to return to — validated to an internal dashboard path.
@@ -157,26 +160,36 @@ export default async function EditAssetPage({
   const hasLink = links.length > 0;
   const hasActiveLink = links.some((l) => l.status === "active");
 
-  // Dependency counts decide whether a permanent delete is safe.
-  const countRows = async (table: string): Promise<number> => {
-    const { count } = await supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .eq("asset_id", assetId);
-    return count ?? 0;
-  };
-  const [scansCount, submissionsCount, documentsCount] = await Promise.all([
-    countRows("scan_events"),
-    countRows("form_submissions"),
-    countRows("documents"),
-  ]);
-  const deleteCheck = deleteEligibility({
-    qr: links.length,
-    scans: scansCount,
-    submissions: submissionsCount,
-    documents: documentsCount,
-    page: page ? 1 : 0,
-  });
+  // An Administrator is offered a permanent delete only when the asset has no history and no content; the action
+  // re-checks and the database enforces the history rule (0046). Staff archive instead, so they skip the counts.
+  let deleteCheck: DeleteEligibility | null = null;
+  if (isAdmin) {
+    const countRows = async (table: string): Promise<number> => {
+      const { count } = await supabase
+        .from(table)
+        .select("id", { count: "exact", head: true })
+        .eq("asset_id", assetId);
+      return count ?? 0;
+    };
+    const [scans, submissions, acknowledgements, rentals, tagRequests, documents] = await Promise.all([
+      countRows("scan_events"),
+      countRows("form_submissions"),
+      countRows("asset_acknowledgements"),
+      countRows("asset_rental_sessions"),
+      countRows("tag_request_assets"),
+      countRows("documents"),
+    ]);
+    deleteCheck = deleteEligibility({
+      qr: links.length,
+      scans,
+      submissions,
+      acknowledgements,
+      rentals,
+      tagRequests,
+      documents,
+      page: page ? 1 : 0,
+    });
+  }
 
   // Open (unresolved) damage for this asset — one RLS-scoped filtered query (not per-asset N+1).
   const openDamage = await getOpenDamageForAsset(supabase, assetId);
@@ -365,41 +378,54 @@ export default async function EditAssetPage({
         returnTo={returnTo}
       />
 
-      {/* Lifecycle: archive (reversible) and permanent delete (safe only) */}
+      {/* Lifecycle: archive and restore (reversible, every member); permanent delete (Administrators, no history) */}
       <section className="flex flex-col gap-3 rounded-lg border bg-card p-4">
         <div>
           <h2 className="font-medium">Lifecycle</h2>
           <p className="text-sm text-muted-foreground">
             {isArchived
-              ? "This asset is archived: hidden from active lists and its public page, but its QR links, scans, submissions, and documents are kept. Restore it any time."
-              : "Archive hides the asset from active lists and its public page while keeping all history (QR links, scans, submissions, documents). Permanent delete is only for brand-new mistakes with no history — anything with QR links, scans, submissions, or documents should be archived, not deleted."}
+              ? "This asset is archived. It's hidden from your lists and its public page, and its QR links, scans, submissions and documents are kept. Restore it any time."
+              : "Archive hides the asset from your lists and its public page and keeps its QR links, scans, submissions and documents. Restore it any time."}
+            {isAdmin ? " Delete is only for an asset added by mistake, before it has any history." : null}
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-3">
           {isArchived ? (
-            <ActionButton action={restoreAsset.bind(null, assetId, returnTo)} variant="outline">
+            <ActionButton
+              action={restoreAsset.bind(null, assetId, returnTo)}
+              variant="outline"
+              pendingLabel="Restoring…"
+            >
               Restore
             </ActionButton>
           ) : (
-            <ActionButton action={archiveAsset.bind(null, assetId, returnTo)} variant="outline">
+            <ActionButton
+              action={archiveAsset.bind(null, assetId, returnTo)}
+              variant="outline"
+              pendingLabel="Archiving…"
+            >
               Archive
             </ActionButton>
           )}
-          {held ? (
-            <p className="max-w-md text-xs text-muted-foreground">
-              This machine is waiting for its launch approval, so it can&apos;t be deleted here. Ask Mulemark to remove it.
-            </p>
-          ) : deleteCheck.canDelete ? (
-            <ActionButton
-              action={deleteAsset.bind(null, assetId, returnTo)}
-              variant="destructive"
-              confirm="Permanently delete this asset? This cannot be undone."
-            >
-              Delete permanently
-            </ActionButton>
-          ) : (
-            <p className="max-w-md text-xs text-muted-foreground">{deleteCheck.reason}</p>
-          )}
+          {deleteCheck ? (
+            held ? (
+              <p className="max-w-md text-xs text-muted-foreground">
+                This machine is waiting for its launch approval, so it can&apos;t be deleted here. Ask Mulemark to
+                remove it.
+              </p>
+            ) : deleteCheck.canDelete ? (
+              <ActionButton
+                action={deleteAsset.bind(null, assetId, returnTo)}
+                variant="destructive"
+                confirm={`Permanently delete ${asset.asset_code}? This cannot be undone.`}
+                pendingLabel="Deleting…"
+              >
+                Delete permanently
+              </ActionButton>
+            ) : (
+              <p className="max-w-md text-xs text-muted-foreground">{deleteCheck.reason}</p>
+            )
+          ) : null}
         </div>
       </section>
     </div>

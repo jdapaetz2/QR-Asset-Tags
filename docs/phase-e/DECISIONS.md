@@ -91,3 +91,26 @@ version; approvals keep the exact text they approved. The scope document's comme
    owner can record changes asked for and a withdrawal the same way.
 
 Design and commands: [LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md).
+
+## 6. Deleting a machine (decided 2026-12-07)
+
+1. **Who deletes:** only an **Administrator** of the customer's organization, and the platform owner. Staff keep
+   archive and restore, but can't delete.
+2. **What an Administrator can delete:** only a machine added by mistake, before it has any history: no QR link of any
+   status, scan, submission, renter acknowledgement, rental session or tag-request line. A machine with history is
+   archived instead. The app also asks for archive when the machine has a page or documents. Migration 0046 enforces
+   both rules in the database, so a direct API call can't get round the app.
+3. **Unchanged:** the owner can still delete any machine. The onboarding batch rollback and the Phase E archive,
+   restore and reset tools run as the service role or `postgres`, and deleting a whole organization still removes
+   everything in it.
+4. **Single history rows:** only the owner deletes a single scan, submission, renter acknowledgement or rental session,
+   as 0044 did for QR links.
+5. **Restrictive policies, not a trigger:** a 28th trigger would make the reset, bootstrap and staging-check tools
+   refuse staging and Production until it was applied, and would change the tenant graph, so a fresh Production
+   archive would be needed. The policies change neither: archives from before 0046 still restore, the Production
+   rollback point `northridge-production-20261207T170255Z` included.
+6. **Rollout:** like 0045, and after it: the operator's approval of 0046 by its SHA-256, staging, then Production after
+   a manual dump. The dashboard's admin-only delete and its wording reach `mulemark.io` with the next promotion; until
+   then, Production's dashboard shows "Could not delete the asset." when the database refuses.
+
+Design: [SECURITY_MODEL.md](../SECURITY_MODEL.md), "Machine deletion and history (migration 0046)".

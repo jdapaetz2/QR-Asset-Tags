@@ -40,7 +40,9 @@ A machine an onboarding batch plans and creates is **held** from its first row u
 - **While held, nothing can publish it or make its tag code:** not the dashboard, the importer, the owner console, the
   direct API or the service role. Three triggers bind every role:
   - `assets_launch_gate`: the machine can't be made public, change its id or organization, or be deleted by a signed-in
-    member (the owner and the batch rollback still can; deleting a whole organization still works);
+    member (the owner and the batch rollback still can; deleting a whole organization still works). Since 0046 only an
+    Administrator meets this refusal: staff can't delete any machine (`docs/SECURITY_MODEL.md`, "Machine deletion and
+    history");
   - `equipment_pages_launch_gate`: its page can't be published;
   - `qr_links_launch_gate`: no QR row can be inserted for it, moved onto it or re-activated.
 
@@ -158,8 +160,8 @@ Nothing in this queue is automated: no order, payment or message is sent by Mule
 | A version can't be approved ("changed after it was prepared") | Run `launch` again; the new version replaces it |
 | The invite link expired | Owner console › Users › the same email: a fresh link replaces the old one |
 | A wrong batch, before release | E4B `rollback` (held drafts the batch created and nobody touched are removed; the version history stays) |
-| A machine released by mistake | Make it private or archive it in the app (archiving keeps its codes and scan history) |
-| Archives | 0044 changed the tenant graph; packages from before it restore only into a copy reset to their own migrations ([DEMO_RECOVERY_RUNBOOK.md](DEMO_RECOVERY_RUNBOOK.md)) |
+| A machine released by mistake | Make it private or archive it in the app (archiving keeps its codes and scan history). It can't be deleted in the app: a released machine has a code, and since 0046 only the owner deletes a machine with history |
+| Archives | 0044 changed the tenant graph; packages from before it restore only into a copy reset to their own migrations ([DEMO_RECOVERY_RUNBOOK.md](DEMO_RECOVERY_RUNBOOK.md)). 0045 and 0046 change only its migration list, so packages taken from 0044 on restore directly |
 
 ## 9. Error codes
 

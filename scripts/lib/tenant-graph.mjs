@@ -234,13 +234,14 @@ export function alwaysTriggers(catalog) {
 
 /**
  * Engineering Phase E2C — reviewed migrations that change no table, column, key, check or trigger (a function body or
- * a new function only, or, like 0045, only policies and grants, which the graph does not record). Rows archived before
- * them restore unchanged, so an archive taken just before them stays usable.
+ * a new function only, or, like 0045 and 0046, only policies, grants and non-unique indexes, which the graph does not
+ * record). Rows archived before them restore unchanged, so an archive taken just before them stays usable.
  */
 export const FUNCTION_ONLY_MIGRATIONS = Object.freeze([
   "0040_qr_primary_disable_guard",
   "0041_demo_organization_flag",
   "0045_activity_log_append_only",
+  "0046_asset_history_guard",
 ]);
 
 /**

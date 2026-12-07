@@ -1896,7 +1896,7 @@ The database only, as for E4B: no batch ran on Production, and nothing was promo
 1. **The encrypted Production database password** stays until Phase E's Production database work is finished; then `production-db.ps1 forget` deletes it (the operator's own instruction).
 2. **A Production promotion** carries the E5A screens to `mulemark.io`: the operator's call, and needed before a real customer's launch.
 3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
-4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited (fixed in the repository by 0045, not yet applied: "`activity_log` append-only" below); deleting a released machine also removes its codes and scan history (archiving is the safe path).
+4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited (fixed in the repository by 0045, not yet applied: "`activity_log` append-only" below); deleting a released machine also removes its codes and scan history (fixed in the repository by 0046, not yet applied: "Machine deletion guard" below).
 
 ### Next command
 
@@ -1928,7 +1928,7 @@ On the merged tree, against phase-e at `a36e25a`: lint and typecheck are clean; 
 
 ### Open, operator-pending
 
-1. **Not pushed.** phase-e is three commits ahead of `origin`: `67686d2`, the merge and this record.
+1. **Pushed** on 2026-12-07 with the `activity_log` commits below (`a36e25a..c2153b8`); the staging Preview then served `c2153b8` (`/api/version`).
 2. **`cross-spawn` 7.1.2 from 2026-12-13 03:57 UTC, and `minimatch` 11.0.10 from 2026-12-14 19:39 UTC:** one lockfile entry each, so one small change after the later date; then `npx eslint --env-info` on Windows.
 3. **The side branch and its worktree** (`mulemark-worktrees\lint-advisories`) can be deleted once phase-e is pushed.
 
@@ -1989,8 +1989,81 @@ E5A found that any signed-in member of an organization, staff included, could ed
 ### Open, operator-pending
 
 1. **0045 on staging, then Production:** the operator's approval of its SHA-256 (`1e6ca04b…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No promotion is tied to it.
-2. **Not pushed.** phase-e is five commits ahead of `origin`: the lint advisories' three, and these two.
-3. **The other E5A finding** (deleting a released machine removes its codes and scans) is being fixed in a separate session; its migration is to be 0046.
+2. **Pushed** on 2026-12-07 on the operator's instruction: `a36e25a..c2153b8`, the lint advisories' three commits and these two. The staging Preview then served `c2153b8` (`/api/version`).
+3. **The other E5A finding** (deleting a released machine removes its codes and scans) is fixed in the repository by 0046, not yet applied: "Machine deletion guard" below.
+
+### Next command
+
+- **Stop:** E5B starts only when the operator runs it, never automatically.
+
+## Machine deletion guard (2026-12-07; in the repository, 0046 not applied)
+
+E5A found that any signed-in member of an organization, staff included, could delete a machine through the API, and the delete took its QR rows (the printed codes), scans, submissions, renter acknowledgements, rental sessions, tag-request lines, page and documents with it (E5A, "Open, operator-pending" item 4). Migration 0046 lets only an Administrator or the platform owner delete a machine, and an Administrator only one with no history yet. The dashboard offers delete to Administrators only and archive to everyone. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("Machine deletion and history (migration 0046)"), the decision is [DECISIONS.md](DECISIONS.md) §6, and the ledger's 0046 row has the verify queries.
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-07 | The prompt: weigh the options; steer the dashboard's delete toward archiving; keep the owner's deletes, the onboarding batch rollback, organization deletion and the Phase E archive and restore tools working; security tests under `tests/security/rls/`; the docs and the ledger; nothing applied to staging or Production, and no push | Pasted by the operator |
+| 2026-12-07 | The plan: only Administrators and the owner delete a machine, and Administrators only one with no history, both as restrictive policies; only the owner deletes a single scan, submission, renter acknowledgement or rental session | The approval card |
+
+### What changed
+
+- **Migration `0046_asset_history_guard.sql`** (SHA-256 `91a98577ac742ede0acc27028c9bd0c7779aa15ed14068c4fb98e5cd03c30f50`):
+  - `asset_has_history(machine, organization)`, security definer: true when the machine has, in its own organization, a QR row of any status, a scan, a submission, a renter acknowledgement, a rental session or a tag-request line. A caller who is neither the owner nor an active member of that organization gets true (it fails closed), and anon can't run it;
+  - two restrictive delete policies on `assets`: `assets_delete_admin_only` (the owner or an active Administrator) and `assets_delete_without_history` (the owner, or a machine with no history);
+  - restrictive owner-only delete policies on `scan_events`, `form_submissions`, `asset_acknowledgements` and `asset_rental_sessions`, as 0044's G2 did for QR rows;
+  - `scan_events_asset_id_idx`: the history check and the cascade look scans up by machine, and nothing indexed that;
+  - no table, column, key, check, unique index, trigger (27) or data change. The service role, `postgres`, the foreign-key cascades and the owner are unchanged. A refused delete changes 0 rows without an error.
+- **Survey:** every delete outside the dashboard runs as the service role or `postgres`: the onboarding batch rollback, the Phase E archive, restore and reset tools, the seeders and the test clean-up. Deleting an organization cascades through foreign keys, which row level security doesn't apply to. None needed a change.
+- **App:**
+  - `deleteAsset` moved to `lib/assets/delete-actions.ts`, behind `requireCustomerAdmin()`. It reads and deletes within the caller's organization and counts eight kinds of dependants at once, now with acknowledgements, rental sessions and tag requests. When the database refuses, it says "This asset can't be deleted. Archive it instead to keep its history." Archive and restore stay in `lib/assets/actions.ts`, open to staff;
+  - `deleteEligibility` (`lib/assets/list.ts`) names the new reasons ("renter acknowledgements", "rental history", "tag requests") in an "a, b and c" list;
+  - the asset page: an Administrator sees "Delete permanently" only for an eligible asset, confirmed with "Permanently delete <code>? This cannot be undone.", and the reason otherwise. Staff see Archive or Restore only. The archive wording says what is kept, and the buttons show "Archiving…", "Restoring…" and "Deleting…".
+- **Tooling:** `FUNCTION_ONLY_MIGRATIONS` lists 0046, so packages under the 0044 graph `e19c4cec…` and the 0045 graph `98663b2b…` still restore directly, the Production rollback point `northridge-production-20261207T170255Z` included. The graph was regenerated: `e8935c3f…`, 28 tables, 46 migrations; only its migration list changed. `EXPECTED_TRIGGERS` stays 27.
+- **Tests:**
+  - `tests/security/rls/asset-delete.test.ts`, 21 tests:
+    - staff, another organization's members, a suspended organization's Administrator, a disabled user and anon delete nothing;
+    - an Administrator deletes a machine with no history, and its page and document go with it, but gets 0 rows for each of six kinds of history, which stays intact;
+    - the owner, the service role and an organization's deletion still remove a machine with history;
+    - staff and Administrators still archive and restore;
+    - single scans, submissions, acknowledgements and rental sessions: members delete nothing, the owner can;
+    - the function's answers, its anon refusal and its catalog entry; the six policies and the index;
+  - `launch.test.ts`: an Administrator's delete of a held machine still gets MH001; staff's now changes 0 rows, because the admin-only rule refuses first;
+  - unit: `lib/assets/delete-actions.test.ts` (new), `list.test.ts`, `actions.test.ts`, `role-enforcement.test.ts` (the new file is admin-only, and `actions.ts` no longer exports a delete), `nav/wiring.test.ts`, `tenant-graph.test.mjs`;
+  - E2E: `tests/e2e/admin/asset-lifecycle.spec.ts`, 3 tests, with `createDraftAsset()` in the seed helpers.
+- **Docs:** SECURITY_MODEL (a new section, the roles exception, "Untouched by design"), DATA_MODEL ("Retiring an asset"), MIGRATION_LEDGER (the 0046 row: not applied), PRODUCTION_DEPLOYMENT_RUNBOOK (the §1 count; §3, how 0046 goes), DEMO_RECOVERY_RUNBOOK §4, LAUNCH_APPROVAL (§2, §8), SECURITY_TESTING, NAVIGATION_UX_AUDIT and DECISIONS §6.
+- **Commit:** one, the change with this record.
+
+### Differences from the plan
+
+1. **Numbered 0046, not 0045.** The `activity_log` session above created its 0045 two minutes earlier. The two sessions agreed that it keeps 0045 and commits first (`e023485`, `c2153b8`), and that this migration follows as 0046 and applies after it.
+2. **The graph test's compatible list** now holds three hashes, not two: the tracked graph's own, 0045's `98663b2b…` and 0044's `e19c4cec…`, because 0045 and 0046 are both function-only.
+3. **The app's check fails closed.** If any dependant count fails, `deleteAsset` refuses with "Could not check this asset's history. Try again." Before, a failed count was read as zero.
+
+### Gates (2026-12-07)
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | Pass (the only lint warning is in an untracked scratch file, as before) |
+| `npm test` | 246 files: 3,243 passed, 1 skipped |
+| Build | Passes |
+| `verify:production-config` | 0 failures; 3 warnings about local environment values, as before |
+| `test:security` | 16 files, 222 tests (201 before; 21 new) |
+| `scripts/lib` tests | 615 passed |
+| Tenant graph check | `phase-e:graph:local -- --check`: matches (`e8935c3f…`: 28 tables, 46 migrations) |
+| `test:phase-e-local` | 4 files, 73 tests (10.5 min): the Northridge, library, onboarding and launch rehearsals with 0046 applied. The onboarding batch rollback still removes its machines, the archive and restore round trip runs under the new graph, and an Administrator's delete of a held machine still meets MH001 |
+| `test:phase-e-showcase-local` | 1 file, 13 tests (2.4 min) |
+| E2E | 126 tests: 118 passed, 8 skipped (3.9 min; 115 and 8 at E5A, plus the 3 new), the new `admin/asset-lifecycle` spec, `admin/dashboard-assets`, `launch/launch-review` and `tests/e2e/staff/` included |
+| The mutation check | With the six 0046 policies dropped on the local stack, 15 of the 21 new tests fail. Three of them fail because earlier tests could then delete the machines they use. With the policies put back from the migration file, `asset-delete`, `launch` and `catalog` pass (61 tests) |
+| The commit | 27 files, 0 carriage returns; the committed migration has the SHA-256 above; no credential and no Windows user path in the added lines |
+
+### Open, operator-pending
+
+1. **0046 on staging, then Production, after 0045:** the operator's approval of its SHA-256 (`91a98577…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No fresh archive is needed.
+2. **A Production promotion** carries the admin-only delete and the new wording to `mulemark.io`. Until then, once 0046 is applied, Production's dashboard says "Could not delete the asset." when the database refuses.
+3. **Not pushed.** phase-e is one commit ahead of `origin`: this one. The lint advisories' and `activity_log` commits were pushed on 2026-12-07 (`a36e25a..c2153b8`); pushing this one needs the operator's own approval.
+4. **Found, not fixed:** members can still edit scans, renter acknowledgements and the content of submissions through the API. It is the same kind of gap as `activity_log` was, and is offered as a separate task.
 
 ### Next command
 

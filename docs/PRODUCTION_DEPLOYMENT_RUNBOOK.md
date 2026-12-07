@@ -14,7 +14,7 @@ secrets, or changes DNS automatically.
 1. `git fetch && git status` — confirm the intended **branch + commit** and a clean tree.
 2. `nvm use` (Node 22).
 3. `npm ci`.
-4. `npm run verify:production-config` — static config check (var names, migrations 0001–0045 contiguous, Node version,
+4. `npm run verify:production-config` — static config check (var names, migrations 0001–0046 contiguous, Node version,
    server-only boundaries). Must be green.
 5. `npm run lint && npm run typecheck && npm test && npm run build` — all must pass.
 
@@ -130,6 +130,22 @@ changes no table, key, trigger or row:
 No code needs 0045: neither `ef9808b` nor phase-e reads or writes the table as a signed-in user, so no promotion is
 tied to it. The tenant graph changes only in its migration list, so the rollback archive after 0044 stays valid
 (`docs/phase-e/DEMO_RECOVERY_RUNBOOK.md` §4).
+
+**0046** (deleting a machine keeps its history; `docs/SECURITY_MODEL.md`, "Machine deletion and history (migration
+0046)") is in the repository only (2026-12-07) and goes after 0045, on the operator's approval of its own SHA-256 (the
+ledger's 0046 row). Like 0045 it has no data preflight, since it changes no table, key, trigger or row:
+- `list` and `dry-run`, which must show only 0046 pending (or 0045 and 0046, if both are approved together);
+- the manual dump (Production only);
+- `push`; scan writes wait for the new index while it builds, a moment at today's volume;
+- the ledger row's verify queries: six restrictive delete rules, the history check not executable by `anon`, the scan
+  index;
+- the trigger check, which stays at 27.
+
+The code Production serves (`ef9808b`) is compatible: it offers delete only for a machine with no QR links, scans,
+submissions, documents or page, and shows "Could not delete the asset." when the database refuses (a staff member, or
+a machine with a renter acknowledgement, rental session or tag request). The phase-e asset page (delete for
+Administrators only, with the reason when an asset must be archived) needs a promotion. The tenant graph changes only
+in its migration list, so the rollback archive after 0044 stays valid.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

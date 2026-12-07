@@ -106,6 +106,6 @@ describe("open-redirect protection (Part E)", () => {
     expect(team).not.toContain("/^\\/[^/]/");
   });
   it("deleteAsset returns to the (validated) originating list", () => {
-    expect(read("lib/assets/actions.ts")).toContain('backHref(returnTo, "/dashboard/assets")');
+    expect(read("lib/assets/delete-actions.ts")).toContain('backHref(returnTo, "/dashboard/assets")');
   });
 });

@@ -46,7 +46,8 @@
     "0042_content_library",
     "0043_onboarding_batches",
     "0044_launch_approval",
-    "0045_activity_log_append_only"
+    "0045_activity_log_append_only",
+    "0046_asset_history_guard"
   ],
   "classes": {
     "activity_log": {
@@ -5217,5 +5218,5 @@
       ]
     }
   },
-  "graph_sha256": "98663b2b9f2ad4071a1eb8bf6b3e63e80773d2330fb3f639ca5fa7da577eb8ef"
+  "graph_sha256": "e8935c3fc59600f3ed879300166ed0dbe80a62de581fce60280b13f9271c189e"
 }

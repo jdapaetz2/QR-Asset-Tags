@@ -5,9 +5,8 @@ import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth/session";
-import { isLaunchHoldError, launchErrorMessage } from "@/lib/launch/errors";
+import { launchErrorMessage } from "@/lib/launch/errors";
 import { normalizeAssetForm, type RawAssetForm } from "@/lib/assets/validate";
-import { deleteEligibility } from "@/lib/assets/list";
 import { resolveReturnTemplateKey } from "@/lib/inspections/resolve";
 import { getOrgCategoryDefaults } from "@/lib/inspections/category-defaults-data";
 import {
@@ -35,7 +34,7 @@ import {
   type DeclaredUpload,
   type PreparedSingleUpload,
 } from "@/lib/storage/direct-upload";
-import { backHref, withReturnTo } from "@/lib/nav/return-to";
+import { withReturnTo } from "@/lib/nav/return-to";
 
 export type AssetFormState = { error?: string };
 
@@ -364,65 +363,4 @@ export async function restoreAsset(
   if (error) return { error: "Could not restore the asset." };
   if (!data) return { error: "Asset not found." };
   redirect(withReturnTo(`/dashboard/assets/${assetId}`, returnTo));
-}
-
-/**
- * Permanently delete an asset — ONLY when it has no dependent history. The check
- * is re-run server-side (never trust the UI). Anything with QR links, scans,
- * submissions, documents, or an equipment page must be archived instead. RLS
- * scopes everything to the caller's own organization.
- */
-export async function deleteAsset(
-  assetId: string,
-  returnTo: string | undefined,
-  _prev: AssetFormState,
-  _formData: FormData
-): Promise<AssetFormState> {
-  await requireProfile();
-  const supabase = await createClient();
-
-  // Confirm the asset is the caller's (RLS) before counting dependencies.
-  const { data: asset } = await supabase
-    .from("assets")
-    .select("id, organization_id, cover_image_url")
-    .eq("id", assetId)
-    .maybeSingle();
-  if (!asset) return { error: "Asset not found." };
-
-  const count = async (table: string): Promise<number> => {
-    const { count } = await supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .eq("asset_id", assetId);
-    return count ?? 0;
-  };
-  const deps = {
-    qr: await count("qr_links"),
-    scans: await count("scan_events"),
-    submissions: await count("form_submissions"),
-    documents: await count("documents"),
-    page: await count("equipment_pages"),
-  };
-  const { canDelete, reason } = deleteEligibility(deps);
-  if (!canDelete) return { error: reason };
-
-  // RLS turns a refused delete into zero rows, not an error, so require the one row back.
-  const { data: deleted, error } = await supabase.from("assets").delete().eq("id", assetId).select("id");
-  if (isLaunchHoldError(error)) {
-    return { error: "This machine is waiting for its launch approval, so it can't be deleted here. Ask Mulemark to remove it." };
-  }
-  if (error || deleted?.length !== 1) return { error: "Could not delete the asset." };
-
-  // Best-effort: the app-managed cover object would otherwise outlive its asset (never external URLs or demo art).
-  // A leftover is found by the abandoned-upload report; the log never carries the path.
-  const coverPath = managedCoverObjectPath(asset.cover_image_url, asset.organization_id, assetId);
-  if (coverPath) {
-    const { data: removed, error: removeError } = await supabase.storage.from(COVER_BUCKET).remove([coverPath]);
-    if (removeError || !removed?.length) {
-      console.warn("[storage]", JSON.stringify({ event: "asset_cover_orphaned", assetId }));
-    }
-  }
-
-  // The asset is gone → return to the (filtered) list the operator came from (Wave 3N.2).
-  redirect(backHref(returnTo, "/dashboard/assets"));
 }

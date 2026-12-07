@@ -89,6 +89,33 @@ export async function createAsset(
   return { assetId, shortCode };
 }
 
+/**
+ * Create a private draft asset in org A with no page, QR link or history: the only kind an Administrator may delete
+ * permanently (migration 0046 and lib/assets/delete-actions.ts).
+ */
+export async function createDraftAsset(): Promise<{ assetId: string; assetCode: string }> {
+  const assetId = randomUUID();
+  const suffix = uniqueSuffix();
+  const assetCode = `E2E-DEL-${suffix.slice(-6).toUpperCase()}`;
+  const { error } = await admin().from("assets").insert({
+    id: assetId,
+    organization_id: ORG_A,
+    asset_code: assetCode,
+    asset_name: `E2E draft ${suffix}`,
+    category: "Utility Trailer",
+    public_status: "private",
+  });
+  if (error) throw new Error(`createDraftAsset: ${error.message}`);
+  return { assetId, assetCode };
+}
+
+/** Whether an asset row still exists (service role, so RLS cannot hide it). */
+export async function assetExists(assetId: string): Promise<boolean> {
+  const { data, error } = await admin().from("assets").select("id").eq("id", assetId).maybeSingle();
+  if (error) throw new Error(`assetExists: ${error.message}`);
+  return data !== null;
+}
+
 /** Create a disposable submission directly (for status/badge/idempotency tests). Returns its id. */
 export async function createSubmission(input: {
   assetId: string;

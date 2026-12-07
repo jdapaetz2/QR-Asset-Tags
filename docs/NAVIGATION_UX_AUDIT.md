@@ -74,6 +74,14 @@ surface both roles share (Wave 3N.1), not "configuration". If a future policy re
 editing as admin-only, swap those three pages to `requireCustomerAdminOrgId` and add an admin check in
 `lib/assets/equipment-actions.ts` + `lib/documents/actions.ts` + `lib/assets/actions.ts`.
 
+**One exception, by design (migration 0046):** permanently deleting an asset is **customer_admin only**, and only for
+an asset added by mistake, before it has any history (QR links of any status, scans, submissions, renter
+acknowledgements, rental sessions or tag requests; the dashboard also keeps anything with documents or an equipment
+page). `deleteAsset` lives in `lib/assets/delete-actions.ts` behind `requireCustomerAdmin()`; the database refuses
+the same deletes for every signed-in caller except the platform owner. Staff still see the asset page with
+**Archive / Restore**, which stay shared (`lib/assets/actions.ts`); the Lifecycle section shows staff no delete
+control, and shows Administrators the reason when an asset must be archived instead.
+
 **Export capability behavior (final):** OFF by default (`customer_exports_enabled not null default false`, migration
 0015; `toExportFlags` fails closed). Disabled ⇒ the Settings item, dashboard card, page, and download route are all
 hidden/blocked. Enabled ⇒ **customer_admin only**; `customer_staff` never sees or reaches it. The platform owner's

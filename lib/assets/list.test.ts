@@ -121,13 +121,39 @@ describe("matchers", () => {
 });
 
 describe("deleteEligibility", () => {
-  const none = { qr: 0, scans: 0, submissions: 0, documents: 0, page: 0 };
+  const none = {
+    qr: 0,
+    scans: 0,
+    submissions: 0,
+    acknowledgements: 0,
+    rentals: 0,
+    tagRequests: 0,
+    documents: 0,
+    page: 0,
+  };
   it("allows delete only with zero dependencies", () => {
     expect(deleteEligibility(none).canDelete).toBe(true);
     expect(deleteEligibility({ ...none, qr: 1 }).canDelete).toBe(false);
     expect(deleteEligibility({ ...none, scans: 3 }).reason).toMatch(/archive/i);
     expect(deleteEligibility({ ...none, submissions: 2, documents: 1 }).reason).toMatch(
       /submissions/i
+    );
+  });
+
+  it("counts renter acknowledgements, rental history and tag requests as history (0046)", () => {
+    expect(deleteEligibility({ ...none, acknowledgements: 1 }).reason).toBe(
+      "This asset has renter acknowledgements. Archive it instead to keep its history."
+    );
+    expect(deleteEligibility({ ...none, rentals: 1 }).canDelete).toBe(false);
+    expect(deleteEligibility({ ...none, tagRequests: 1 }).canDelete).toBe(false);
+  });
+
+  it("names what blocks the delete as a plain list", () => {
+    expect(deleteEligibility({ ...none, qr: 1, scans: 2 }).reason).toBe(
+      "This asset has QR links and scan history. Archive it instead to keep its history."
+    );
+    expect(deleteEligibility({ ...none, qr: 1, rentals: 1, page: 1 }).reason).toBe(
+      "This asset has QR links, rental history and an equipment page. Archive it instead to keep its history."
     );
   });
 });

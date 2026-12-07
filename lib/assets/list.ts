@@ -116,26 +116,39 @@ export type DeleteDeps = {
   qr: number;
   scans: number;
   submissions: number;
+  acknowledgements: number;
+  rentals: number;
+  tagRequests: number;
   documents: number;
   page: number;
 };
 
 export type DeleteEligibility = { canDelete: boolean; reason?: string };
 
+/** "a", "a and b", "a, b and c". */
+function andList(items: string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 /**
- * Permanent delete is allowed ONLY when an asset has no dependent history. Any
- * QR link, scan, submission, document, or equipment page means "archive instead".
+ * Permanent delete is allowed ONLY when an asset has no history and no content. A QR link
+ * (any status), scan, submission, renter acknowledgement, rental session or tag request is
+ * history the database also protects (migration 0046); a document or an equipment page is
+ * content the dashboard protects too. Any of them means "archive instead".
  */
 export function deleteEligibility(deps: DeleteDeps): DeleteEligibility {
   const blockers: string[] = [];
   if (deps.qr > 0) blockers.push("QR links");
   if (deps.scans > 0) blockers.push("scan history");
   if (deps.submissions > 0) blockers.push("submissions");
+  if (deps.acknowledgements > 0) blockers.push("renter acknowledgements");
+  if (deps.rentals > 0) blockers.push("rental history");
+  if (deps.tagRequests > 0) blockers.push("tag requests");
   if (deps.documents > 0) blockers.push("documents");
   if (deps.page > 0) blockers.push("an equipment page");
   if (blockers.length === 0) return { canDelete: true };
   return {
     canDelete: false,
-    reason: `This asset has ${blockers.join(", ")}. Archive it instead to keep its history.`,
+    reason: `This asset has ${andList(blockers)}. Archive it instead to keep its history.`,
   };
 }

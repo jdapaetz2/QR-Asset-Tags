@@ -80,6 +80,14 @@ Each physical rental asset.
 | internal_notes | text | **private — never public** |
 | created_at / updated_at | timestamptz | |
 
+**Retiring an asset (0009, 0046).** Archiving (`archived_at`) hides an asset from lists and its public page and keeps
+everything. Its history (`qr_links`, `scan_events`, `form_submissions`, `asset_acknowledgements`,
+`asset_rental_sessions`, `tag_request_assets`) and its page and documents all reference it `on delete cascade`, so
+deleting it erases them. Since 0046 only the platform owner deletes an asset that has history; an active Administrator
+deletes one that has none (`asset_has_history`, indexed through `scan_events_asset_id_idx`), and staff do not delete
+assets. The service role, `postgres` and an organization's own deletion are unaffected
+(`docs/SECURITY_MODEL.md`, "Machine deletion and history").
+
 ### qr_links
 Permanent QR routing layer. The QR encodes the platform URL, not a third-party link.
 

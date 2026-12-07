@@ -167,6 +167,13 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
     restore directly. A restore runs as the table owner, which the new policies do not limit. An archive records the
     tracked graph, and its table-and-column check passes on a target still at 0044, so a package taken there with
     this code is recorded under `98663b2b…`.
+  - **0046 (deleting a machine keeps its history, 2026-12-07; in the repository, not yet applied) changed only the
+    graph's migration list**, to `e8935c3f…`: six restrictive delete rules, the `asset_has_history` function, its
+    grants and the non-unique `scan_events_asset_id_idx`, none of which the graph records; no table, column, key,
+    check, unique index or trigger changes (still 27 triggers). It follows 0045 in `FUNCTION_ONLY_MIGRATIONS`, so
+    packages under `98663b2b…` and `e19c4cec…`, the Production rollback point after 0044 included, restore directly.
+    The restore, the reset and the onboarding rollback delete as `postgres` or the service role, which the new rules do
+    not limit. A package taken with this code on a target still at 0044 or 0045 is recorded under `e8935c3f…`.
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).
