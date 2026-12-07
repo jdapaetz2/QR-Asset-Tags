@@ -49,14 +49,24 @@ passes the target's database URL as `--db-url`. The URL never goes on your comma
 environment, and prints as `***` in everything shown, the CLI's own output included. Work staging first, then
 Production; the examples use `db:production`.
 
-1. **The address.** Staging reads `PHASE_E_STAGING_DB_URL` from `.env.staging.local`. For Production, create
-   `.env.production-db.local` in the project folder for the rollout only, and delete it afterwards. In Notepad, set
-   **Save as type** to **All files**, or the file is saved as `.env.production-db.local.txt`, which the tool does not
-   read (E4B). It holds two lines:
-   - `PHASE_E_PRODUCTION_DB_URL=` with the Production session-pooler connection string (port 5432, user
-     `postgres.<ref>`; percent-encode `@ / ? #` in the password);
-   - `PHASE_E_PRODUCTION_DB_CA_FILE=prod-ca-2021.crt`, Supabase's root CA (gitignored, in the project folder). The
-     reset tools need it for their own TLS check; this tool only checks that the file can be read.
+1. **The address.** Staging reads `PHASE_E_STAGING_DB_URL` from `.env.staging.local`. Production's address is kept
+   **encrypted, not in a file** (since E5A, at the operator's request: no file is created and deleted for each rollout):
+   - **Once**, and again only if the database password changes, the operator stores it with one line in their own
+     PowerShell window. It asks for the address without showing it and encrypts it to their Windows account (DPAPI):
+     `New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Mulemark" | Out-Null; Read-Host -AsSecureString "Paste the Production database address (it will not show), then press Enter" | ConvertFrom-SecureString | Set-Content "$env:LOCALAPPDATA\Mulemark\production-db-url.dpapi"`.
+     The address is the Production session-pooler connection string (port 5432, user `postgres.<ref>`;
+     percent-encode `@ / ? #` in the password).
+   - Each Production step runs through the operator tool `%USERPROFILE%\Mulemark-Ops-Archive\operator-scripts\production-db.ps1`
+     (outside Git; it prints nothing of the address). `status` checks the address with the guard below, without
+     connecting. `run <command>` unlocks it into that one process's environment as `PHASE_E_PRODUCTION_DB_URL`, with
+     `PHASE_E_PRODUCTION_DB_CA_FILE` set to the project's `prod-ca-2021.crt` (Supabase's root CA, gitignored), runs the
+     command and clears both, for example `production-db.ps1 run npm.cmd run db:production '--' list`. `db:production`
+     reads `.env.production-db.local` only if it exists, so nothing is written to disk. `forget` deletes the stored
+     copy when the Production database work is finished.
+   - **Without the tool**, the old way still works: `.env.production-db.local` in the project folder, created for the
+     rollout and deleted afterwards, with the lines `PHASE_E_PRODUCTION_DB_URL=<the address>` and
+     `PHASE_E_PRODUCTION_DB_CA_FILE=prod-ca-2021.crt`. In Notepad, set **Save as type** to **All files**, or it is saved
+     as `.env.production-db.local.txt`, which the tool does not read (E4B).
 
    Before anything runs, the tool checks the URL with the reset tools' guard (`scripts/lib/showcase-target.mjs`). It
    refuses the other project's URL, the transaction pooler (6543), any other host or user, TLS turned off, and a URL
@@ -95,7 +105,8 @@ hold, the stored-file reads the snapshot needs), the operator's approval of its 
 `push`, then the post-check: 27 triggers (`docs/phase-e/DEMO_RECOVERY_RUNBOOK.md` query), 0 holds on Production, the
 launch tables select-only, the new keys valid, the `public-assets` bucket not listable anonymously while a public photo
 link still loads. The tenant graph changes, so a fresh Northridge archive follows. The code Production serves
-(`ef9808b`) is compatible: with no holds, the gate changes nothing for it.
+(`ef9808b`) is compatible: with no holds, the gate changes nothing for it. On staging since 2026-12-07 (16:25 UTC):
+preflight CLEAN, post-check PASS, then the launch rehearsal (`docs/phase-e/WORK_LOG.md`, "E5A").
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

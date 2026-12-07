@@ -1784,6 +1784,8 @@ A customer's Administrator checks a prepared version of their machines in the ap
 | 2026-12-04 | Who approves for the customer: any active Administrator | "Any Administrator (Recommended)" |
 | 2026-12-04 | "The platform owner should also be able to approve a launch in the app as well": recorded as Mulemark approving on the customer's instruction | The operator's message |
 | 2026-12-04 | The E5A plan | The approval card |
+| 2026-12-07 | 0044 on staging, by its SHA-256 (`25ca56f2…`) | The operator's message |
+| 2026-12-07 | No more creating and deleting the Production database file for each rollout ("create a temporary file and delete it once we're not pushing to production") | The operator's message; done as an encrypted store (difference 5) |
 
 ### What was built
 
@@ -1805,6 +1807,12 @@ A customer's Administrator checks a prepared version of their machines in the ap
 1. **No new ledger index.** The insert trigger's lookup of planned machine ids is served by 0043's `onboarding_batch_items_target_idx (organization_id, target_id)`, so 0044 adds none.
 2. **The browser tests use their own organizations.** Each launch spec creates a disposable organization, users and an applied batch, and removes them afterwards, so the shared fixture organizations' dashboards never show a launch notice to other specs.
 3. **`launch_review_items` has its own `id`.** The first design keyed it by version and machine only. The Phase E archive, restore and audit tools read and sort every tenant table by `id`, so the first `test:phase-e-local` run failed at the export (29 tests, one cause). The pair is now a unique key beside the `id`; the graph was regenerated (`e19c4cec…`).
+4. **The operator's report named machines by the plan** (found in the staging rehearsal). The correction renamed E20-02 after apply. Version 2's diff and the stored version had the new name, and so did the customer's screens (they read the stored version) and email 03 (it lists codes). But the machine list in `launch-v2.html` showed the planned name. `buildLaunchVersion` now takes each draft's current name from the organization snapshot. A unit test and the local launch lifecycle (version 3's report shows the renamed machine) cover it, in the follow-up commit `c543144`, which also corrects `EXPECTED_TRIGGERS`' comment (27 triggers).
+5. **The Production database address is kept encrypted, not in a file** (the operator's request, 2026-12-07). `.env.production-db.local` is no longer created and deleted for each rollout:
+   - The operator stores the address once, with one PowerShell line that asks for it without showing it. It is encrypted to their Windows account (DPAPI) in `%LOCALAPPDATA%\Mulemark\`.
+   - The operator tool `%USERPROFILE%\Mulemark-Ops-Archive\operator-scripts\production-db.ps1` (outside Git) unlocks it for one command at a time and writes nothing to disk. It has three commands: `status` (the guard's check, no connection), `run <command>` and `forget`.
+   - It was self-tested with a dummy address in a throwaway store: the guard's pass and refusals, no echo of the password, arguments passed intact, the variables cleared, and `forget`.
+   - The runbooks say so (PRODUCTION_DEPLOYMENT §3, DEMO_RECOVERY, PRESENTER). The file still works as a fallback.
 
 ### Gates (2026-12-04)
 
@@ -1822,19 +1830,50 @@ A customer's Administrator checks a prepared version of their machines in the ap
 | `test:e2e` | 115 passed, 0 failed, 8 skipped (3.6 min). The 7 new launch tests pass; the skips are `public/photo-formats.spec.ts`, as before. The launch specs left no organization, user or version behind |
 | The 0044 preflight and post-check, on the local stack | Post-check PASS (0044; 27 triggers; the six tables with RLS, one read policy and select-only grants; `pilot-1` current; the function grants; G1 to G5). The preflight reports NOT CLEAN there, as it must once 0044 is in |
 | Secret patterns in the added lines | No credential, and no Windows user path |
+| A clean worktree at `7f9ee6f` (`npm ci`) | `verify:production-config`: 0 fail, 5 pass (0001–0044 contiguous), 3 warnings for values unset in a local shell. The build with the CI placeholder env passes, with `/dashboard/launch`, `/dashboard/launch/[reviewId]/[assetId]` and `/owner/organizations/[organizationId]/launch`. `check:scan-bundle` ok; `npm test` 245 files, 3,227 passed, 1 skipped. The commit adds no carriage return (5 older files, 791, unchanged since `36e51df`) |
+| The follow-up commit `c543144` (difference 4; 2026-12-07) | Typecheck and lint pass; `npm test` 245 files, 3,228 passed, 1 skipped; `launch.local.test.ts` 13/13 after `db:reset` (150 s) |
 
-### Staging rollout
+### Staging rollout (2026-12-04 and 2026-12-07)
 
-Pending: the read-only preflight, the operator's approval of 0044 by its SHA-256, `db:staging`, the post-check, push, the rehearsal and `smoke:staging`.
+| UTC | Step | Result |
+|---|---|---|
+| 2026-12-04 | Read-only preflight | CLEAN: the staging probe row present; latest migrations 0043, 0042, 0041; 24 triggers, none unexpected; no 0044 object yet, and the objects it replaces present; 0 same-organization mismatches (pages, QR links); the backfill would hold 18 drafts in 1 organization and leave 0; the migration role (`postgres`) can read the stored-file records the snapshot needs. `list` and `dry-run`: only 0044 pending |
+| 2026-12-07, before 16:25 | The preflight and `dry-run` again (three days later) | Unchanged: CLEAN; only `0044_launch_approval.sql` would be pushed |
+| 16:25 | 0044 | Applied with the project's CLI (`--db-url`, redacted), after checking that the file still had the approved SHA-256 and the tree was clean at `7f9ee6f`. Its notice: 18 batch drafts held, 0 left as they are |
+| 16:25 | Post-check (read-only) | PASS. Latest 0044; 27 triggers, none unexpected. The six tables have RLS on, one read policy each and select-only grants: no writes for authenticated or the service role, nothing for anon. `pilot-1` current (body SHA-256 `1eeda9e1…`, 951 characters); 18 active holds in 1 organization; no versions or approvals yet. The customer functions are for authenticated only, the operator functions for the service role only, and `launch_hold_active` for anon too; all SECURITY DEFINER. G1 to G5 in place: 2 same-organization keys valid, owner-only QR deletes, the governance rule, the coverage lock, the read backstop. `list`: 0001–0044 on both sides |
+| 16:26 | Push | `36e51df..7f9ee6f`; the staging Preview served `7f9ee6f` (`/api/version`) |
+| 16:27–16:32 | The launch rehearsal | Below |
+| 16:32–16:33 | `smoke:staging` | 29 checks: 28 pass, 0 fail, 1 skipped (the email check the browser cannot observe). The Preview served `7f9ee6f` before and after |
+
+**The launch rehearsal.** It ran on the test organization "Synthetic Rehearsal Rentals (staging test)", using E4B's version-2 drafts, through the real CLI. The customer's side used the API calls the app makes. The logs are in `%USERPROFILE%\Mulemark-Ops-Archive\e5a\staging-logs\`, and the operator scripts beside them in `operator-scripts\`.
+
+| UTC | Step | Result |
+|---|---|---|
+| 16:27 | State | 18 machines, all held: private, unpublished, no QR row. Batch version 2 applied; its three model groups had no review yet (E4B's were on version 1, before the rollback) |
+| 16:27 | Reviews | Big Tex 35SA (8 machines) and Bobcat E20 (4) recorded as `E5A staging rehearsal (assistant)` (fictional data); both manuals were already approved and linked. The Mockwell group (4) waits on the customer's manual |
+| 16:28 | `launch --exclude=E20-06` | `v1-3a95caa0`: 11 machines, 7 left out, 11 new tags. Left out: 0401 and 0405 (no model group); 0402, 0403, 0406 and 0407 (the Mockwell manual is not in the package); E20-06 (at the customer's request). The report and email 03 were written; nothing was sent |
+| 16:28 | The fictional Administrator | "Casey Example" (`e5a-admin@mulemark-staging.invalid`, customer_admin of the test organization only), invited as the Team page does it. The `/auth/action` link on the staging Preview was accepted with its own token and sent the account to `/auth/set-password`. The password was set and the profile became active; the new password signs in, and was then discarded. As Casey: `v1-3a95caa0` open, 11 machines, intact |
+| 16:28 | Ask for changes | Casey asked for E20-02 to show as "Bobcat E20 excavator - Yard 2" (Bobcat group); `v1-3a95caa0` became "changes requested" |
+| 16:29 | The correction | The operator renamed E20-02 from "Compact excavator E20", with the service role, as an owner-console edit lands; the machine was still held |
+| 16:29 | `launch` again | `v2-4a7746d0` replaces `v1-3a95caa0` (changes requested): 11 machines, 7 left out, 11 new tags, 1 machine changed (E20-02: Name). The report's machine list still showed the planned name: difference 4 |
+| 16:30 | Approve | Casey read the `pilot-1` wording as rendered for the version, then approved as "Casey Example, Operations manager": approver kind customer, with the version's hash |
+| 16:30 | `release --fail-after=4` | Stopped on purpose after 00101, 00102, 00103 and 00105 (exit 3, "releasing") |
+| 16:30 | `release` again | Resumed at 00108; the 4 released machines were not touched again. `v2-4a7746d0` released: 11 released, 0 changed since approval, 0 stopped |
+| 16:30 | `tags` | 11 tags in `tags\TEST-v2-4a7746d0\` (an SVG and a PNG each, the manifest as CSV and JSON, a README): artwork ready 11, authorized for manufacture 0 (TEST). Each file decodes to its exact `/t/` URL on the staging Preview. A second run wrote 25 byte-identical files |
+| 16:32 | The public side | `/nojs/t/` on the staging Preview for 00101 (`284uf4kw`) and E20-02 (`mx2capvz`): 200, the approved name, no unavailable notice, no scan row written. E20-06 (left out) and 0402 (waiting): held, private, unpublished, no QR row; the anonymous API returns nothing for the machine, its page or its documents |
+| 16:32 | State | 11 machines are public, with published pages and exactly one active code each, the same code as on the hold; the 7 held machines have none. `v1-3a95caa0` superseded, `v2-4a7746d0` released; one approval (customer, Casey Example, `pilot-1`). Events: prepared, changes requested (customer), superseded; prepared, approved (customer), release started (twice), 11 machines released, release finished |
+| 16:32 | Remove the fictional sign-in | The auth user was deleted, and its profile with it; the approval and the history are kept; a sign-in attempt is refused |
+
+- **Left on staging:** in the test organization, the 11 released fictional machines (public pages, 11 TEST codes), the 7 held ones, both versions, the approval and the history. The fictional Administrator's sign-in is gone.
 
 ### Production rollout
 
-Pending: the operator recreates the database URL file; preflight; manual dump; the operator's approval; apply; post-check; smoke and health; a fresh Northridge archive copied to USB.
+Pending: the operator stores the database address once (encrypted: difference 5); the read-only preflight; the manual dump; the operator's approval; apply; post-check; smoke and health; a fresh Northridge archive copied to USB.
 
 ### Open, operator-pending
 
-1. **Approve 0044 on staging**, then on Production, each by its SHA-256.
-2. **Create `.env.production-db.local`** for the Production step, and delete it afterwards.
+1. **Approve 0044 on Production** by its SHA-256 (staging: approved and applied on 2026-12-07).
+2. **Store the Production database address once**, with one PowerShell line (difference 5). It stays, encrypted, until the Phase E Production database work is finished; then `forget` deletes it.
 3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
 4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited; deleting a released machine also removes its codes and scan history (archiving is the safe path).
 

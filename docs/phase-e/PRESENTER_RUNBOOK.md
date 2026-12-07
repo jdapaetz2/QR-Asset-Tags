@@ -44,7 +44,7 @@ The reset puts every **dataset** row (rentals, submissions, acknowledgements and
 
 Commands. Put the files in a folder outside the repository and outside OneDrive. The target is `production`, `staging` or `local`.
 
-On Production the apply runs through the guarded database URL, and you hold it only while you run the reset:
+On Production the apply runs through the guarded database URL. Since E5A it is kept encrypted (PRODUCTION_DEPLOYMENT_RUNBOOK.md §3): run each Production command through `production-db.ps1 run`, which unlocks it for that one command. Without the tool:
 1. Add `PHASE_E_PRODUCTION_DB_URL=` with the Production session-pooler string, and `PHASE_E_PRODUCTION_DB_CA_FILE=` with the Supabase certificate's path, to `.env.production-db.local` in the project folder.
 2. Delete that file afterwards.
 

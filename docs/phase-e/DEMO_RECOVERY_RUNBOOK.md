@@ -224,7 +224,7 @@ Manifests contain row data, so they live in the archive folder.
   3. the staging-only probe row exists;
   4. the trigger and job catalog is the reviewed one (§6).
   A staging apply also needs `--approved-plan` (below).
-- **Production** (E2C, under the operator's approved packet): the same kinds, through `PHASE_E_PRODUCTION_DB_URL`. It lives in `.env.production-db.local`, which the operator adds for the run and deletes after.
+- **Production** (E2C, under the operator's approved packet): the same kinds, through `PHASE_E_PRODUCTION_DB_URL`. Since E5A the address is kept encrypted and unlocked for one command at a time by the operator tool (PRODUCTION_DEPLOYMENT_RUNBOOK.md §3), for example `production-db.ps1 run npm.cmd run phase-e:reset:production '--' plan --manifest=…`; a `.env.production-db.local` that the operator adds for the run and deletes after still works.
   - **The URL:** the Production project's direct host or its session pooler, port 5432, TLS, never the staging ref.
   - **Before the transaction, the database must prove it is Production:**
     - the staging probe row is absent;
