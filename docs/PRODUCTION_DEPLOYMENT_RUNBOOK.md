@@ -75,8 +75,8 @@ Production; the examples use `db:production`.
    Before anything runs, the tool checks the URL with the reset tools' guard (`scripts/lib/showcase-target.mjs`). It
    refuses the other project's URL, the transaction pooler (6543), any other host or user, TLS turned off, and a URL
    without a password, and it prints only the host and project ref it checked. A refusal exits with code 2.
-2. `npm run db:production -- list` — Local and Remote must both list every migration (0001–0044 since E5A) with no
-   unmatched versions.
+2. `npm run db:production -- list` — Local and Remote must both list every migration (0001–0047 since 2026-12-07)
+   with no unmatched versions.
 3. `npm run db:production -- dry-run` — expect **"Remote database is up to date."** Then there is nothing to apply:
    stop here.
 4. **If anything is pending: stop, and back up first.** Show the dry-run output and identify the affected workflows
@@ -95,7 +95,7 @@ The tool exits with the CLI's own code, or 1 when a dump fails its checks. E4A's
 these steps, is in `docs/phase-e/WORK_LOG.md` ("E4A"); E4B's, the tool's first real use, is under "E4B"; E5A's, the
 first through the encrypted store, is under "E5A".
 
-Current state (2026-12-07): 0001–0044 are **operator-verified applied** on staging and Production
+Current state (2026-12-07): 0001–0047 are **operator-verified applied** on staging and Production
 (`docs/MIGRATION_LEDGER.md`; 0040–0041 on 2026-11-21; 0042, Engineering Phase E4A, on staging 2026-11-30 and on
 Production 2026-12-01 at 00:18 UTC, each after the read-only preflight in `docs/phase-e/CONTENT_LIBRARY.md` §8, and on
 Production after a manual dump). The E4A code was promoted only after that. **0043** (Engineering Phase E4B, the
@@ -116,11 +116,10 @@ preflight CLEAN, post-check PASS, then the launch rehearsal (`docs/phase-e/WORK_
 listable anonymously, the public photo still loads), smoke and health as before, and the rollback archive
 `northridge-production-20261207T170255Z`. Production still serves `ef9808b`; the E5A screens need a promotion.
 
-**0045** (`activity_log` append-only; `docs/SECURITY_MODEL.md`, "Activity log (migration 0045)") is in the repository
-only (2026-12-07). Staging and Production stay at 0001–0044 until the operator approves its SHA-256 (the ledger's 0045
-row); until then `list` shows 0045 as local only. It goes the same way as 0044 but has no data preflight, since it
-changes no table, key, trigger or row:
-- `list` and `dry-run`, which must show only 0045 pending;
+**0045** (`activity_log` append-only; `docs/SECURITY_MODEL.md`, "Activity log (migration 0045)") is applied on staging
+and Production since 2026-12-07, with 0046 and 0047 in the same push ("How 0045–0047 went", below). It went the same way
+as 0044 but had no data preflight, since it changes no table, key, trigger or row:
+- `list` and `dry-run`, which showed it pending with 0046 and 0047;
 - the manual dump (Production only);
 - `push`;
 - the ledger row's verify queries: four policies, no table-level INSERT for `authenticated` and none on `created_at`,
@@ -132,9 +131,10 @@ tied to it. The tenant graph changes only in its migration list, so the rollback
 (`docs/phase-e/DEMO_RECOVERY_RUNBOOK.md` §4).
 
 **0046** (deleting a machine keeps its history; `docs/SECURITY_MODEL.md`, "Machine deletion and history (migration
-0046)") is in the repository only (2026-12-07) and goes after 0045, on the operator's approval of its own SHA-256 (the
-ledger's 0046 row). Like 0045 it has no data preflight, since it changes no table, key, trigger or row:
-- `list` and `dry-run`, which must show only 0046 pending (or 0045 and 0046, if both are approved together);
+0046)") is applied on staging and Production since 2026-12-07, after 0045 in the same push, on the operator's approval
+of its own SHA-256 (the ledger's 0046 row). Like 0045 it had no data preflight, since it changes no table, key, trigger
+or row:
+- `list` and `dry-run`, which showed 0045, 0046 and 0047 pending;
 - the manual dump (Production only);
 - `push`; scan writes wait for the new index while it builds, a moment at today's volume;
 - the ledger row's verify queries: six restrictive delete rules, the history check not executable by `anon`, the scan
@@ -147,10 +147,10 @@ a machine with a renter acknowledgement, rental session or tag request). The pha
 Administrators only, with the reason when an asset must be archived) needs a promotion. The tenant graph changes only
 in its migration list, so the rollback archive after 0044 stays valid.
 
-**0047** (a machine's history stays as written; `docs/SECURITY_MODEL.md`, "History rows (migration 0047)") is in the
-repository only (2026-12-07) and goes after 0046, on the operator's approval of its own SHA-256 (the ledger's 0047
-row). Like 0045 and 0046 it has no data preflight, since it changes no table, key, trigger or row:
-- `list` and `dry-run`, which must show only 0047 pending (or 0046 and 0047, or all three, if approved together);
+**0047** (a machine's history stays as written; `docs/SECURITY_MODEL.md`, "History rows (migration 0047)") is applied
+on staging and Production since 2026-12-07, after 0046 in the same push, on the operator's approval of its own SHA-256
+(the ledger's 0047 row). Like 0045 and 0046 it had no data preflight, since it changes no table, key, trigger or row:
+- `list` and `dry-run`, which showed all three pending;
 - the manual dump (Production only);
 - `push`;
 - the ledger row's verify queries: seven restrictive rules, `status` the only submission column signed-in users
@@ -160,6 +160,16 @@ row). Like 0045 and 0046 it has no data preflight, since it changes no table, ke
 No code needs a promotion for it: the code Production serves (`ef9808b`) and phase-e write the same columns as a
 signed-in user (status triage, **Mark rented**, **Mark returned**, the outbound and return functions), all of which fit.
 The tenant graph changes only in its migration list, so the rollback archive after 0044 stays valid.
+
+**How 0045–0047 went (2026-12-07; `docs/phase-e/WORK_LOG.md`, "0045, 0046 and 0047 on staging and Production"):**
+one push per target from the main checkout at `2db3bd7`, on the operator's approval of the three SHA-256s
+(`1e6ca04b…`, `91a98577…`, `df57028a…`), with a read-only pre-check and post-check kept outside Git.
+- **Staging:** preflight CLEAN (23:37 UTC); the operator ran the push; post-check PASS (23:53); `list` 0001–0047 on
+  both sides and "Remote database is up to date."; `smoke:staging` 28 pass, 0 fail, 1 skipped against the Preview at
+  `2db3bd7`.
+- **Production:** preflight CLEAN (23:54 UTC); a manual dump, checked (23:55); `push` (23:57); post-check PASS; `list`
+  0001–0047 on both sides and "Remote database is up to date."; `smoke:production` 13 pass, 0 fail, 1 skipped;
+  `phase-e:health:production` 5/5 on both hosts; both hosts still serve `ef9808b`. Row counts were unchanged throughout.
 
 ## 4. Deploy (Vercel)
 - **A push does not deploy Production.** The Vercel Production branch is `main`; pushing a working branch such as

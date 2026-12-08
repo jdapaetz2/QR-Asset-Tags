@@ -160,27 +160,31 @@ Docker Desktop on this machine publishes the Supabase CLI's containers on **all 
   - **The Production rollback point after 0044** is the package taken right after 0044 was applied on Production
     (2026-12-07): `northridge-production-20261207T170255Z`, manifest `b91aab95…`, under `e19c4cec…`. It is in
     `%USERPROFILE%\Mulemark-Ops-Archive\e5a\`, with a verified copy on the USB backup drive.
-  - **0045 (`activity_log` append-only, 2026-12-07; in the repository, not yet applied to staging or Production)
-    changed only the graph's migration list**, to `98663b2b…`: it swaps one policy for four and re-grants
+  - **0045 (`activity_log` append-only; applied on staging and Production 2026-12-07) changed only the graph's
+    migration list**, to `98663b2b…`: it swaps one policy for four and re-grants
     privileges, which the graph does not record; no table, column, key, index or trigger changes. It is listed in
     `FUNCTION_ONLY_MIGRATIONS`, so packages under `e19c4cec…`, the Production rollback point after 0044 included,
     restore directly. A restore runs as the table owner, which the new policies do not limit. An archive records the
     tracked graph, and its table-and-column check passes on a target still at 0044, so a package taken there with
     this code is recorded under `98663b2b…`.
-  - **0046 (deleting a machine keeps its history, 2026-12-07; in the repository, not yet applied) changed only the
+  - **0046 (deleting a machine keeps its history; applied on staging and Production 2026-12-07) changed only the
     graph's migration list**, to `e8935c3f…`: six restrictive delete rules, the `asset_has_history` function, its
     grants and the non-unique `scan_events_asset_id_idx`, none of which the graph records; no table, column, key,
     check, unique index or trigger changes (still 27 triggers). It follows 0045 in `FUNCTION_ONLY_MIGRATIONS`, so
     packages under `98663b2b…` and `e19c4cec…`, the Production rollback point after 0044 included, restore directly.
     The restore, the reset and the onboarding rollback delete as `postgres` or the service role, which the new rules do
     not limit. A package taken with this code on a target still at 0044 or 0045 is recorded under `e8935c3f…`.
-  - **0047 (a machine's history stays as written, 2026-12-07; in the repository, not yet applied) changed only the
+  - **0047 (a machine's history stays as written; applied on staging and Production 2026-12-07) changed only the
     graph's migration list**, to `e715b962…`: seven restrictive rules and column privileges on the four history tables,
     none of which the graph records; no table, column, key, check, index or trigger changes (still 27 triggers). It
     follows 0045 and 0046 in `FUNCTION_ONLY_MIGRATIONS`, so packages under `e8935c3f…`, `98663b2b…` and `e19c4cec…`,
     the Production rollback point after 0044 included, restore directly. The restore, the reset and the onboarding batch
     write as `postgres` or the service role, which the new rules and privileges do not limit. A package taken with this
     code on a target still at 0044, 0045 or 0046 is recorded under `e715b962…`.
+  - **Production at 0047 (2026-12-07, 23:57 UTC):** the rollback point stays `northridge-production-20261207T170255Z`
+    (after 0044; no fresh archive was needed). The manual dump taken just before the push
+    (`production-schema-20261207T235529Z.sql` and `production-data-20261207T235529Z.sql`) is in
+    `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\`, with a verified copy on the USB backup drive (`0045-0047\db-dumps\`).
 - Shared library rows and files (E4A): a tenant package carries the library revisions and files its documents use
   (`library.json`). A restore inserts a shared row only when it is missing (an existing one must match on its frozen
   columns) and uploads a shared file only when it is missing (one already there is re-hashed).

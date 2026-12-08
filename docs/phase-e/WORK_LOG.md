@@ -1896,7 +1896,7 @@ The database only, as for E4B: no batch ran on Production, and nothing was promo
 1. **The encrypted Production database password** stays until Phase E's Production database work is finished; then `production-db.ps1 forget` deletes it (the operator's own instruction).
 2. **A Production promotion** carries the E5A screens to `mulemark.io`: the operator's call, and needed before a real customer's launch.
 3. **The commercial and legal review of the kit's other texts:** unchanged (the scope document keeps its DRAFT mark).
-4. **Found, not fixed (offered as separate tasks):** `activity_log` rows can be edited (fixed in the repository by 0045, not yet applied: "`activity_log` append-only" below); deleting a released machine also removes its codes and scan history (fixed in the repository by 0046, not yet applied: "Machine deletion guard" below).
+4. **Found, since fixed (as separate tasks):** `activity_log` rows can be edited (fixed by 0045: "`activity_log` append-only" below); deleting a released machine also removes its codes and scan history (fixed by 0046: "Machine deletion guard" below). Both are on staging and Production since 2026-12-07, with 0047: "0045, 0046 and 0047 on staging and Production" below.
 
 ### Next command
 
@@ -1936,7 +1936,7 @@ On the merged tree, against phase-e at `a36e25a`: lint and typecheck are clean; 
 
 - **Stop:** E5B starts only when the operator runs it, never automatically.
 
-## `activity_log` append-only (2026-12-07; in the repository, 0045 not applied)
+## `activity_log` append-only (2026-12-07; 0045 applied on staging and Production)
 
 E5A found that any signed-in member of an organization, staff included, could edit and delete that organization's `activity_log` lines (E5A, "Open, operator-pending" item 4). Migration 0045 makes the table append-only for members. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("Activity log (migration 0045)"), and the ledger's 0045 row has the verify queries.
 
@@ -1988,15 +1988,15 @@ E5A found that any signed-in member of an organization, staff included, could ed
 
 ### Open, operator-pending
 
-1. **0045 on staging, then Production:** the operator's approval of its SHA-256 (`1e6ca04b…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No promotion is tied to it.
+1. **Done: 0045 is on staging and Production** since 2026-12-07 (staging by 23:53 UTC, Production 23:57 UTC), in one push with 0046 and 0047: "0045, 0046 and 0047 on staging and Production" below. No promotion was tied to it.
 2. **Pushed** on 2026-12-07 on the operator's instruction: `a36e25a..c2153b8`, the lint advisories' three commits and these two. The staging Preview then served `c2153b8` (`/api/version`).
-3. **The other E5A finding** (deleting a released machine removes its codes and scans) is fixed in the repository by 0046, not yet applied: "Machine deletion guard" below.
+3. **The other E5A finding** (deleting a released machine removes its codes and scans) is fixed by 0046, on staging and Production since 2026-12-07: "Machine deletion guard" below.
 
 ### Next command
 
 - **Stop:** E5B starts only when the operator runs it, never automatically.
 
-## Machine deletion guard (2026-12-07; in the repository, 0046 not applied)
+## Machine deletion guard (2026-12-07; 0046 applied on staging and Production)
 
 E5A found that any signed-in member of an organization, staff included, could delete a machine through the API, and the delete took its QR rows (the printed codes), scans, submissions, renter acknowledgements, rental sessions, tag-request lines, page and documents with it (E5A, "Open, operator-pending" item 4). Migration 0046 lets only an Administrator or the platform owner delete a machine, and an Administrator only one with no history yet. The dashboard offers delete to Administrators only and archive to everyone. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("Machine deletion and history (migration 0046)"), the decision is [DECISIONS.md](DECISIONS.md) §6, and the ledger's 0046 row has the verify queries.
 
@@ -2060,16 +2060,16 @@ E5A found that any signed-in member of an organization, staff included, could de
 
 ### Open, operator-pending
 
-1. **0046 on staging, then Production, after 0045:** the operator's approval of its SHA-256 (`91a98577…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No fresh archive is needed.
-2. **A Production promotion** carries the admin-only delete and the new wording to `mulemark.io`. Until then, once 0046 is applied, Production's dashboard says "Could not delete the asset." when the database refuses.
-3. **Not pushed.** This commit and 0047's ("History rows guard", below) are ahead of `origin`. The lint advisories' and `activity_log` commits were pushed on 2026-12-07 (`a36e25a..c2153b8`); pushing these needs the operator's own approval.
-4. **Found here, fixed in the repository by 0047:** members could still edit scans, renter acknowledgements and the content of submissions through the API, the same kind of gap as `activity_log` was. "History rows guard", below; not applied yet.
+1. **Done: 0046 is on staging and Production** since 2026-12-07, after 0045 in the same push: "0045, 0046 and 0047 on staging and Production" below. No fresh archive was needed.
+2. **A Production promotion** carries the admin-only delete and the new wording to `mulemark.io`. Until then, with 0046 applied, Production's dashboard says "Could not delete the asset." when the database refuses.
+3. **Pushed** on 2026-12-07 on the operator's instruction ("Push both"), with 0047's commit: `c2153b8..2db3bd7`.
+4. **Found here, fixed by 0047:** members could still edit scans, renter acknowledgements and the content of submissions through the API, the same kind of gap as `activity_log` was. "History rows guard", below; on staging and Production since 2026-12-07.
 
 ### Next command
 
 - **Stop:** E5B starts only when the operator runs it, never automatically.
 
-## History rows guard (2026-12-07; in the repository, 0047 not applied)
+## History rows guard (2026-12-07; 0047 applied on staging and Production)
 
 Building 0046 showed that any signed-in member of an organization, staff included, could still use the API to rewrite a machine's history (a scan, a renter's acknowledgement, a renter's report, a rental) or add history that never happened ("Machine deletion guard", "Open, operator-pending" item 4). Migration 0047 keeps that history as written: only the platform owner edits or adds a scan or an acknowledgement as a signed-in user; submissions change only their status, and a member adds only staff ones, in their own name; a member starts a rental only as an active one in their own name, changes only an active one and returns it in their own name. The app needed no change. The rules are in [SECURITY_MODEL.md](../SECURITY_MODEL.md) ("History rows (migration 0047)"), the decisions are [DECISIONS.md](DECISIONS.md) §7, and the ledger's 0047 row has the verify queries.
 
@@ -2129,8 +2129,77 @@ Building 0046 showed that any signed-in member of an organization, staff include
 
 ### Open, operator-pending
 
-1. **0047 on staging, then Production, after 0045 and 0046:** the operator's approval of its SHA-256 (`df57028a…`), then PRODUCTION_DEPLOYMENT_RUNBOOK §3: staging first, Production after a manual dump, the verify queries after each. No promotion and no fresh archive are needed.
-2. **Not pushed.** phase-e is two commits ahead of `origin`: 0046's (`a255920`) and this one. Pushing needs the operator's own approval.
+1. **Done: 0047 is on staging and Production** since 2026-12-07, after 0045 and 0046 in the same push: "0045, 0046 and 0047 on staging and Production" below. No promotion and no fresh archive were needed.
+2. **Pushed** on 2026-12-07 on the operator's instruction ("Push both"), with 0046's commit (`a255920`): `c2153b8..2db3bd7`.
+
+### Next command
+
+- **Stop:** E5B starts only when the operator runs it, never automatically.
+
+## 0045, 0046 and 0047 on staging and Production (2026-12-07)
+
+The migrations from "`activity_log` append-only", "Machine deletion guard" and "History rows guard" (above) went to staging, then Production, in one push per target, in that order. Nothing else changed: no code was promoted (Production still serves `ef9808b`, which fits all three), no batch ran, and no fresh archive was needed, because the three change only the tenant graph's migration list (the rollback point stays `northridge-production-20261207T170255Z`).
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-07 | Apply 0045 and 0046 | "apply 0045 and 0046" |
+| 2026-12-07 | Add 0047 to the rollout, which the first plan left out | The plan card's answer: "Apply 0047 as well." |
+| 2026-12-07 | The plan, which approves exactly these three files, on staging and then Production: 0045 `1e6ca04b70a5a14860778ac388980d18742a067a570d4e0289d3f2ff9b7bd87a`, 0046 `91a98577ac742ede0acc27028c9bd0c7779aa15ed14068c4fb98e5cd03c30f50`, 0047 `df57028a802b899df51f86638dbf79a1be52ed7c8017b0345a233791eaedc854` | The approval card |
+| 2026-12-07 | The staging push, run by the operator in their own PowerShell window (difference 1) | "Done, I ran it" |
+
+### How it ran
+
+- **From the main checkout:** phase-e at `2db3bd7`, clean and the same as `origin`, through the documented commands: `npm.cmd run db:staging -- …`, and for Production `production-db.ps1 run npm.cmd run db:production -- …` (the encrypted store). No worktree; the local stack was not touched.
+- **Operator scripts outside Git**, in `%USERPROFILE%\Mulemark-Ops-Archive\0045-0047\operator-scripts\`. They run SELECTs only, in a read-only transaction that is rolled back, through the reset tools' guard, and never print the address:
+  - `check-0045-0047.mjs <repo> staging|production pre|post` reports the target's identity, the latest migrations, the trigger catalog and the counts. **pre** is CLEAN when the latest migration is 0044, `activity_log_rw` is the table's only policy, none of the three migrations' objects exist yet, the helpers they use do, and `authenticated` still has the table-wide grants they replace. **post** is PASS when the latest migration is 0047, the policies, rules, function, index, privileges and column privileges are as the three migrations set them, and the three ledger rows' verify queries, run verbatim, give their expected results;
+  - `dump-check.mjs` re-hashes both dump files, confirms the schema dump is 0044's and counts the rows per table in the data dump.
+- **Logs:** `0045-0047\staging-logs\` (01–10) and `0045-0047\production-logs\` (01–16); none holds the address.
+
+### Staging (2026-12-07)
+
+| UTC | Step | Result |
+|---|---|---|
+| 23:37 | Read-only preflight | CLEAN: the staging probe row present; latest migrations 0044, 0043, 0042; 27 triggers, none unexpected; `activity_log_rw` the only policy; no 0045–0047 object yet. Counts: 4 organizations, 28 machines, 22 QR rows, 6 activity lines, 952 scans, 292 submissions, 93 rentals, 55 acknowledgements |
+| 23:37 | `list`, `dry-run` | 0001–0044 on both sides, 0045–0047 local only; the dry run listed exactly the three |
+| 23:37 | The SHA-256s on disk | The three approved hashes; the tree clean at `2db3bd7`; no carriage return in any of the files |
+| by 23:53 | `push` | Run by the operator (difference 1) |
+| 23:53 | Post-check (read-only) | PASS: latest 0047; the four `activity_log` policies, for `authenticated`, and 0045's privileges; for 0046, the six rules, `asset_has_history` (security definer, `search_path=public`, not executable by anon) and a valid `scan_events_asset_id_idx`; for 0047, the seven rules and the column privileges; the three ledger rows' verify queries as expected; 27 triggers; the counts unchanged |
+| 23:53 | `list`, `dry-run` | 0001–0047 on both sides; "Remote database is up to date." |
+| 23:53 | The staging Preview's `/api/version` | `2db3bd7` |
+| 23:53–23:54 | `smoke:staging` | 29 checks: 28 pass, 0 fail, 1 skipped, as before |
+
+### Production (2026-12-07, outside the 13:00–15:00 UTC digest window)
+
+| UTC | Step | Result |
+|---|---|---|
+| 23:54 | `production-db.ps1 status` | Valid: the Production session pooler, project `apeiswnkheiwrpvumder`, with the Supabase CA file |
+| 23:54 | Read-only preflight | CLEAN: no staging probe row; latest migrations 0044, 0043, 0042; 27 triggers, none unexpected; `activity_log_rw` the only policy; no 0045–0047 object yet. Counts: 3 organizations, 12 machines, 13 QR rows, 0 activity lines, 1,722 scans, 283 submissions, 97 rentals, 55 acknowledgements |
+| 23:55 | `list`, `dry-run` | 0001–0044 on both sides, 0045–0047 local only, no remote-only version; the dry run listed exactly the three |
+| 23:55 | Manual dump | `production-schema-20261207T235529Z.sql` (223,368 bytes, `6d89cb78…`) and `production-data-20261207T235529Z.sql` (1,915,697 bytes, `abfbde5f…`), in `%USERPROFILE%\Mulemark-Ops-Archive\db-dumps\` |
+| 23:55 | `dump-check.mjs` | PASS: both hashes match; the schema is 0044's (`activity_log_rw` and `launch_holds` present, no 0045–0047 object); the data holds 27 tables and 2,765 rows (3 organizations, 12 machines, 13 QR rows, 0 activity lines, 1,722 scans) |
+| 23:57 | The SHA-256s on disk, and a second `dry-run` | The three approved hashes; the tree clean at `2db3bd7`; exactly the three pending |
+| 23:57 | `push` | Applied 0045, 0046 and 0047 (23:57:37–23:57:40); "Finished supabase db push." |
+| 23:57 | Post-check (read-only) | PASS, as on staging; the counts unchanged |
+| 23:58 | `list`, `dry-run` | 0001–0047 on both sides; "Remote database is up to date." |
+| 23:58 | `smoke:production`, from the `ack-card-fits-screen` worktree (no smoke env file) | 14 checks: 13 pass, 0 fail, 1 skipped (the scan check, never run on Production) |
+| 23:59 | `phase-e:health:production` | 5/5 on `mulemark.io` and on `qr-asset-tags.vercel.app` (scan-free `/nojs/t/`); on the alias host the conditional code `7gzt4aqc` still shows the unavailable notice |
+| 23:59 | `/api/version` | Both hosts serve `ef9808b` |
+| 23:59 | The post-check again, after the live checks | PASS; the counts unchanged (1,722 scans) |
+| 23:59 | USB | Both dumps are in `D:\Mulemark Backup\0045-0047\db-dumps\`, and their hashes match |
+
+### Differences from the plan
+
+1. **The operator ran the staging push.** The safety check stopped this session's `npm.cmd run db:staging -- push` before it ran, so the operator ran the same command in their own PowerShell window ("Done, I ran it"). The Production push ran from this session, through the encrypted store.
+2. **The check script was tried on the local stack first** (at 0047): post PASS, and pre not CLEAN, as expected. That run showed the ledger's multi-column verify queries merging columns that share a name; the script has read them as arrays since, before any remote step.
+3. **One more read-only post-check on Production**, after the live checks, to confirm that the smoke and health runs wrote nothing.
+
+### Open, operator-pending
+
+1. **Push this record.** It is one local commit ahead of `origin`; pushing needs the operator's own approval.
+2. **A Production promotion** carries the E5A screens, and the admin-only delete with its wording, to `mulemark.io`: the operator's call (E5A item 2; "Machine deletion guard" item 2).
+3. **The encrypted Production database password** stays until Phase E's Production database work is finished; then `production-db.ps1 forget` deletes it (E5A item 1).
 
 ### Next command
 
