@@ -242,7 +242,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
     for (const bl of blockers) notes.push(`Stops the batch: ${bl}`);
     if (c.customer_items > 0) {
       if (c.mulemark_items > 0) notes.push(`Mulemark's own to-do meanwhile: ${plural(c.mulemark_items, "item")} (check\\to-do.md).`);
-      return out(4, c.checked_at, "customer", `Waiting on ${plural(c.customer_items, "answer")} (questions email v${c.questions_email_version ?? "?"}). Save their reply in inbox\\, update the workbook, run onboard:check again.`, "check\\questions-email.txt");
+      return out(4, c.checked_at, "customer", `Waiting on ${plural(c.customer_items, "answer")} (questions email v${c.questions_email_version ?? "?"}). Type their answers into the workbook (files they send go in inbox\\'s folders), then run onboard:check again.`, "check\\questions-email.txt");
     }
     if (blockers.length) return out(3, e.preflight?.at ?? c.checked_at, "mulemark", `Preflight found ${plural(blockers.length, "organization blocker")}: fix ${blockers.length === 1 ? "it" : "them"} in the owner console, then run preflight again.`);
     // Day 0: nothing left to ask the customer.

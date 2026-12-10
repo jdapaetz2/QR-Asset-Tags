@@ -244,7 +244,7 @@ describe("the twelve stages", () => {
     expect(statusLines("Synthetic Rentals", "C:\\x\\synthetic-rentals\\batch-1", s)).toEqual([
       "Synthetic Rentals · batch-1",
       "Stage 4 of 12: Customer correction (since 2026-12-09)",
-      "Next, for the customer: Waiting on 1 answer (questions email v1). Save their reply in inbox\\, update the workbook, run onboard:check again.",
+      "Next, for the customer: Waiting on 1 answer (questions email v1). Type their answers into the workbook (files they send go in inbox\\'s folders), then run onboard:check again.",
       "Draft to send (nothing is sent for you): check\\questions-email.txt",
     ]);
   });
