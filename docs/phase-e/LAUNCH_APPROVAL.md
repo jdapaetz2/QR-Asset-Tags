@@ -10,7 +10,8 @@ launch approval controls when they go live:
    **tag files**.
 
 It records an approval of the content. It is not an electronic signature. Josh's one-page sequence is
-[intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md) (steps 8 to 11). Migration
+[intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md) (steps 9 to 13), and the day-by-day
+service is [ONBOARDING_OPERATIONS_RUNBOOK.md](../ONBOARDING_OPERATIONS_RUNBOOK.md). Migration
 `0044_launch_approval.sql` holds the database side; the decisions are in [DECISIONS.md](DECISIONS.md) (2026-12-04).
 
 **What it never does:** send an email, invite anyone, contact or pay a tag maker, release anything a customer did not
@@ -62,9 +63,10 @@ need a clean git tree).
 
 | Command | What it does | Writes |
 |---|---|---|
-| `launch --operator="Name"` | Prepares the next version from the newest applied plan. A machine is included when its machine checks pass and its model's human review is recorded; the rest are left out with a reason. `--exclude=<code>,<code>` leaves more out at the customer's request. A new version replaces an open one (or one with changes asked for) and shows what changed. Refused while an approved version awaits release | The version (database); `check\launch-v<k>.html` and the filled-in email `check\email-03-v<k>.txt` (nothing is sent) |
-| `release --operator="Name"` | Releases the approved version, one machine at a time (§5). Run it again to resume | Pages and machines go live; one QR row per machine that wants a tag |
-| `tags` | The tag manifest and artwork for the released machines (§6). Creates nothing in the database and never makes a code | `tags\<label>\` (staging and local: `tags\TEST-<label>\`) |
+| `launch --operator="Name"` | Prepares the next version from the newest applied plan. A machine is included when its machine checks pass and its model's human review is recorded; the rest are left out with a reason. `--exclude=<code>,<code>` leaves more out at the customer's request. A new version replaces an open one (or one with changes asked for) and shows what changed. After a released or partly released version, the new one follows it: the machines already live stay live, and its report and email 03 say so, because the app's review page lists them as removed (E5B). Refused while an approved version awaits release | The version (database); `check\launch-v<k>.html` and the filled-in email `check\email-03-v<k>.txt` (nothing is sent) |
+| `release --operator="Name"` | Releases the approved version, one machine at a time (§5). Run it again to resume | Pages and machines go live; one QR row per machine that wants a tag. Once it finishes (E5B): the go-live email `check\email-04-v<k>.txt`, written from what was actually released and the notification settings the app stores, and the staff-scan and tag-install sheets copied into `to-send\` |
+| `tags` | The tag manifest and artwork for the released machines (§6). Creates nothing in the database and never makes a code | `tags\<label>\` (staging and local: `tags\TEST-<label>\`). Once every file decodes (E5B): the version's tag order (§7) and the batch's `check\pilot-verification.xlsx`, each written once |
+| `status` | E5B: where the batch stands, as one of twelve stages, who owns the next step and which draft to send ([ONBOARDING_OPERATIONS_RUNBOOK.md §2](../ONBOARDING_OPERATIONS_RUNBOOK.md#2-the-twelve-stages)). Read-only | Nothing |
 
 Exit codes: 0 done; 1 refused, or some machines were held back or stopped; 2 error; 3 the release is not finished
 (run `release` again). `--fail-after=<n>` stops a release on purpose (tests).
@@ -138,8 +140,11 @@ Staging and local files are named `TEST-…` and are never authorized. The Produ
 
 ## 7. Manufacture and shipping queue
 
-Tracked per batch in the kit's tag-order tracker (`check\tag-order.xlsx`, TAGS sheet; paste the owner production CSV
-from cell A2):
+Tracked per version in the tag order that `tags` writes beside the files (E5B): `tags\<label>\tag-order-<label>.xlsx`
+(`TEST-` on staging and local). Its HANDOFF sheet carries the version's facts already filled in: the approval record,
+the approved and released dates, the ship-to, the tag choices and who attaches the tags. It also holds the queue
+dates, which a person types as they happen; `status` reads them. Its TAGS sheet holds the manifest's rows, so there is
+no paste step. `tags` writes it once and never overwrites it. The queue:
 
 1. **Artwork ready**: the `tags` command ran and every row is `artwork_ready`.
 2. **Proof approved**: the maker's proof matches the files.

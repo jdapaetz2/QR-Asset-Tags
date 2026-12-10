@@ -702,3 +702,30 @@ Same worktree, Node and npm as above:
   change after 2026-12-14 19:39 UTC; `npm audit` then keeps only the `exceljs` entries (`uuid`, and the `glob` chain
   E5A recorded).
 - **`exceljs` / `uuid`.** Revisit when `exceljs` releases a version on `uuid` ≥ 11.1.1.
+
+---
+
+## 2026-12-09 — Engineering Phase E5B: no dependency change; `npm audit` 10 entries, all dev-only
+
+E5B adds no package. Its only `package.json` change is two npm scripts (`phase-e:intake:archives`,
+`test:phase-e-concierge`), and `package-lock.json` is unchanged. `npm audit --omit=dev` reports 0.
+
+The full `npm audit` reports 10 entries (1 critical, 2 high, 6 moderate, 1 low), up from 9 on 2026-12-07. One new
+advisory was published against a package already in the tree:
+
+| Entry | New since 2026-12-07 | Pulled in by | Applies? |
+|---|---|---|---|
+| `unzipper` 0.10.14, and `exceljs` 4.4.0, now flagged high for depending on it | [GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464) high: a Zip Slip arbitrary file write, because the extraction path check accepts a sibling folder that shares the target's prefix. Range `<=0.12.3` | `exceljs` 4.4.0 (dev) | No (below) |
+
+**Why it doesn't apply:**
+- Nothing here extracts a ZIP with `unzipper`, and no repository code imports it.
+- `exceljs` uses it only in its streaming `WorkbookReader` (`lib/stream/xlsx/workbook-reader.js`, `unzip.Parse()`), which reads the entries in memory and writes no file. Nothing here uses that reader.
+- The kit and the batch read every workbook, customers' included, with `workbook.xlsx.load()`, which runs on JSZip.
+
+**Unchanged:**
+- `cross-spawn` and `minimatch` 11.0.8 (lint).
+- `uuid` and the `glob` chain under `exceljs`.
+
+**Next:**
+- For the `exceljs` entries, `npm audit fix` still offers only a semver-major move of `exceljs`.
+- The follow-ups above stand: `cross-spawn` 7.1.2 and `minimatch` 11.0.10 in one change after 2026-12-14 19:39 UTC. `npm audit` then keeps only the `exceljs` entries, `unzipper` included.

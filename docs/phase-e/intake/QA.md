@@ -23,7 +23,7 @@ During this QA the operator's Word stayed open the whole time and was left alone
 |---|---|
 | `npm run lint` | 0 errors. 1 warning, in a gitignored QA folder outside the kit (`qa-artifacts/focus-gap`) |
 | `npm run typecheck` | Clean |
-| `npm test` | 252 files: 3,307 tests pass, 1 skipped. The kit's own: 12 files, 210 tests |
+| `npm test` | 253 files: 3,319 tests pass, 1 skipped, after the cold read's fixes (`a4f64b6`). The kit's own: 12 files, 210 tests |
 | `npm run build` | Passes |
 | `npm.cmd run phase-e:intake:build -- --check` | A fresh rebuild matches all 45 generated files byte for byte, and both archive hashes |
 | `npm.cmd run phase-e:intake:archives` | Writes both ZIPs; their SHA-256 hashes match `ARCHIVES.sha256` |
@@ -42,7 +42,7 @@ Every page was rendered and looked at.
 | Tag install, PDF (new) | 1 | **First render:** the trailer hitch didn't read as a hitch. **Fix:** redrawn |
 | Scope and assumptions (DRAFT), PDF | 3 | **First render:** the heading "What the customer provides" was stranded at the foot of page 1. **Fix:** headings now stay with the text under them, in every PDF the kit prints |
 | Word copies of the five documents above | 1, 1, 1, 1, 3 | Same text and pictures as the PDFs. In the page images, the scope copy's footer reads "1 / 2" on its first page. Word's own PDF export of the same file reads "1 / 3", so the document is right: the page-image route doesn't refresh the page-count field |
-| The six email drafts, Word copies | 1 each | Nothing to fix |
+| The six email drafts, Word copies | 1 each | Nothing to fix. **After the cold read:** email 03 gained a line for a later version's changes and a reworded notifications ask. Rendered again (`e5b-coldread/`): still 1 page |
 | Setup workbook, blank and EXAMPLE | 5 each (Excel's PDF export) | **LISTS tab:** the lists added in 2.1 had no title in their header cell. **Fix:** titles added, and a test checks every LISTS column has one. CALL SHEET prints on one landscape page |
 | Tag order (`tag-order-v2.1.xlsx`) | 2 | **First render:** the note under the title overlapped it. **Fix:** a title row tall enough for the 14 pt title, and the note top-aligned in a two-line row. Every cell in Arial |
 | Pilot verification sheet | 1 | **First render:** each line's number sat below its check, and the text wasn't Arial. **Fix:** every cell of a line top-aligned and in Arial |
@@ -95,6 +95,8 @@ Word's PDF export was used once, for the scope copy's page count, through the gu
 ## Commands end to end
 
 The real commands ran end to end in the rehearsal, from `onboard:start` to the tag files, at 25, 100 and 250 machines and in a messy run. See [E5B_REHEARSAL.md](../E5B_REHEARSAL.md).
+
+**The cold read:** a fresh agent then ran a messy batch to the tag files from the runbook and this kit alone. What confused it was fixed in the tools and the documents ([E5B_REHEARSAL.md §5](../E5B_REHEARSAL.md#5-the-cold-read)).
 
 ## Not tested (stated, not papered over)
 

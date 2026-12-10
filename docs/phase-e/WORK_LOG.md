@@ -2204,3 +2204,152 @@ The migrations from "`activity_log` append-only", "Machine deletion guard" and "
 ### Next command
 
 - **Stop:** E5B starts only when the operator runs it, never automatically.
+
+## E5B — the concierge service, rehearsed and measured (2026-12-09, done; no migration)
+
+**What it is:** the done-for-you onboarding service, run end to end through the real commands, from the customer's list to the tag files, on this PC's local database.
+- **The rehearsal:** synthetic batches of 25, 100 and 250 machines, each with high model reuse and with high variety, plus a messy 25-machine batch. The times are measured.
+- **New:**
+  - `status`, which names a batch's stage, who owns the next step and the draft to send;
+  - a run log for every command;
+  - the go-live email and the tag order, written by `release` and `tags`;
+  - kit 2.1, so the files match the tools.
+- **The routine** is [ONBOARDING_OPERATIONS_RUNBOOK.md](../ONBOARDING_OPERATIONS_RUNBOOK.md), and the measurements are in [E5B_REHEARSAL.md](E5B_REHEARSAL.md).
+- **Untouched:** no database change, no app screen change, and no staging or Production write.
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-09 | The E5B prompt ("Rehearse the three-day concierge service and finalize the kit") | Pasted by the operator |
+| 2026-12-09 | Promotion waits until Phase E is done | "We can promote once the entire Phase E is done, unless there is reason to do so sooner." |
+| 2026-12-09 | Push `cc63620` (the 0045–0047 record) with E5B, at its end | "I'm ok sticking with a push at the end of E5B" |
+| 2026-12-09 | The E5B plan, with its defaults D1–D7 unchanged | The approval card |
+
+**The defaults D1–D7:**
+- **D1:** the customer's Administrator sets the notification address.
+- **D2:** the call sheet's dates and minutes are retired.
+- **D3:** support hours are no longer collected.
+- **D4:** the ZIPs are kept out of Git; their hashes are committed.
+- **D5:** who attaches the tags stays open.
+- **D6:** "we answer on business days (Pacific Time); Mulemark is not an emergency service".
+- **D7:** no staging run.
+
+### What was built
+
+**Commit 1 `436d35f`** (`feat(onboarding): batch status, run log and go-live drafts from release`). The rehearsal was measured on it, from a clean tree.
+- **The batch tool:**
+  - `status` (`lib/onboarding/batch/status.ts`): the twelve stages, read-only, with stages 1–4 working from the batch folder alone;
+  - the run log (`scripts/lib/run-log.mjs`): one line per command in `check\run-log.jsonl`;
+  - `time`'s new activities, and the report's "Time and dates" section;
+  - `release` writes email 04 (`lib/onboarding/batch/emails.ts`) and copies the go-live sheets;
+  - `tags` writes the version's tag order and the batch's verification sheet;
+  - the first-subset rule (`asOfPlan`, finding 1 in E5B_REHEARSAL).
+- **Kit 2.1:**
+  - field mapping 1.2.0;
+  - emails 02-received and 05;
+  - three new one-page sheets;
+  - the tag order, the verification sheet, the baseline sheet and its queries;
+  - two byte-reproducible ZIPs, with their hashes in `ARCHIVES.sha256`;
+  - the Office guard for the QA scripts;
+  - the visual QA in [intake/QA.md](intake/QA.md).
+- **The rehearsal suite:** `tests/phase-e-concierge/rehearsal.local.test.ts` (`npm run test:phase-e-concierge`), and the generator's `--concierge` batch.
+
+**The cold read's fixes**, each on its own commit (E5B_REHEARSAL §5):
+- **`fdbeee6`** (`fix(onboarding): cold-read friction in status, time and the batch reports`):
+  - dates in Pacific Time;
+  - `time` before the organization exists;
+  - stage 5 moves on after a clear preflight, and stage 9 puts `tags` first;
+  - the template-text item shown as accepted at the group review;
+  - the launch report lists the notes the customer sees.
+- **`35d03f9`** (`fix(onboarding): cold-read friction in review, update, email 03 and status`):
+  - `review` shows each group's review for the plan, and how many are done;
+  - a field a batch doesn't update is refused;
+  - email 03 for a later version says what's different;
+  - `status` follows the work after a change request;
+  - `report.html` names the package version and shows the hours waiting on the customer.
+- **`829ac8a`** (`fix(onboarding): a version after a release follows it; live machines stay live`): found by re-running the messy batch on `35d03f9` (E5B_REHEARSAL, finding 9).
+- **`a4f64b6`** (`fix(onboarding): status asks for answers in the workbook, not the reply in inbox`): the check flags an email saved at the top of `inbox\`.
+
+**Commit 2** (`docs(onboarding): validate concierge launch operating system`):
+- **New:** the operations runbook and E5B_REHEARSAL, with the cold read's answers: whom to invite, Day 2's checks and their failure paths, what can change after a change request and who changes it, the counters, and `prepared.json`.
+- **Updated:**
+  - BATCH_QUICK_GUIDE and both kit READMEs, for kit 2.1;
+  - WALKTHROUGH, marked historical;
+  - ONBOARDING_RUNBOOK §3, marked superseded;
+  - LAUNCH_APPROVAL (§3 commands and §7 tag order) and PRODUCTION_DEPLOYMENT_RUNBOOK §6.1: the tag order is now written by `tags`, with no paste step;
+  - ONBOARDING_BATCH: `status`, the run log and the first-subset rule;
+  - PHASE_E_PLAN's status, brought up to date from E4A;
+  - DEPENDENCY_ADVISORIES;
+  - the kit, rebuilt because its internal ZIP carries the READMEs, the guide and the runbook.
+
+### The measured rehearsal
+
+**The run:** `npm run test:phase-e-concierge` at `436d35f`, from a clean tree, finished 2026-12-10 00:34 UTC (2026-12-09 in Pacific Time), on Node 24.16.0 with the local Supabase stack. 29 tests passed in 30.8 minutes. Its JSON is `qa-artifacts/onboarding/concierge/rehearsal.json` (ignored by Git), and E5B_REHEARSAL §2's tables are generated from it.
+
+| Run | Machines | Model groups | Machine time, all commands | Start to finish | Review calls (median) |
+|---|---:|---:|---:|---:|---:|
+| 25 messy | 25 | 10 | 138 s | 2.8 min | 18 (4.2 s) |
+| 25 reuse | 25 | 3 | 58 s | 1.1 min | 3 (3.6 s) |
+| 25 many | 25 | 10 | 91 s | 1.8 min | 10 (4.4 s) |
+| 100 reuse | 100 | 6 | 99 s | 1.9 min | 6 (4.3 s) |
+| 100 many | 100 | 40 | 222 s | 4.3 min | 40 (4.2 s) |
+| 250 reuse | 250 | 10 | 164 s | 3.0 min | 10 (4.1 s) |
+| 250 many | 250 | 100 | 532 s | 10.3 min | 100 (4.2 s) |
+
+- **Correct in every run:**
+  - each released machine that wants a tag has exactly one code, and a held machine none;
+  - every decoded tag file matches its exact URL, and every sampled code resolves to its machine;
+  - no machine, code or file twice after any forced stop.
+- **The first subset:** only the 250-machine, 100-model run didn't fit Days 1–2 (800 estimated minutes against 720). Version 1 held 230 machines in 90 groups; version 2 held the other 20.
+- **The messy batch:**
+  - 6, then 2, then 0 customer questions, over 2 questions-email versions;
+  - the group review caught the wrong manual and the dead link (2 of 10 groups);
+  - 2 plan versions and 2 launch versions;
+  - the machine changed after approval was held, then went into version 2;
+  - `status` named the expected stage at all 20 checkpoints.
+
+### Gates
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | 0 errors; 1 warning, in an untracked scratch file |
+| `npm test` | 252 files: 3,307 passed, 1 skipped (commit 1); 253 files: 3,319 passed, 1 skipped (at `a4f64b6`) |
+| `npm run build` | Compiles |
+| `phase-e:intake:build -- --check` | 45 generated files and both archive hashes match (commit 1); again after commit 2's rebuild: 45 generated files and both archive hashes match |
+| `test:phase-e-local` | 4 files, 74 tests, all passed (11.6 min) |
+| `test:phase-e-concierge` | 1 file, 29 tests, all passed (30.8 min after `db:reset`), at `436d35f` from a clean tree |
+| `npm audit` | 10 entries, all dev-only (`--omit=dev`: 0). The new one, `unzipper` under `exceljs`, isn't reachable ([DEPENDENCY_ADVISORIES.md](../DEPENDENCY_ADVISORIES.md), 2026-12-09) |
+| Security suite and browser tests | Not run, as planned: no app or database change. E5C runs both in full |
+
+### Differences from the plan
+
+1. **Kit 2.1 went into commit 1, not commit 2.** The rehearsal runs the kit's own code (`onboard:check` writes the questions and received emails and proposes the first subset), so the measured commit had to include it. Commit 2 holds the documents only, plus the kit rebuilt for its READMEs and the runbook.
+2. **The first-subset rule (`asOfPlan`) is new.** The 250-machine, 100-model run found that the rest of a batch could not be applied after its first subset went live. It is fixed in commit 1 and verified end to end (E5B_REHEARSAL, finding 1).
+3. **`review` still takes one group per call.** The several-at-once option was conditional on the 250-machine run showing the wait matters. It measured about 4 seconds per call (median 4.2 s), against about 8 minutes of checking per group, so it wasn't built.
+4. **`npm audit` is 10, not 9:** a new advisory (`unzipper`, under `exceljs`) was published since E5A. It isn't reachable, and no dependency changed.
+5. **Two limits found and reported, not changed:**
+   - **The customer's page-check time:** the kit's "20–30 minutes" holds for about 10–15 models (finding 6). The runbook says what to tell a customer with more, and the wording goes to the commercial review.
+   - **A load timeout in `batch-guard.test.mjs`:** it hit its 10-second limit once, during a 22-file run. It takes 0.1 s alone and passed on the rerun.
+6. **The cold read found more than expected, so its fixes took their own commits.**
+   - A fresh agent ran a messy batch to stage 10 from the documents alone. It got stuck twice: on red items it couldn't clear, and on a change request no documented route could make.
+   - Its findings were fixed in four commits (`fdbeee6`, `35d03f9`, `829ac8a`, `a4f64b6`), and the documents in commit 2.
+   - The messy batch was re-run after each fix, as a check only (E5B_REHEARSAL §5). The re-run on `35d03f9` found finding 9. The measured tables stay those of `436d35f`.
+
+### Open, operator-pending
+
+1. **The commercial and legal review** of the DRAFT wording. It now includes the customer's time ("1–2 hours", "20–30 minutes") for fleets with many models, and email 03's new lines: what a later version changes, and the notifications ask.
+2. **Who attaches the tags**, and the tag maker and specification (runbook §7).
+3. **Five decisions E5B reported but didn't make** (E5B_REHEARSAL, findings 2–4, 8 and 9):
+   - whether one invalid contact email should stop the whole batch;
+   - whether a group's review should carry forward to a new plan when its content is unchanged;
+   - whether to check manual links automatically;
+   - whether Mulemark should be able to change a drafted page itself (an owner-console editor, or a batch that replaces content). Today only the customer can, in the app;
+   - the app's review page lists the machines already live as "Removed" in a version that follows a partly released one (an app change).
+4. **A Production promotion**, once Phase E is done (the operator's decision, 2026-12-09).
+5. **The encrypted Production database password** stays until E5C decides; then `production-db.ps1 forget`.
+6. **Dependencies:** `cross-spawn` 7.1.2 and `minimatch` 11.0.10, in one change after 2026-12-14 19:39 UTC (DEPENDENCY_ADVISORIES).
+
+### Next command
+
+- **Stop:** E5C starts only when the operator runs it, never automatically.

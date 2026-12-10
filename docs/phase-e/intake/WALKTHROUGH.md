@@ -1,5 +1,10 @@
 # Walkthrough (kit 2.0, 2026-11-24)
 
+> **Historical.** This is kit 2.0's walkthrough. Kit 2.1 (2026-12-09, Engineering Phase E5B) changed the emails, the
+> scope choices, the tag order and the CALL SHEET's dates. The current routine is
+> [ONBOARDING_OPERATIONS_RUNBOOK.md](../../ONBOARDING_OPERATIONS_RUNBOOK.md), and its cold read is in
+> [E5B_REHEARSAL.md](../E5B_REHEARSAL.md).
+
 Kit 2.0 replaced the 1.0 intake kit at the operator's request: onboarding had to be painless for the customer and for him, without being rushed. The 1.0 walkthrough found that the customer would spend 4–6 hours for 60 machines. That record is in Git history at `cf38abc`.
 
 This file has two parts:

@@ -4,7 +4,9 @@ The onboarding batch turns a customer's equipment list and files (25–250 machi
 organization, without hand-entering machines. It is owner-led: Mulemark's operator runs it from their own machine
 against an organization created in the owner console. Josh's one-page sequence is
 [intake/internal/BATCH_QUICK_GUIDE.md](intake/internal/BATCH_QUICK_GUIDE.md). Measured results are in
-[E4B_REHEARSAL.md](E4B_REHEARSAL.md).
+[E4B_REHEARSAL.md](E4B_REHEARSAL.md). The day-by-day service around it (the twelve stages, the three-day target,
+scope, verification) is [ONBOARDING_OPERATIONS_RUNBOOK.md](../ONBOARDING_OPERATIONS_RUNBOOK.md), rehearsed at 25, 100
+and 250 machines in [E5B_REHEARSAL.md](E5B_REHEARSAL.md).
 
 **What it never does:** publish anything, invite or email anyone, create tag codes, contact a customer or a maker, buy
 anything, or follow instructions found in a file or a web page. Everything it writes is a draft: machines private,
@@ -26,17 +28,20 @@ The first command for a batch folder names the organization with `--org`; the fo
 | `enrich` | Suggests manuals for model groups without one (§5). `--accept=<id> --reviewer="Name"` / `--reject=<id>` | Local files only |
 | `plan` | The plan for approval: `check\plan-v<k>.json` and its SHA-256 | Local files only |
 | `apply` | Creates the drafts from the approved plan (`--approved-plan=<file>`; local also `--apply`), in chunks of 25. Stop it at any time; run it again to resume | Database and Storage (drafts) |
-| `review` | Lists model groups; `--model=<key>` shows the checklist; `--approve --reviewer="Name"` records the human review and approves that group's manual. Then `apply` again links it | One revision's status, the ledger |
+| `review` | Lists model groups, each with its review for this plan (who and when, or not yet) and how many are done (E5B); `--model=<key>` shows the checklist; `--approve --reviewer="Name"` records the human review and approves that group's manual. Then `apply` again links it | One revision's status, the ledger |
 | `report` | The QA report: machine checks for every row plus the human review per model group | Local files only |
-| `time` | `--activity=<preflight\|mapping\|research\|authoring\|review\|qa> --minutes=<n>` logs hands-on minutes | `check\time-log.jsonl` |
+| `time` | `--activity=<intake\|call\|correspondence\|preflight\|mapping\|research\|authoring\|review\|qa\|launch\|release\|tags\|install> --minutes=<n>` logs hands-on minutes; `report` totals them, research included, beside the dates the app records ("Time and dates") | `check\time-log.jsonl` |
+| `status` | E5B: the batch's stage (1–12), since when, who owns the next step, and which draft to send; `--json` for tools. Reads the batch folder and, once an organization is recorded, the batch's database records; stages 1–4 need no organization | Nothing |
 | `abort` | Stops a running `apply` at its next chunk; everything written so far stays | The batch's status |
 | `rollback` | Dry run lists which drafts it would remove and which it keeps (and why); `--apply --approved-plan=<rollback plan>` removes them | Database (only untouched drafts) |
 | `launch` | E5A: prepares the next launch version for the customer's review (`--operator="Name"`, `--exclude=<code>,<code>`); writes `check\launch-v<k>.html` and `check\email-03-v<k>.txt` | The version (database) |
-| `release` | E5A: releases the approved version (`--operator="Name"`); run it again to resume | Pages and machines go live; one code per machine that wants a tag |
-| `tags` | E5A: the tag manifest and artwork, each file decoded to the exact URL | `tags\[TEST-]<label>\` (local files only) |
+| `release` | E5A: releases the approved version (`--operator="Name"`); run it again to resume | Pages and machines go live; one code per machine that wants a tag; then `check\email-04-v<k>.txt` and the go-live sheets in `to-send\` (E5B) |
+| `tags` | E5A: the tag manifest and artwork, each file decoded to the exact URL; since E5B also the version's tag order and the batch's pilot verification sheet | `tags\[TEST-]<label>\`, `check\pilot-verification.xlsx` (local files only) |
 
 Options: `--adopt=<code>` (an existing machine is the same one), `--distinct=<code>` (a near-match is a different
-machine), `--update=<code>.<field>` (change a field of a machine an earlier version created), `--chunk=<n>`,
+machine), `--update=<code>.<field>` (change a field of a machine an earlier version created: `asset_name`,
+`category`, `make`, `model`, `serial_number`, `year`, `support_phone_override` or `support_email_override`; since E5B
+any other field is refused before planning), `--chunk=<n>`,
 `--plan=<file>` (`review`, `report`, `abort`, `rollback` and `enrich` work on the newest `check\plan-v<k>.json`
 otherwise), `--fail-after=<n>` (tests: stop on purpose). Exit codes: 0 done, 1 refused or a check failed, 2 error,
 3 applied partly (run `apply` again).
@@ -144,9 +149,18 @@ becomes one specific customer question. Attempts, seconds and logged minutes are
   gate), the planner makes no field updates, adds no cover and no tag, and adds its manual staff-only; the report
   lists it with the warning `machine-live` ("this batch does not change what renters see on it"). Only held drafts
   receive renter-visible content from a batch.
+- **A first subset (E5B):** when a batch launches its first model groups before the rest, the machines that launch
+  released are no longer held, so the plan computed afterwards would differ from the approved one. `apply
+  --approved-plan` of that same plan therefore plans the machines released by a launch built from it as approved
+  (`asOfPlan`, from each release's `launch_reviews.batch_ref.plan_sha256`): the hash stays the approved one, and the
+  rest of the batch applies. It logs how many machines are live since the plan's launch. The executor still adds no
+  page, cover or renter-visible manual to a released machine, and `report` passes it as "released by a launch version
+  (live)". `plan` and `preflight` never pass `asOfPlan`: for a new plan those machines are live (`machine-live`).
 - **Concurrency:** one live lease per batch (database clock); a second `apply` refuses. Deterministic ids and the
   database keys stop duplicates.
-- **Run log:** one `activity_log` line per apply and rollback (counts only).
+- **Run log:** one `activity_log` line per apply and rollback (counts only). Since E5B, every batch and intake command
+  also appends one line to the batch folder's `check\run-log.jsonl` (`scripts/lib/run-log.mjs`): command, start,
+  end, milliseconds, exit code, commit and counts, never secrets.
 
 ## 7. QA and review
 

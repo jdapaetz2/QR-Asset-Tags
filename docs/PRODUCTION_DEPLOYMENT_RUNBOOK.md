@@ -253,7 +253,9 @@ Tags are made only for machines a customer approved and the operator released (`
    `tags\<version>\` folder. Every file is decoded back to its exact URL on this canonical host; a row is
    `manufacture_authorized` only on Production, for an approved and released version with complete tag choices.
    Staging and local files are `TEST-…` and are never sent to a maker.
-2. The manufacture and shipping queue, tracked in the batch's `check\tag-order.xlsx` (TAGS sheet): **artwork ready**
+2. The manufacture and shipping queue, tracked in the version's tag order, which `tags` writes beside the files with
+   the approval and the tag choices filled in (`tags\<version>\tag-order-<version>.xlsx`, E5B; type each date on its
+   HANDOFF sheet): **artwork ready**
    → **proof approved** → **printed proof scanned with a phone** (an independent check that the printed code opens the
    right page; it records one scan) → **ordered** → **shipped** → **delivered**. Mulemark's tools send no order,
    payment or message; each step is the operator's own.

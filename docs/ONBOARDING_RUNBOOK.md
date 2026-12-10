@@ -10,6 +10,13 @@
 > Examples: SQL-only organization and admin creation (§3.1–3.2); "apply `0001`–`0006`"; "apply `supabase/seed.sql`"; "staff mirrors admin". The current-behaviour reconciliation, with file references, is in
 > [`docs/phase-e/PHASE_E_PLAN.md` §5](phase-e/PHASE_E_PLAN.md#5-runbook-reconciliation-docsonboarding_runbookmd-vs-current-behaviour).
 > **Never run `supabase/seed.sql` against a hosted database.** The original text is kept below as history.
+>
+> **The current routine (Engineering Phase E5B, 2026-12-09)** is
+> [ONBOARDING_OPERATIONS_RUNBOOK.md](ONBOARDING_OPERATIONS_RUNBOOK.md). §3 below is superseded in full:
+> - the organization is created in the owner console, never by SQL;
+> - its Administrator is invited there (Users), never created by SQL;
+> - the machines come in through the onboarding batch as held drafts;
+> - nothing goes live before the customer approves a launch version.
 
 How the **Mulemark platform admin** manually onboards a new pilot rental
 company and takes it from an empty organization to a live, scannable fleet.

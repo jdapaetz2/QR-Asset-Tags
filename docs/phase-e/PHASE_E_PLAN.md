@@ -19,7 +19,11 @@
   - **The customer:** a 30-minute call, their own equipment list, and a phone check of the preview. They get one page ("what to expect") and, if they have no rental software, a list template.
   - **Mulemark:** `onboard:start` and `onboard:check` keep a setup workbook (with a CALL SHEET), fill it from the customer's list, and write the to-do list, the one questions email, the preview and go-live drafts, the tag order, the import CSV and the E4 contract manifest.
   - No app or Production change.
-- E4A is next. It starts only when the operator runs it, **never** automatically.
+- **E4A complete (2026-12-01):** the content library, live on Production with migration 0042 ([WORK_LOG.md](WORK_LOG.md), E4A).
+- **E4B complete (2026-12-04):** the onboarding batch, which turns a customer's list into held drafts; migration 0043 on staging and Production ([ONBOARDING_BATCH.md](ONBOARDING_BATCH.md)).
+- **E5A complete (2026-12-07):** the customer's review, the versioned approval and the controlled go-live; migration 0044 on staging and Production ([LAUNCH_APPROVAL.md](LAUNCH_APPROVAL.md)). Migrations 0045–0047 (the activity log append-only, and a machine's history kept as written) followed the same day.
+- **E5B complete (2026-12-09):** the concierge service, rehearsed at 25, 100 and 250 machines with the times measured ([E5B_REHEARSAL.md](E5B_REHEARSAL.md)); the operations runbook ([ONBOARDING_OPERATIONS_RUNBOOK.md](../ONBOARDING_OPERATIONS_RUNBOOK.md)); kit 2.1. No migration; Production still serves `ef9808b`.
+- E5C is next. It starts only when the operator runs it, **never** automatically.
 
 This phase is not the older roadmap's "Phase E", and it is not an operational-hold phase.
 
