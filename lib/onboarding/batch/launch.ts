@@ -242,11 +242,31 @@ const REASON_LABEL: Record<LaunchExclusion["reason"], string> = {
   requested: "Left out at the customer's request",
 };
 
+/** E5B: a version prepared after a released (or partly released) one follows it rather than replacing it. */
+export const followsRelease = (previousStatus: string | null | undefined): boolean => previousStatus === "released" || previousStatus === "partly_released";
+
+/**
+ * E5B: the changes a new version owns. A machine the previous version put live (its release_status "released") stays
+ * live: the next version doesn't remove it, even though the app's review page lists it as removed. Returns the other
+ * changes, and how many live machines were set aside.
+ */
+export function versionChanges(
+  diff: readonly MachineDiff[],
+  previous: readonly { asset_id: string; release_status?: string | null }[]
+): { changes: MachineDiff[]; keptLive: number } {
+  const live = new Set(previous.filter((i) => i.release_status === "released").map((i) => i.asset_id));
+  const changes = diff.filter((d) => !(d.change === "removed" && live.has(d.asset_id)));
+  return { changes, keptLive: diff.length - changes.length };
+}
+
 export type LaunchReportInput = {
   company: string;
   target: BatchPlan["target"];
   label: string;
   previousLabel: string | null;
+  /** E5B: the previous version's status, and how many machines it put live (they stay live, and aren't in `diff`). */
+  previousStatus?: string | null;
+  keptLive?: number;
   draft: LaunchVersionDraft;
   diff: MachineDiff[];
   generatedAt: string;
@@ -266,7 +286,7 @@ export function launchReportHtml(input: LaunchReportInput): string {
   const order = draft.tag_order;
   const sections = [
     `<h1>${esc(input.company)}: launch ${esc(input.label)}${input.target === "production" ? "" : ` <span class="test">${esc(input.target.toUpperCase())}</span>`}</h1>`,
-    `<p>${draft.items.length} machines included · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${input.previousLabel ? ` · replaces ${esc(input.previousLabel)}` : ""} · prepared ${esc(input.generatedAt)}</p>`,
+    `<p>${draft.items.length} machines included · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${input.previousLabel ? ` · ${followsRelease(input.previousStatus) ? "follows" : "replaces"} ${esc(input.previousLabel)}` : ""} · prepared ${esc(input.generatedAt)}</p>`,
     input.reviewUrl ? `<p>The customer reviews it at <code>${esc(input.reviewUrl)}</code>${input.consoleUrl ? `; your console: <code>${esc(input.consoleUrl)}</code>` : ""}.</p>` : "",
     "<h2>Included</h2>",
     table(
@@ -291,7 +311,10 @@ export function launchReportHtml(input: LaunchReportInput): string {
       ? table(
           ["Code", "Change", "Fields"],
           input.diff.map((d) => row([d.asset_code, d.change, d.change === "changed" ? d.fields.join(", ") : ""]))
-        )
+        ) +
+        (input.keptLive
+          ? `<p>${input.keptLive === 1 ? "1 machine" : `${input.keptLive} machines`} put live by ${esc(input.previousLabel)} stay live. The customer's review page lists ${input.keptLive === 1 ? "it" : "them"} as removed from this version, and email 03 says ${input.keptLive === 1 ? "it stays" : "they stay"} live.</p>`
+          : "")
       : "<p>This is the first version.</p>",
     draft.adopted.length ? `<h2>Adopted (already the customer's; not part of a launch)</h2><p>${esc(codeSummary(draft.adopted))}</p>` : "",
     draft.already_live.length ? `<h2>Already live (released earlier)</h2><p>${esc(codeSummary(draft.already_live))}</p>` : "",

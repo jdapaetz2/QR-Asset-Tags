@@ -51,11 +51,13 @@ import { changesNote, contactFirstName, known, launchEmail, liveCodes, liveEmail
 import { findManuals, type SourceMap } from "./enrich";
 import {
   buildLaunchVersion,
+  followsRelease,
   launchReportHtml,
   preparePayload,
   prepareVersion,
   releaseLaunch,
   tagFiles,
+  versionChanges,
   type TagOrder,
 } from "./launch";
 import { convertCoverPhoto } from "./photos";
@@ -428,15 +430,16 @@ function tagOrderFrom(cv: Record<string, unknown>): TagOrder {
   return { size: known(cv["tags.size"]), material: known(cv["tags.material"]), mounting: known(cv["tags.mounting"]), ship_to: known(cv["tags.ship_to"]), contact: known(cv["tags.contact"]) };
 }
 
-async function versionItems(ctx: CliContext, reviewId: string): Promise<DiffItem[]> {
+/** A version's machines, with each one's release outcome (null until its release). */
+async function versionItems(ctx: CliContext, reviewId: string): Promise<(DiffItem & { release_status: string | null })[]> {
   const { data, error } = await ctx.supabase
     .from("launch_review_items")
-    .select("asset_id, asset_code, snapshot, snapshot_sha256")
+    .select("asset_id, asset_code, snapshot, snapshot_sha256, release_status")
     .eq("review_id", reviewId)
     .eq("organization_id", ctx.organizationId)
     .order("ordinal");
   if (error) throw new Error(`reading the version's machines failed (${error.message})`);
-  return (data ?? []) as DiffItem[];
+  return (data ?? []) as (DiffItem & { release_status: string | null })[];
 }
 
 /** `status`: the stage, who owns the next step and the draft to send. Reads only; works before an organization is known. */
@@ -673,7 +676,10 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
         ? (((await ctx.supabase.from("launch_reviews").select("label").eq("id", prepared.previous_review_id).eq("organization_id", ctx.organizationId).maybeSingle()).data?.label as string | undefined) ?? null)
         : null;
       const currentItems = await versionItems(ctx, prepared.review_id);
-      const diff = prepared.previous_review_id ? diffVersions(await versionItems(ctx, prepared.previous_review_id), currentItems) : [];
+      const previousItems = prepared.previous_review_id ? await versionItems(ctx, prepared.previous_review_id) : [];
+      // After a released version, the machines it put live stay live: they aren't this version's changes (E5B).
+      const { changes: diff, keptLive } = versionChanges(prepared.previous_review_id ? diffVersions(previousItems, currentItems) : [], previousItems);
+      const follows = followsRelease(prepared.previous_status);
       // What the customer's review page shows beside each machine, in the app's own words (for example "No photo yet.").
       const appNotes = new Map(
         currentItems.map((i) => [i.asset_code, (i.snapshot?.warnings ?? []).map((w) => warningText(w, new Map((i.snapshot?.documents ?? []).map((d) => [d.id, d.title]))))])
@@ -684,12 +690,33 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       const report = path.join(checkDir(ctx), `launch-v${prepared.version}.html`);
       writeFileSync(
         report,
-        launchReportHtml({ company, target: ctx.target, label: prepared.label, previousLabel, draft, diff, generatedAt: new Date().toISOString(), reviewUrl, consoleUrl, appNotes })
+        launchReportHtml({
+          company,
+          target: ctx.target,
+          label: prepared.label,
+          previousLabel,
+          previousStatus: prepared.previous_status,
+          keptLive,
+          draft,
+          diff,
+          generatedAt: new Date().toISOString(),
+          reviewUrl,
+          consoleUrl,
+          appNotes,
+        })
       );
       const emailFile = path.join(checkDir(ctx), `email-03-v${prepared.version}.txt`);
-      writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator, changesNote: changesNote(previousLabel, diff) }));
-      Object.assign(facts, { label: prepared.label, included: draft.items.length, excluded: draft.excluded.length, new_tags: draft.tag_order.new_tags, replaces: previousLabel });
-      ctx.log(`${prepared.label}: ${draft.items.length} machines for review · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${previousLabel ? ` · replaces ${previousLabel} (${prepared.previous_status?.replace("_", " ")}) · ${diff.length} machines changed` : ""}`);
+      writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator, changesNote: changesNote(previousLabel, diff, { follows, keptLive }) }));
+      Object.assign(facts, {
+        label: prepared.label,
+        included: draft.items.length,
+        excluded: draft.excluded.length,
+        new_tags: draft.tag_order.new_tags,
+        ...(follows ? { follows: previousLabel, kept_live: keptLive } : { replaces: previousLabel }),
+      });
+      ctx.log(
+        `${prepared.label}: ${draft.items.length} machines for review · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${previousLabel ? ` · ${follows ? "follows" : "replaces"} ${previousLabel} (${prepared.previous_status?.replace("_", " ")}) · ${diff.length} machines changed${keptLive ? ` · ${keptLive} it put live stay live` : ""}` : ""}`
+      );
       if (draft.already_live.length) ctx.log(`already live (not in this version): ${draft.already_live.join(", ")}`);
       ctx.log(`report ${report}`);
       ctx.log(`email to send (nothing was sent): ${emailFile}`);

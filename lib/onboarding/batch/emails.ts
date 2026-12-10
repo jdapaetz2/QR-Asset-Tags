@@ -36,10 +36,12 @@ export function contactFirstName(cv: Record<string, unknown>, people: Person[]):
 }
 
 /**
- * E5B cold read: what a version that replaces another changes, in the customer's words (empty for the first version).
- * The app's review page shows each change in full.
+ * E5B cold read: what a version changes since the one before it, in the customer's words (empty for the first version).
+ * The app's review page shows each change in full. After a released version (`follows`), the new one adds to what is
+ * live: `diff` leaves out the machines that version put live (`keptLive`, launch.ts versionChanges), which stay live
+ * even though the review page lists them as removed from this version.
  */
-export function changesNote(previousLabel: string | null, diff: readonly MachineDiff[]): string {
+export function changesNote(previousLabel: string | null, diff: readonly MachineDiff[], after: { follows?: boolean; keptLive?: number } = {}): string {
   if (!previousLabel) return "";
   const codes = (change: MachineDiff["change"]) => diff.filter((d) => d.change === change).map((d) => d.asset_code);
   const parts = [
@@ -47,8 +49,16 @@ export function changesNote(previousLabel: string | null, diff: readonly Machine
     codes("added").length ? `new: ${codeSummary(codes("added"))}` : null,
     codes("removed").length ? `no longer in it: ${codeSummary(codes("removed"))}` : null,
   ].filter((p): p is string => Boolean(p));
+  const different = parts.length ? ` What's different: ${parts.join("; ")}.` : "";
+  if (after.follows) {
+    const n = after.keptLive ?? 0;
+    const live = n
+      ? ` The ${n === 1 ? "machine" : `${n} machines`} it put live ${n === 1 ? "stays" : "stay"} live, though the review page lists ${n === 1 ? "it" : "them"} as removed from this version.`
+      : "";
+    return `This version follows ${previousLabel}.${live}${different}`;
+  }
   return parts.length
-    ? `This version replaces ${previousLabel}. What's different: ${parts.join("; ")}. The review page shows each change.`
+    ? `This version replaces ${previousLabel}.${different} The review page shows each change.`
     : `This version replaces ${previousLabel}. Its machines and pages are the same as before.`;
 }
 

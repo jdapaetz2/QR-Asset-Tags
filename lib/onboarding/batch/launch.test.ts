@@ -5,6 +5,7 @@ import { BatchRefusal } from "@/lib/onboarding/batch/apply";
 import {
   buildLaunchVersion,
   excludedNote,
+  followsRelease,
   launchReportHtml,
   manifestCsv,
   preparePayload,
@@ -13,6 +14,7 @@ import {
   tagBaseIssue,
   tagChoice,
   tagOrderComplete,
+  versionChanges,
   type LaunchVersionDraft,
   type ManifestRow,
   type TagOrder,
@@ -273,6 +275,41 @@ describe("launchReportHtml", () => {
     expect(html).toContain("replaces v1-abcdef12");
     expect(html).toContain("<td>00101</td><td>changed</td><td>Headline, Photo</td>");
     expect(html).toContain("<td>00103</td><td>removed</td><td></td>");
+  });
+
+  it("E5B: after a released version, the machines it put live stay live and aren't the new version's changes", () => {
+    const diff = [
+      { asset_id: "id-00101", asset_code: "00101", change: "changed" as const, fields: ["Quick start"] },
+      { asset_id: "id-00102", asset_code: "00102", change: "removed" as const },
+      { asset_id: "id-00103", asset_code: "00103", change: "removed" as const },
+      { asset_id: "id-00104", asset_code: "00104", change: "added" as const },
+    ];
+    const previous = [
+      { asset_id: "id-00101", release_status: "skipped_changed" },
+      { asset_id: "id-00102", release_status: "released" },
+      { asset_id: "id-00103", release_status: null },
+    ];
+    // 00102 went live with the previous version; 00103 never did, so it really is no longer in it.
+    const { changes, keptLive } = versionChanges(diff, previous);
+    expect(changes.map((d) => d.asset_code)).toEqual(["00101", "00103", "00104"]);
+    expect(keptLive).toBe(1);
+    expect(versionChanges(diff, [])).toEqual({ changes: diff, keptLive: 0 });
+
+    expect(["released", "partly_released"].map(followsRelease)).toEqual([true, true]);
+    expect(["open", "changes_requested", "withdrawn", null, undefined].map(followsRelease)).toEqual([false, false, false, false, false]);
+
+    const base = { company: "Synthetic Rentals", target: "local" as const, label: "v2-12345678", previousLabel: "v1-abcdef12", draft, generatedAt: "2026-12-04T10:00:00Z", reviewUrl: null, consoleUrl: null };
+    const html = launchReportHtml({ ...base, previousStatus: "partly_released", keptLive: 23, diff: changes });
+    expect(html).toContain("follows v1-abcdef12");
+    expect(html).not.toContain("replaces v1-abcdef12");
+    expect(html).not.toContain("<td>00102</td><td>removed</td>");
+    expect(html).toContain("<td>00103</td><td>removed</td>");
+    expect(html).toContain("<p>23 machines put live by v1-abcdef12 stay live. The customer's review page lists them as removed from this version, and email 03 says they stay live.</p>");
+    expect(launchReportHtml({ ...base, previousStatus: "released", keptLive: 1, diff: [] })).toContain(
+      "<p>None.</p><p>1 machine put live by v1-abcdef12 stay live. The customer's review page lists it as removed from this version, and email 03 says it stays live.</p>"
+    );
+    // A version replacing an open one says nothing about live machines.
+    expect(launchReportHtml({ ...base, previousStatus: "open", diff: changes })).not.toContain("stay live");
   });
 
   it("E5B: adds the notes the customer sees in the app (once each), and dates the review in Pacific Time", () => {

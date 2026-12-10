@@ -327,7 +327,7 @@ export const PLACEHOLDERS = [
   ["content_version", "The launch version, e.g. v2-1a2b3c4d (filled by launch and release)."],
   ["included_codes_summary", "The version's unit numbers, in short form (filled by launch)."],
   ["excluded_note", "Machines not in this version, with the reason, if any (filled by launch; empty when none)."],
-  ["changes_note", "For a version that replaces another: which machines changed, are new or are no longer in it (filled by launch; empty for the first version)."],
+  ["changes_note", "For a version after another: whether it replaces that version or follows a released one (whose live machines stay live), and which machines changed, are new or are no longer in it (filled by launch; empty for the first version)."],
   ["live_count", "Number of machines live from this version (filled by release; type it in a check-in)."],
   ["live_codes_summary", "Their unit numbers, in short form (filled by release)."],
   ["not_live_note", "Machines of this version not live, with the reason, if any (filled by release; empty when none)."],

@@ -84,6 +84,7 @@ describe("the batch report", () => {
     expect(pacificDay("2026-12-05T20:00:00Z")).toBe("2026-12-05");
     expect(pacificDay("2026-12-18")).toBe("2026-12-18");
     expect(pacificDay("not a date")).toBe("not a date");
+    expect(pacificDay("2026-13-45T00:00:00Z")).toBe("2026-13-45");
     expect(pacificDay(null)).toBe("");
   });
 });

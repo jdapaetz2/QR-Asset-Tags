@@ -151,8 +151,8 @@
     },
     {
       "file": "internal/emails/PLACEHOLDERS.md",
-      "bytes": 3090,
-      "sha256": "752d43a518475f3852355b606f24bd3284f2fd912558b988234740caa427d780"
+      "bytes": 3178,
+      "sha256": "b6e0983ecdac21a3d48ee47713e48d74696ac91ea45d93c915b3f3497d26b595"
     },
     {
       "file": "internal/field-mapping-1.2.0.csv",

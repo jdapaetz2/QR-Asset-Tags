@@ -92,7 +92,7 @@ export function machineChecks(plan: BatchPlan, after: OrgSnapshot, items: Map<st
 
 type GroupReview = { reviewer?: string; at?: string };
 
-/** A date as the operator's calendar has it (Pacific Time, the kit's time zone); a value that isn't a date stays as given. */
+/** A date as the operator's calendar has it (Pacific Time, the kit's time zone). A value that isn't a date keeps its first 10 characters. */
 export function pacificDay(iso: string | null | undefined): string {
   if (!iso) return "";
   try {

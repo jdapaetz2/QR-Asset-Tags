@@ -56,6 +56,21 @@ describe("email 03 (launch)", () => {
     // Notifications may already be set by now: the ask says so.
     expect(text).toContain("If it isn't set yet, please open Settings › Notifications");
   });
+
+  it("E5B: a version after a released one follows it, and the machines already live stay live", () => {
+    const corrected = [{ asset_id: "a", asset_code: "TG 5762", change: "changed" as const, fields: ["Quick start"] }];
+    expect(changesNote("v1-ffeb8a21", corrected, { follows: true, keptLive: 23 })).toBe(
+      "This version follows v1-ffeb8a21. The 23 machines it put live stay live, though the review page lists them as removed from this version. What's different: changed: TG 5762."
+    );
+    expect(changesNote("v1-ffeb8a21", [], { follows: true, keptLive: 1 })).toBe(
+      "This version follows v1-ffeb8a21. The machine it put live stays live, though the review page lists it as removed from this version."
+    );
+    expect(changesNote("v1-ffeb8a21", corrected, { follows: true })).toBe("This version follows v1-ffeb8a21. What's different: changed: TG 5762.");
+    // Without a release before it, a version still replaces the one before.
+    expect(changesNote("v1-ffeb8a21", corrected, { follows: false, keptLive: 0 })).toBe(
+      "This version replaces v1-ffeb8a21. What's different: changed: TG 5762. The review page shows each change."
+    );
+  });
 });
 
 describe("email 04 (release)", () => {
