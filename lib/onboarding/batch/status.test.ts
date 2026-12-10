@@ -118,6 +118,22 @@ describe("the twelve stages", () => {
     ]);
   });
 
+  it("E5B cold read: dates are Pacific Time, like the target (an evening check is still that day)", () => {
+    // 5:30 PM Pacific on December 9 is already December 10 in UTC.
+    const s = deriveStage(ev({ check: check({ checked_at: "2026-12-10T01:30:00.000Z", received_email: true, target_date: "2026-12-14" }) }));
+    expect(s.since).toBe("2026-12-09");
+    expect(s.notes).toContain("Day 0: 2026-12-09. Preview target: 2026-12-14 (a target, not a promise).");
+    // A date typed on the tag order stays that date.
+    const shipped = deriveStage(ev({ versions: [RELEASED], tags: TAGS, tagOrder: { ...NO_ORDER, shipped: "2026-12-18" } }));
+    expect(shipped.since).toBe("2026-12-18");
+  });
+
+  it("E5B cold read: once preflight is clear, the console steps come next (not preflight again)", () => {
+    const s = deriveStage(ev({ check: check({ received_email: true }), preflight: { at: "2026-12-09T19:00:00.000Z", blockers: [] } }));
+    expect(s).toMatchObject({ stage: 5, owner: "mulemark", message: "check\\received-email.txt", since: "2026-12-09" });
+    expect(s.next).toMatch(/^Preflight is clear\. In the owner console, enter the company contact and invite the people report\.html lists; then plan and apply\./);
+  });
+
   it("notes the machines the customer chose to leave out for now, at every stage after the check", () => {
     const left = ["PC-07", "00412"];
     for (const e of [ev({ check: check({ left_out: left, received_email: true }) }), ev({ check: check({ left_out: left }), plan: PLAN, versions: [version()] })]) {
@@ -150,6 +166,9 @@ describe("the twelve stages", () => {
     const asked = deriveStage(ev({ plan: PLAN, versions: [version({ status: "changes_requested", change_request: "Fix the hitch pin note." })] }));
     expect(asked).toMatchObject({ stage: 5, owner: "mulemark" });
     expect(asked.next).toContain('"Fix the hitch pin note."');
+    // E5B cold read: page content is the customer's Administrator's to edit in the app; facts go through the workbook.
+    expect(asked.next).toContain("page content: their Administrator, in the app");
+    expect(asked.next).toContain("review the groups again");
     expect(deriveStage(ev({ plan: PLAN, versions: [version({ status: "withdrawn" })] }))).toMatchObject({ stage: 6, next: expect.stringContaining("was withdrawn") });
     // A draft that isn't on disk is never offered.
     expect(deriveStage(ev({ plan: PLAN, versions: [version()], drafts: [] })).message).toBeNull();
@@ -163,6 +182,8 @@ describe("the twelve stages", () => {
   it("9: published, with email 04 to send; what was held back is named", () => {
     const s = deriveStage(ev({ versions: [{ ...RELEASED, status: "partly_released", skipped_changed: 1, excluded: [{ code: "PC-07", reason: "waiting" }] }, version({ version: 2, label: "v2-11111111", included_count: 1 })] }));
     expect(s).toMatchObject({ stage: 9, message: "check\\email-04-v1.txt", since: "2026-12-11" });
+    // E5B cold read: tags first, since email 04's tag status comes from the tag order that `tags` writes.
+    expect(s.next).toBe("Run tags. Then fill in the tag status in check\\email-04-v1.txt, attach the two sheets in to-send\\ and send it.");
     expect(s.notes).toEqual([
       "1 machine of v1-0a1b2c3d changed after approval and stay held: prepare a version for them (launch).",
       "1 machine left out of v1-0a1b2c3d (waiting on answers, still being finished or at the customer's request).",
@@ -173,6 +194,7 @@ describe("the twelve stages", () => {
   it("10: tag files exist; the step comes from the dates typed on the tag order; delivered hands it to the installer", () => {
     const base = { versions: [RELEASED], tags: TAGS };
     expect(deriveStage(ev({ ...base, tagOrder: NO_ORDER }))).toMatchObject({ stage: 10, owner: "mulemark", next: expect.stringMatching(/^Artwork ready: send it for a proof/) });
+    expect(deriveStage(ev({ ...base, tagOrder: NO_ORDER })).next).toMatch(/Send check\\email-04-v1\.txt if you haven't\.$/);
     expect(deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, proof: "2026-12-12" } })).next).toMatch(/^Proof approved 2026-12-12: scan the printed proof/);
     expect(deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, proof: "2026-12-12", proof_scan: "2026-12-14", ordered: "2026-12-14" } })).next).toMatch(/^Ordered 2026-12-14/);
     expect(deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, shipped: "2026-12-18" } }))).toMatchObject({ since: "2026-12-18", next: expect.stringMatching(/^Shipped 2026-12-18/) });

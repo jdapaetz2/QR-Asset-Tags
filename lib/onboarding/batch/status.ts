@@ -18,6 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { planHash } from "@/scripts/lib/content-library.mjs";
 import { codeSummary } from "@/scripts/phase-e/intake/codes.mjs";
+import { zonedDate } from "@/scripts/phase-e/intake/outputs.mjs";
 import { readTagOrder, readVerification } from "@/scripts/phase-e/intake/trackers.mjs";
 
 import type { BatchPlan } from "./types";
@@ -103,7 +104,15 @@ export type StageStatus = {
 };
 
 const STAGE = (n: number) => STAGES[n - 1];
-const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : null);
+/** The calendar date in Pacific Time, the kit's time zone: Day 0 and the target count from it (a date-only value stays). */
+const day = (iso: string | null | undefined): string | null => {
+  if (!iso) return null;
+  try {
+    return zonedDate(iso) as string;
+  } catch {
+    return iso.slice(0, 10);
+  }
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const RELEASED = ["released", "partly_released"];
 const IN_PLAY = ["open", "changes_requested", "approved", "releasing"];
@@ -175,13 +184,13 @@ export function deriveStage(e: StageEvidence): StageStatus {
     const installer = t?.installer && !/not decided/i.test(t.installer) ? (/customer/i.test(t.installer) ? "the customer" : /mulemark/i.test(t.installer) ? "Mulemark" : t.installer) : "whoever attaches the tags";
     if (released.new_tags === 0) return out(10, released.release_finished_at, "installer", "No new tags in this version. Scan one tagged machine, then a named person fills verification lines 9–10.", null, installer);
     if (t?.delivered) return out(10, t.delivered, "installer", `Delivered ${t.delivered}. Attach the tags (mulemark-tag-install.pdf), scan one, then a named person fills verification lines 9–10.`, null, installer);
-    const step = t?.shipped ? `Shipped ${t.shipped}: type the delivered date on the tag order when they arrive.` : t?.ordered ? `Ordered ${t.ordered}: type the shipped date on the tag order.` : t?.proof_scan ? `Printed proof scanned ${t.proof_scan}: order the tags, then type the date.` : t?.proof ? `Proof approved ${t.proof}: scan the printed proof with a phone, then type the date.` : "Artwork ready: send it for a proof, then type each date on the tag order as it happens.";
+    const step = t?.shipped ? `Shipped ${t.shipped}: type the delivered date on the tag order when they arrive.` : t?.ordered ? `Ordered ${t.ordered}: type the shipped date on the tag order.` : t?.proof_scan ? `Printed proof scanned ${t.proof_scan}: order the tags, then type the date.` : t?.proof ? `Proof approved ${t.proof}: scan the printed proof with a phone, then type the date.` : `Artwork ready: send it for a proof, then type each date on the tag order as it happens. Send check\\email-04-v${released.version}.txt if you haven't.`;
     return out(10, t?.shipped ?? t?.ordered ?? t?.proof_scan ?? t?.proof ?? e.tags?.at ?? null, "mulemark", step);
   }
 
   // 9: released (all, or partly).
   if (released) {
-    return out(9, released.release_finished_at, "mulemark", `Fill in the tag status in check\\email-04-v${released.version}.txt, attach the two sheets in to-send\\ and send it. Then run tags.`, `check\\email-04-v${released.version}.txt`);
+    return out(9, released.release_finished_at, "mulemark", `Run tags. Then fill in the tag status in check\\email-04-v${released.version}.txt, attach the two sheets in to-send\\ and send it.`, `check\\email-04-v${released.version}.txt`);
   }
 
   // 8 and 7: the version in play.
@@ -190,7 +199,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
   if (inPlay?.status === "open") return out(7, inPlay.created_at, "customer", `The customer checks one page per model on a phone and approves ${inPlay.label} in the app (${plural(inPlay.included_count, "machine")}).`, `check\\email-03-v${inPlay.version}.txt`);
 
   // 6 and 5: drafting and internal QA (a change request or a withdrawn version comes back here).
-  if (latest?.status === "changes_requested") return out(5, latest.status_changed_at, "mulemark", `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}. Fix them, then plan, apply and launch a new version.`);
+  if (latest?.status === "changes_requested") return out(5, latest.status_changed_at, "mulemark", `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups again; page content: their Administrator, in the app), then launch a new version.`);
   if (latest?.status === "withdrawn") return out(6, latest.status_changed_at, "mulemark", `${latest.label} was withdrawn: correct what's needed, then launch a new version.`);
   const b = e.batch;
   if (b && b.status !== "rolled_back" && b.status !== "superseded") {
@@ -227,6 +236,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
     if (c.target_date) notes.push(`Day 0: ${day(c.checked_at)}. Preview target: ${c.target_date} (a target, not a promise).`);
     if (c.first_subset && !c.first_subset.fits) notes.push(`Proposed first subset: ${c.first_subset.subset_machines} of ${c.first_subset.total_machines} machines (see the received email).`);
     if (c.mulemark_items > 0) notes.push(`Mulemark's own to-do: ${plural(c.mulemark_items, "item")} (check\\to-do.md), the work of Days 1–2.`);
+    if (e.preflight) return out(5, e.preflight.at ?? c.checked_at, "mulemark", "Preflight is clear. In the owner console, enter the company contact and invite the people report.html lists; then plan and apply. Send the received email if you haven't.", "check\\received-email.txt");
     return out(5, c.checked_at, "mulemark", "Everything is in (Day 0). Send the received email, then preflight, plan and apply.", "check\\received-email.txt");
   }
 

@@ -95,12 +95,13 @@ async function main() {
 }
 
 async function runBatch({ target, command, company, flags, batchDir, git, facts }) {
-  // `status` reads the batch folder alone until an organization is recorded (the first four stages need none).
+  // `status` reads the batch folder alone until an organization is recorded (the first four stages need none), and `time`
+  // only writes the batch folder's time log: the intake, the call and the correspondence come before the organization.
   let organizationId = null;
   try {
     organizationId = organizationFor(batchDir, target, flags);
   } catch (err) {
-    if (command !== "status") throw err;
+    if (command !== "status" && command !== "time") throw err;
   }
 
   // With an organization, the target and the organization are guarded before any TypeScript is loaded.

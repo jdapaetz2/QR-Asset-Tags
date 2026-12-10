@@ -64,6 +64,8 @@ describe("onboarding batch runner", () => {
     // E5B: `status` without an organization connects to nothing and reads only the batch folder.
     expect(src.indexOf("connectTarget(")).toBeGreaterThan(src.indexOf("if (organizationId) {"));
     expect(src.indexOf("connectTarget(")).toBeLessThan(guard);
+    // E5B cold read: `time` too (it writes only the batch folder's time log); every other command needs the organization.
+    expect(src).toContain('if (command !== "status" && command !== "time") throw err;');
   });
 
   it("the batch's import graph never reaches Next.js, the session or admin clients, or a server action", () => {

@@ -33,7 +33,7 @@ import { decodeRaster } from "@/scripts/lib/qr-raster-decode.mjs";
 import { codeSummary } from "@/scripts/phase-e/intake/codes.mjs";
 
 import { BatchRefusal } from "./apply";
-import type { LedgerItem, MachineCheck } from "./report";
+import { pacificDay, type LedgerItem, type MachineCheck } from "./report";
 import type { BatchPlan, PlannedModel, Reason } from "./types";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -253,6 +253,8 @@ export type LaunchReportInput = {
   /** Where the customer reviews it (`<site>/dashboard/launch`), and the owner console's page for the organization. */
   reviewUrl: string | null;
   consoleUrl: string | null;
+  /** E5B: what the customer's review page shows beside each machine (its stored snapshot's warnings, in the app's words), by code. */
+  appNotes?: ReadonlyMap<string, string[]>;
 };
 
 /** A self-contained HTML page: what the version holds, what was left out and why, and what changed since the last. */
@@ -268,15 +270,17 @@ export function launchReportHtml(input: LaunchReportInput): string {
     input.reviewUrl ? `<p>The customer reviews it at <code>${esc(input.reviewUrl)}</code>${input.consoleUrl ? `; your console: <code>${esc(input.consoleUrl)}</code>` : ""}.</p>` : "",
     "<h2>Included</h2>",
     table(
-      ["Code", "Name", "Model group", "State", "Tag", "Warnings"],
-      draft.items.map((i) => row([i.code, i.name, i.group_key, i.state === "READY" ? "Ready" : "Ready, with warnings", i.tag === "new" ? "New tag" : "No tag for now", i.warnings.join(" · ")]))
+      ["Code", "Name", "Model group", "State", "Tag", "Warnings, and the notes the customer sees"],
+      draft.items.map((i) =>
+        row([i.code, i.name, i.group_key, i.state === "READY" ? "Ready" : "Ready, with warnings", i.tag === "new" ? "New tag" : "No tag for now", [...new Set([...i.warnings, ...(input.appNotes?.get(i.code) ?? [])])].join(" · ")])
+      )
     ),
     "<h2>Left out</h2>",
     table(["Code", "Why", "Detail"], draft.excluded.map((e) => row([e.code, REASON_LABEL[e.reason], e.why]))),
     "<h2>Model groups</h2>",
     table(
       ["Group", "Machines", "Codes", "Manual", "Reviewed by"],
-      draft.groups.map((g) => row([g.label, g.count, g.codes_summary, g.manual, g.reviewed_by ? `${g.reviewed_by}${g.reviewed_at ? `, ${g.reviewed_at.slice(0, 10)}` : ""}` : "not reviewed"]))
+      draft.groups.map((g) => row([g.label, g.count, g.codes_summary, g.manual, g.reviewed_by ? `${g.reviewed_by}${g.reviewed_at ? `, ${pacificDay(g.reviewed_at)}` : ""}` : "not reviewed"]))
     ),
     "<h2>Warnings for the whole version</h2>",
     draft.warnings.length ? `<ul>${draft.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>None.</p>",

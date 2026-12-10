@@ -1,6 +1,10 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { workingDaysBetween } from "@/lib/onboarding/batch/cli";
+import { runCommand, workingDaysBetween, type StatusContext } from "@/lib/onboarding/batch/cli";
 import { targetDate } from "@/scripts/phase-e/intake/outputs.mjs";
 
 // Engineering Phase E5B — the report's "Time and dates" section counts working days from Day 0 (Monday to Friday;
@@ -23,6 +27,42 @@ describe("working days after Day 0", () => {
   it("agrees with the preview target: the target is always 3 working days after Day 0", () => {
     for (const day0 of ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]) {
       expect(workingDaysBetween(day0, (targetDate(day0) as { iso: string }).iso)).toBe(3);
+    }
+  });
+});
+
+// E5B cold read: the intake, the call and the correspondence come before the organization is recorded, so `time` only
+// writes the batch folder's time log and needs no database.
+describe("time, before an organization is recorded", () => {
+  it("logs hands-on minutes to the batch folder; every other command still needs the organization", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mulemark-time-"));
+    try {
+      const lines: string[] = [];
+      const ctx = (over: Partial<StatusContext> = {}): StatusContext => ({
+        repoRoot: dir,
+        target: "local",
+        command: "time",
+        company: "Synthetic Rentals",
+        batchDir: dir,
+        organizationId: null,
+        supabase: null,
+        git: { commit: null, clean: true },
+        flags: { activity: "call", minutes: "30" },
+        reviewBaseUrl: null,
+        tagBaseUrl: null,
+        storageOrigin: "",
+        log: (line) => lines.push(line),
+        facts: {},
+        ...over,
+      });
+      expect(await runCommand(ctx())).toBe(0);
+      expect(lines).toEqual(["logged 30 min of call"]);
+      expect(JSON.parse(readFileSync(path.join(dir, "check", "time-log.jsonl"), "utf8").trim())).toMatchObject({ activity: "call", minutes: 30, note: null });
+      await expect(runCommand(ctx({ flags: { activity: "lunch", minutes: "5" } }))).rejects.toThrow(/--activity must be one of/);
+      await expect(runCommand(ctx({ flags: { activity: "call", minutes: "0" } }))).rejects.toThrow(/--minutes must be 1 to 600/);
+      await expect(runCommand(ctx({ command: "preflight" }))).rejects.toThrow(/--org=<organization uuid> is required/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

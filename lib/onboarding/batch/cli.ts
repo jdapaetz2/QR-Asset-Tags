@@ -38,6 +38,7 @@ import { planHash, samePlan } from "@/scripts/lib/content-library.mjs";
 import { readRuns, runTotals } from "@/scripts/lib/run-log.mjs";
 import { sha256 } from "@/scripts/lib/showcase-archive.mjs";
 import { diffVersions, type DiffItem } from "@/lib/launch/diff";
+import { warningText } from "@/lib/launch/snapshot";
 import { checkBatch } from "@/scripts/phase-e/intake/onboard.mjs";
 import { targetDate, zonedDate } from "@/scripts/phase-e/intake/outputs.mjs";
 import { freezePackage, readPackage } from "@/scripts/phase-e/intake/package.mjs";
@@ -83,7 +84,7 @@ export type CliContext = {
   facts?: Record<string, unknown>;
 };
 
-/** `status` runs before an organization is recorded (stages 1–4 need none); every other command needs one. */
+/** `status` and `time` run before an organization is recorded (stages 1–4 need none); every other command needs one. */
 export type StatusContext = Omit<CliContext, "organizationId" | "supabase"> & { organizationId: string | null; supabase: SupabaseClient | null };
 
 /** Hands-on activities `time` logs, in the order of the work (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §3). */
@@ -430,8 +431,27 @@ async function statusCommand(ctx: StatusContext): Promise<number> {
   return 0;
 }
 
+/**
+ * `time`: hands-on minutes, one line in check\time-log.jsonl. It needs only the batch folder, so the intake, the call and
+ * the correspondence can be logged before an organization is recorded.
+ */
+function timeCommand(ctx: StatusContext): number {
+  const text = (name: string) => (typeof ctx.flags[name] === "string" ? (ctx.flags[name] as string) : null);
+  const activity = text("activity");
+  const minutes = Number(text("minutes"));
+  if (!activity || !ACTIVITIES.includes(activity)) throw new BatchRefusal(`--activity must be one of ${ACTIVITIES.join(", ")}`);
+  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) throw new BatchRefusal("--minutes must be 1 to 600");
+  const dir = path.join(ctx.batchDir, "check");
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(path.join(dir, "time-log.jsonl"), `${JSON.stringify({ activity, minutes, at: new Date().toISOString(), note: text("note") })}\n`);
+  Object.assign(ctx.facts ?? {}, { activity, minutes });
+  ctx.log(`logged ${minutes} min of ${activity}`);
+  return 0;
+}
+
 export async function runCommand(input: CliContext | StatusContext): Promise<number> {
   if (input.command === "status") return statusCommand(input);
+  if (input.command === "time") return timeCommand(input);
   if (!input.organizationId || !input.supabase) throw new BatchRefusal("--org=<organization uuid> is required the first time (create the organization in the owner console)");
   const ctx = input as CliContext;
   const facts = ctx.facts ?? {};
@@ -442,7 +462,9 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       summarize(ctx, p);
       writeFileSync(path.join(checkDir(ctx), "preflight.json"), `${JSON.stringify({ plan_sha256: p.planSha, package_version: p.packageVersion, counts: p.plan.counts, review_state: p.plan.review_state, tags: p.plan.tags, organization_reasons: p.plan.organization_reasons }, null, 2)}\n`);
       Object.assign(facts, { machines: p.plan.counts.machines, models: p.plan.counts.models, create: p.plan.counts.create, review_state: p.plan.review_state, blockers: p.plan.organization_reasons.filter((r) => r.severity === "blocker").length });
-      ctx.log(`Open ${await writeReport(ctx, p)} · the customer's one email: ${path.join(ctx.batchDir, "check", "questions-email.txt")}`);
+      // The questions email exists only while something is left to ask (onboard:check deletes it at Day 0).
+      const questions = path.join(ctx.batchDir, "check", "questions-email.txt");
+      ctx.log(`Open ${await writeReport(ctx, p)}${existsSync(questions) ? ` · the customer's one email: ${questions}` : ""}`);
       return 0;
     }
     case "plan": {
@@ -524,16 +546,6 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       ctx.log(`batch ${summary ? `v${summary.version} ${summary.status}` : "not applied yet"}`);
       ctx.log(`machine checks: ${checks.filter((c) => c.ok).length} pass, ${checks.filter((c) => !c.ok).length} fail · ${file}`);
       return checks.every((c) => c.ok) ? 0 : 1;
-    }
-    case "time": {
-      const activity = flag(ctx, "activity");
-      const minutes = Number(flag(ctx, "minutes"));
-      if (!activity || !ACTIVITIES.includes(activity)) throw new BatchRefusal(`--activity must be one of ${ACTIVITIES.join(", ")}`);
-      if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) throw new BatchRefusal("--minutes must be 1 to 600");
-      appendFileSync(path.join(checkDir(ctx), "time-log.jsonl"), `${JSON.stringify({ activity, minutes, at: new Date().toISOString(), note: flag(ctx, "note") })}\n`);
-      Object.assign(facts, { activity, minutes });
-      ctx.log(`logged ${minutes} min of ${activity}`);
-      return 0;
     }
     case "abort": {
       const plan = readPlanFile(ctx);
@@ -632,14 +644,19 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       const previousLabel = prepared.previous_review_id
         ? (((await ctx.supabase.from("launch_reviews").select("label").eq("id", prepared.previous_review_id).eq("organization_id", ctx.organizationId).maybeSingle()).data?.label as string | undefined) ?? null)
         : null;
-      const diff = prepared.previous_review_id ? diffVersions(await versionItems(ctx, prepared.previous_review_id), await versionItems(ctx, prepared.review_id)) : [];
+      const currentItems = await versionItems(ctx, prepared.review_id);
+      const diff = prepared.previous_review_id ? diffVersions(await versionItems(ctx, prepared.previous_review_id), currentItems) : [];
+      // What the customer's review page shows beside each machine, in the app's own words (for example "No photo yet.").
+      const appNotes = new Map(
+        currentItems.map((i) => [i.asset_code, (i.snapshot?.warnings ?? []).map((w) => warningText(w, new Map((i.snapshot?.documents ?? []).map((d) => [d.id, d.title]))))])
+      );
       const reviewUrl = ctx.reviewBaseUrl ? `${ctx.reviewBaseUrl.replace(/\/+$/, "")}/dashboard/launch` : null;
       const consoleUrl = ctx.reviewBaseUrl ? `${ctx.reviewBaseUrl.replace(/\/+$/, "")}/owner/organizations/${ctx.organizationId}/launch` : null;
       const company = plan.organization.name;
       const report = path.join(checkDir(ctx), `launch-v${prepared.version}.html`);
       writeFileSync(
         report,
-        launchReportHtml({ company, target: ctx.target, label: prepared.label, previousLabel, draft, diff, generatedAt: new Date().toISOString(), reviewUrl, consoleUrl })
+        launchReportHtml({ company, target: ctx.target, label: prepared.label, previousLabel, draft, diff, generatedAt: new Date().toISOString(), reviewUrl, consoleUrl, appNotes })
       );
       const emailFile = path.join(checkDir(ctx), `email-03-v${prepared.version}.txt`);
       writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator }));

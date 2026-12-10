@@ -274,6 +274,32 @@ describe("launchReportHtml", () => {
     expect(html).toContain("<td>00101</td><td>changed</td><td>Headline, Photo</td>");
     expect(html).toContain("<td>00103</td><td>removed</td><td></td>");
   });
+
+  it("E5B: adds the notes the customer sees in the app (once each), and dates the review in Pacific Time", () => {
+    const p = plan([asset("00101", { reasons: [reason({ message: "Check the hitch height." })] }), asset("00102")]);
+    // Reviewed at 6:30 PM Pacific on December 4: already December 5 in UTC.
+    const evening = done("model:bigtex.35sa", { review: { reviewer: "Josh", at: "2026-12-05T02:30:00Z" } });
+    const html = launchReportHtml({
+      company: "Synthetic Rentals",
+      target: "local",
+      label: "v1-abcdef12",
+      previousLabel: null,
+      draft: version(p, { ledger: [evening, ...p.assets.map((a) => done(a.item_key))] }),
+      diff: [],
+      generatedAt: "2026-12-05T02:40:00Z",
+      reviewUrl: null,
+      consoleUrl: null,
+      appNotes: new Map([
+        ["00101", ["Check the hitch height.", "No photo yet."]],
+        ["00102", ["No photo yet."]],
+      ]),
+    });
+    expect(html).toContain("Warnings, and the notes the customer sees");
+    expect(html).toContain("<td>Check the hitch height. · No photo yet.</td>");
+    expect(html.match(/Check the hitch height\./g)).toHaveLength(1);
+    expect(html).toContain("<td>New tag</td><td>No photo yet.</td>");
+    expect(html).toContain("<td>Josh, 2026-12-04</td>");
+  });
 });
 
 describe("tagBaseIssue", () => {

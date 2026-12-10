@@ -7,6 +7,7 @@
  * and the page says plainly that automation cannot certify operating safety.
  */
 import { codeSummary } from "@/scripts/phase-e/intake/codes.mjs";
+import { zonedDate } from "@/scripts/phase-e/intake/outputs.mjs";
 
 import type { OrgSnapshot } from "./snapshot";
 import { STATE_ORDER, type BatchPlan, type PlannedAsset, type PlannedModel, type Reason, type ReviewState } from "./types";
@@ -89,14 +90,31 @@ export function machineChecks(plan: BatchPlan, after: OrgSnapshot, items: Map<st
   return checks;
 }
 
-function reasonList(reasons: Reason[]): string {
+type GroupReview = { reviewer?: string; at?: string };
+
+/** A date as the operator's calendar has it (Pacific Time, the kit's time zone); a value that isn't a date stays as given. */
+export function pacificDay(iso: string | null | undefined): string {
+  if (!iso) return "";
+  try {
+    return zonedDate(iso) as string;
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+/**
+ * The reasons as a list. Once the model group's review is recorded, the template-text item (`page-seeded`) shows as
+ * accepted there: the review is where a person checks that text against the manual, and `launch` counts it.
+ */
+function reasonList(reasons: Reason[], review?: GroupReview): string {
   if (!reasons.length) return "";
   return `<ul class="reasons">${reasons
-    .map(
-      (r) =>
-        `<li class="${r.severity}"><b>${esc(r.severity === "blocker" ? "Blocker" : "Warning")}</b>${r.who ? ` · ${esc(WHO_LABEL[r.who] ?? r.who)}` : ""}: ${esc(r.message)}${r.action ? ` <span class="action">→ ${esc(r.action)}</span>` : ""}${
-          r.ref ? ` <span class="ref">${esc([r.ref.sheet, r.ref.row ? `row ${r.ref.row}` : null, r.ref.field, r.ref.file].filter(Boolean).join(", "))}</span>` : ""
-        }</li>`
+    .map((r) =>
+      review && r.code === "page-seeded"
+        ? `<li class="done"><b>Accepted at the group review</b>${review.reviewer ? ` (${esc(review.reviewer)})` : ""}: ${esc(r.message)}</li>`
+        : `<li class="${r.severity}"><b>${esc(r.severity === "blocker" ? "Blocker" : "Warning")}</b>${r.who ? ` · ${esc(WHO_LABEL[r.who] ?? r.who)}` : ""}: ${esc(r.message)}${r.action ? ` <span class="action">→ ${esc(r.action)}</span>` : ""}${
+            r.ref ? ` <span class="ref">${esc([r.ref.sheet, r.ref.row ? `row ${r.ref.row}` : null, r.ref.field, r.ref.file].filter(Boolean).join(", "))}</span>` : ""
+          }</li>`
     )
     .join("")}</ul>`;
 }
@@ -137,10 +155,11 @@ export function reportHtml(input: ReportInput): string {
     const url = previewUrl(input.reviewBaseUrl, org.id, assetId);
     return url ? `<a href="${esc(url)}">${esc(label)}</a>` : esc(label);
   };
+  const reviewOf = new Map(plan.models.map((m) => [m.model_key, input.items?.get(m.item_key)?.result?.review as GroupReview | undefined]));
   const modelSection = (m: PlannedModel) => {
     const machines = plan.assets.filter((a) => a.model_key === m.model_key);
     const first = machines.find((a) => ["create", "adopt"].includes(a.action));
-    const review = input.items?.get(m.item_key)?.result?.review as { reviewer?: string; at?: string } | undefined;
+    const review = reviewOf.get(m.model_key);
     return `<section class="model">
 <h3>${esc([m.make, m.model, m.configuration].filter(Boolean).join(" ") || m.model_key)} <span class="state ${m.review_state}">${esc(STATE_LABEL[m.review_state])}</span></h3>
 <p>${machines.length} machine${machines.length === 1 ? "" : "s"}: ${esc(codeSummary(machines.map((a) => a.code)))}${first ? ` · Preview: ${link(first.target_id, first.code)}` : ""}</p>
@@ -150,14 +169,14 @@ export function reportHtml(input: ReportInput): string {
         : m.manual.kind === "link"
           ? `link to the maker's copy (<a href="${esc(m.manual.url)}">${esc(m.manual.url)}</a>)`
           : `the customer's file, ${m.manual.visibility === "public" ? "shown to renters" : "staff only"}`
-    }${review ? ` · Reviewed by ${esc(review.reviewer)} on ${esc(String(review.at ?? "").slice(0, 10))}` : m.manual.kind !== "none" ? " · <b>Not reviewed yet</b> (run review)" : ""}</p>
-${reasonList(m.reasons)}
+    }${review ? ` · Reviewed by ${esc(review.reviewer)} on ${esc(pacificDay(review.at))}` : m.manual.kind !== "none" ? " · <b>Not reviewed yet</b> (run review)" : ""}</p>
+${reasonList(m.reasons, review)}
 <details><summary>Human review for this group</summary><ol>${CHECKLIST.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></details>
 </section>`;
   };
   const machineRow = (a: PlannedAsset) => {
     const item = input.items?.get(a.item_key);
-    return `<tr><td>${["create", "adopt"].includes(a.action) ? link(a.target_id, a.code) : esc(a.code)}</td><td>${esc(a.values.asset_name ?? "")}</td><td>${esc(a.model_key ?? "—")}</td><td>${esc(a.action)}${item ? ` / ${esc(item.status)}` : ""}</td><td><span class="state ${a.review_state}">${esc(STATE_LABEL[a.review_state])}</span></td><td>${a.cover ? "photo" : "no photo"}${a.page ? " · page" : ""}${a.tag.kind === "new" ? " · tag at release" : ""}</td><td>${reasonList(a.reasons)}${item?.last_error ? `<p class="error">${esc(item.last_error)}</p>` : ""}</td></tr>`;
+    return `<tr><td>${["create", "adopt"].includes(a.action) ? link(a.target_id, a.code) : esc(a.code)}</td><td>${esc(a.values.asset_name ?? "")}</td><td>${esc(a.model_key ?? "—")}</td><td>${esc(a.action)}${item ? ` / ${esc(item.status)}` : ""}</td><td><span class="state ${a.review_state}">${esc(STATE_LABEL[a.review_state])}</span></td><td>${a.cover ? "photo" : "no photo"}${a.page ? " · page" : ""}${a.tag.kind === "new" ? " · tag at release" : ""}</td><td>${reasonList(a.reasons, a.model_key ? reviewOf.get(a.model_key) : undefined)}${item?.last_error ? `<p class="error">${esc(item.last_error)}</p>` : ""}</td></tr>`;
   };
   const failed = (input.checks ?? []).filter((c) => !c.ok);
   return `<!DOCTYPE html>
@@ -169,7 +188,7 @@ body{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);ma
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px;border-bottom:1px solid var(--line)}h3{font-size:16px;margin:16px 0 4px}
 .meta,.ref{color:var(--muted);font-size:13px}.state{font-size:12px;padding:1px 6px;border-radius:6px;border:1px solid var(--line);white-space:nowrap}
 .state.CUSTOMER_INPUT_REQUIRED,.state.MULEMARK_REVIEW{border-color:var(--warn);color:var(--warn)}.state.READY{color:var(--ok)}
-.reasons{margin:4px 0 8px 18px;padding:0}.reasons .blocker b{color:var(--bad)}.reasons .warning b{color:var(--warn)}.action{color:var(--muted)}
+.reasons{margin:4px 0 8px 18px;padding:0}.reasons .blocker b{color:var(--bad)}.reasons .warning b{color:var(--warn)}.reasons .done b{color:var(--ok)}.action{color:var(--muted)}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
 .error{color:var(--bad)}.note{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 </style></head><body>
