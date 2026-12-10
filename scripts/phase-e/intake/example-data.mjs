@@ -1,6 +1,6 @@
 /**
  * Engineering Phase E3 — the finished synthetic example: Mulemark's setup workbook for Northridge Rentals, the
- * fictional showcase company, as it looks after the call and the customer's own list (kit 2.0).
+ * fictional showcase company, as it looks after the call and the customer's own list (kit 2.1).
  *
  * Fictional throughout: people and addresses use example.com and 555-01xx numbers, serials carry the DEMO- prefix
  * (contract hard rule 4), and the models are the four real showcase models with the official manual links from
@@ -16,7 +16,6 @@ export const EXAMPLE = {
     "company.name": "Northridge Rentals",
     "company.support_phone": "604-555-0142",
     "company.support_email": "rentals@example.com",
-    "company.support_hours": "Mon–Fri 7 am–5 pm, Sat 8 am–noon",
     "company.website": "https://www.example.com",
     "company.brand_color": "#1F5C3A",
     "company.logo_file": "northridge logo.png",
@@ -28,7 +27,6 @@ export const EXAMPLE = {
     "alerts.return_mode": "Daily exceptions summary",
     "alerts.tag_updates": "Yes",
     "batch.complete_on": "2026-11-26",
-    "batch.hands_on_minutes": "95",
     "batch.customer_wait_hours": "6",
     "tags.ship_to": "100 Example Street, Example City, BC",
     "tags.contact": "Sam Ortega, 604-555-0177",

@@ -8,14 +8,15 @@
 
 Hi {{contact_first_name}},
 
-Thanks for choosing Mulemark. Setting up takes about 1–2 hours of your time at your desk, in total; the attached page shows how it goes.
+Thanks for choosing Mulemark. Getting set up takes about 1–2 hours of your time, in three steps:
 
-1. Pick a time for a 30-minute call: {{call_times}}
-2. Before the call, email me the list of machines you want tags on (skip sold units and small tools), exactly as your rental software exports it. CSV or Excel is fine. If you open it to look, close it without saving: saving in Excel can drop the zeros from unit numbers like 00412. No rental software? Any list works, or the attached template.
+1. Email me your equipment list: the machines you want tags on, exactly as your rental software exports it (CSV or Excel). Opened it in Excel? Close without saving: saving can drop the zeros from unit numbers like 00412. No rental software? Use the attached template.
+2. A 30-minute call: {{call_times}}. We'll ask who approves your pages, who gets renter reports and where the tags go.
+3. Later, 20–30 minutes on your phone to check your pages and approve them.
 
-That's all for now. Please don't send passwords, card numbers, ID documents or renter details.
+Next: once we have your list and the call answers, we'll email you the date your preview should be ready.
 
-To see what a finished equipment page looks like, visit getmulemark.com/demo on your phone.
+Please don't send passwords, card numbers, ID documents or renter details.
 
 {{sender_name}}  
 Mulemark

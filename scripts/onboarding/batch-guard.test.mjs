@@ -61,6 +61,9 @@ describe("onboarding batch runner", () => {
     const load = src.indexOf("createJiti(");
     expect(guard).toBeGreaterThan(0);
     expect(load).toBeGreaterThan(guard);
+    // E5B: `status` without an organization connects to nothing and reads only the batch folder.
+    expect(src.indexOf("connectTarget(")).toBeGreaterThan(src.indexOf("if (organizationId) {"));
+    expect(src.indexOf("connectTarget(")).toBeLessThan(guard);
   });
 
   it("the batch's import graph never reaches Next.js, the session or admin clients, or a server action", () => {

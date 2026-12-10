@@ -49,6 +49,8 @@ export function machineChecks(plan: BatchPlan, after: OrgSnapshot, items: Map<st
   const pages = new Map(after.pages.map((p) => [p.asset_id, p]));
   const docs = new Map(after.documents.map((d) => [d.id, d]));
   const tagged = new Set(after.qrAssetIds);
+  // E5B: a machine a launch released is live by design (public, with its code), not a draft that went wrong.
+  const released = new Set(Object.keys(after.releasedBy ?? {}));
   const org = plan.organization.id;
   const orgSupport = Boolean(after.organization.support_phone || after.organization.support_email);
   for (const a of plan.assets) {
@@ -62,8 +64,10 @@ export function machineChecks(plan: BatchPlan, after: OrgSnapshot, items: Map<st
     }
     push("machine exists in this organization", Boolean(row));
     if (!row) continue;
-    if (a.action === "create") push("machine is a private draft", row.public_status === "private" && row.archived_at === null, row.public_status);
-    push("no tag code created (released in E5A)", !tagged.has(a.target_id) || a.action === "adopt");
+    const live = a.action === "create" && released.has(a.target_id);
+    if (live) push("released by a launch version (live)", row.archived_at === null);
+    else if (a.action === "create") push("machine is a private draft", row.public_status === "private" && row.archived_at === null, row.public_status);
+    if (!live) push("no tag code created (released in E5A)", !tagged.has(a.target_id) || a.action === "adopt");
     if (a.page) {
       const p = pages.get(a.target_id);
       push("page exists and is unpublished", Boolean(p), p ? undefined : "missing");
@@ -118,7 +122,11 @@ export type ReportInput = {
   research?: { model_key: string; outcome: string; requests: number; seconds: number }[];
   minutes?: { activity: string; minutes: number }[];
   enrichmentNote?: string | null;
+  /** E5B: the batch's dates as the records hold them, and the machine time per command (check\run-log.jsonl). */
+  timeline?: { dates: { label: string; at: string | null; source: string }[]; runs: { command: string; runs: number; ms: number }[] };
 };
+
+const seconds = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60_000).toFixed(1)} min`);
 
 export function reportHtml(input: ReportInput): string {
   const { plan } = input;
@@ -199,12 +207,31 @@ ${
     : ""
 }
 ${
-  input.research?.length || input.minutes?.length
-    ? `<h2>Research and hands-on time (a possible paid option)</h2>${
+  input.research?.length || input.enrichmentNote
+    ? `<h2>Research (manual finder)</h2>${
         input.research?.length
-          ? `<p>Manual finder: ${input.research.length} model${input.research.length === 1 ? "" : "s"}, ${input.research.reduce((n, r) => n + r.requests, 0)} requests, ${Math.round(input.research.reduce((n, r) => n + r.seconds, 0))} s.</p>`
+          ? `<p>${input.research.length} model${input.research.length === 1 ? "" : "s"} searched, ${input.research.reduce((n, r) => n + r.requests, 0)} requests, ${Math.round(input.research.reduce((n, r) => n + r.seconds, 0))} s: ${Object.entries(
+              input.research.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.outcome]: (acc[r.outcome] ?? 0) + 1 }), {})
+            )
+              .map(([outcome, n]) => `${esc(outcome)} ${n}`)
+              .join(" · ")}.</p>`
           : ""
-      }${input.minutes?.length ? `<p>Logged by hand: ${input.minutes.map((m) => `${esc(m.activity)} ${m.minutes} min`).join(" · ")}.</p>` : ""}${input.enrichmentNote ? `<p>${esc(input.enrichmentNote)}</p>` : ""}`
+      }${input.enrichmentNote ? `<p>${esc(input.enrichmentNote)}</p>` : ""}`
+    : ""
+}
+${
+  input.timeline || input.minutes?.length
+    ? `<h2>Time and dates (observed)</h2>${
+        input.timeline?.dates.length
+          ? `<table><tr><th>Date</th><th>When (Pacific)</th><th>From</th></tr>${input.timeline.dates.map((d) => `<tr><td>${esc(d.label)}</td><td>${esc(d.at ?? "—")}</td><td>${esc(d.source)}</td></tr>`).join("")}</table>`
+          : ""
+      }<p>Hands-on minutes (the time command): ${
+        input.minutes?.length ? `${input.minutes.map((m) => `${esc(m.activity)} ${m.minutes}`).join(" · ")} · total ${input.minutes.reduce((n, m) => n + m.minutes, 0)} min` : "none logged yet"
+      }.</p>${
+        input.timeline?.runs.length
+          ? `<p>Machine time by command (check\\run-log.jsonl): ${input.timeline.runs.map((r) => `${esc(r.command)} ${r.runs}× ${seconds(r.ms)}`).join(" · ")}.</p>`
+          : ""
+      }`
     : ""
 }
 </body></html>

@@ -1,5 +1,6 @@
 /**
- * Engineering Phase E3 — original drawings for the customer's one-page "what to expect" sheet (kit 2.0).
+ * Engineering Phase E3 — original drawings for the customer's one-page sheets (kit 2.0's "what to expect"; kit 2.1
+ * adds photos and files, staff scanning and putting the tags on).
  *
  * Drawn from the E2A drawing kit (scripts/phase-e/packs/pictogram-kit.mjs), so they share its look and its text rule:
  * numbers and symbols only, never words (the kit refuses anything else at draw time). The words that go with each
@@ -7,7 +8,7 @@
  */
 import sharp from "sharp";
 
-import { C, arrow, book, camera, circle, cross, eye, keyGlyph, line, padlock, path, rect, svgDocument, tick } from "../packs/pictogram-kit.mjs";
+import { C, arrow, book, camera, circle, cross, excavator, eye, keyGlyph, label, line, padlock, path, rect, svgDocument, tick } from "../packs/pictogram-kit.mjs";
 
 /** A spreadsheet page with a dark header band and grid lines. */
 function sheet(x, y, w, h) {
@@ -98,6 +99,75 @@ function idCard(cx, cy) {
   ].join("");
 }
 
+/** Camera viewfinder corners around a box. */
+function viewfinder(x, y, w, h, len = 18) {
+  const c = (d) => path(d, { stroke: C.ink, sw: 5 });
+  return [
+    c(`M${x} ${y + len} L${x} ${y} L${x + len} ${y}`),
+    c(`M${x + w - len} ${y} L${x + w} ${y} L${x + w} ${y + len}`),
+    c(`M${x} ${y + h - len} L${x} ${y + h} L${x + len} ${y + h}`),
+    c(`M${x + w - len} ${y + h} L${x + w} ${y + h} L${x + w} ${y + h - len}`),
+  ].join("");
+}
+
+/** A sun, for "daylight". */
+function sun(cx, cy, r = 13) {
+  const rays = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI * i) / 4;
+    rays.push(line(cx + Math.cos(a) * (r + 5), cy + Math.sin(a) * (r + 5), cx + Math.cos(a) * (r + 12), cy + Math.sin(a) * (r + 12), { stroke: C.amber, sw: 4 }));
+  }
+  return circle(cx, cy, r, { fill: C.caution, stroke: C.amber, sw: 3 }) + rays.join("");
+}
+
+/** A clipboard with a ticked checklist. */
+function clipboard(cx, cy, s = 1) {
+  const w = 84 * s;
+  const h = 108 * s;
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+  const parts = [rect(x, y, w, h, { fill: C.body2, sw: 4 * s, rx: 6 * s }), rect(x + 8 * s, y + 12 * s, w - 16 * s, h - 20 * s, { fill: C.paper, sw: 3 * s, rx: 3 * s }), rect(cx - 18 * s, y - 6 * s, 36 * s, 16 * s, { fill: C.dark, sw: 3 * s, rx: 4 * s })];
+  for (let i = 0; i < 3; i++) {
+    const ly = y + 32 * s + i * 24 * s;
+    parts.push(path(`M${x + 16 * s} ${ly} l${5 * s} ${6 * s} l${10 * s} ${-12 * s}`, { stroke: C.go, sw: 4 * s }));
+    parts.push(line(x + 38 * s, ly, x + w - 16 * s, ly, { stroke: C.steel, sw: 4 * s }));
+  }
+  return parts.join("");
+}
+
+/** A chain link, for "a share link". */
+function chainLink(cx, cy, s = 1) {
+  return (
+    `<g transform="rotate(-35 ${cx} ${cy})">` +
+    rect(cx - 34 * s, cy - 11 * s, 40 * s, 22 * s, { fill: "none", stroke: C.action, sw: 6 * s, rx: 11 * s }) +
+    rect(cx - 6 * s, cy - 11 * s, 40 * s, 22 * s, { fill: "none", stroke: C.action, sw: 6 * s, rx: 11 * s }) +
+    `</g>`
+  );
+}
+
+/** A photo print: frame, a sky, ground and a small machine. */
+function photoPrint(x, y, w, h) {
+  return [
+    rect(x, y, w, h, { fill: C.paper, sw: 4, rx: 4 }),
+    rect(x + 8, y + 8, w - 16, h - 16, { fill: C.sky, stroke: "none" }),
+    rect(x + 8, y + h - 30, w - 16, 22, { fill: C.soil, stroke: "none" }),
+    `<g transform="translate(${x + w / 2 - 12} ${y + h - 30}) scale(0.32)">${excavator(0, 0, { scale: 1 })}</g>`,
+  ].join("");
+}
+
+/** Scan lines from a phone towards a tag. */
+function scanBeam(x1, y1, x2, y2) {
+  return [-14, 0, 14].map((d) => line(x1, y1 + d, x2, y2 + d * 1.6, { stroke: C.action, sw: 3, dash: "6 6" })).join("");
+}
+
+/** A machine's side panel with a tag fixed on it. */
+function panelWithTag(x, y, w, h, tagScale = 0.6) {
+  const parts = [rect(x, y, w, h, { fill: C.caution, sw: 4, rx: 8 })];
+  for (const [rx, ry] of [[x + 12, y + 12], [x + w - 12, y + 12], [x + 12, y + h - 12], [x + w - 12, y + h - 12]]) parts.push(circle(rx, ry, 4, { fill: C.dark, stroke: "none" }));
+  parts.push(assetTag(x + w / 2, y + h / 2, tagScale));
+  return parts.join("");
+}
+
 export const ART = {
   "step-call": {
     title: "Call and list",
@@ -185,6 +255,134 @@ export const ART = {
     width: 160,
     height: 130,
     body: () => page(40, 14, 76, 98, 3) + path("M54 92 q8 -10 14 0 t14 0 t14 -2", { stroke: C.action, sw: 3 }) + cross(136, 108, 16),
+  },
+
+  // ---------------------------------------------------------------------------------------- photos and files (2.1)
+  "photo-whole-machine": {
+    title: "The whole machine, in daylight",
+    desc: "A camera viewfinder framing a whole machine, with the sun above and a green tick: one machine per photo, all of it in view, in daylight.",
+    width: 240,
+    height: 200,
+    body: () => viewfinder(30, 44, 180, 124) + `<g transform="translate(94 152) scale(0.55)">${excavator(0, 0, { scale: 1 })}</g>` + sun(206, 26, 10) + tick(212, 174, 18),
+  },
+  "photo-name-code": {
+    title: "Name the photo with its unit number",
+    desc: "A photo of a machine above a file name tag that reads 00412: name each photo with the machine's unit number.",
+    width: 240,
+    height: 200,
+    body: () => photoPrint(56, 18, 128, 104) + rect(54, 138, 132, 40, { fill: C.paper, sw: 4, rx: 8 }) + label(120, 167, "00412", { size: 24, halo: false }),
+  },
+  "manual-pages-phone": {
+    title: "Manuals as a file or photos of the pages",
+    desc: "An open manual's pages and a phone with a camera: send the manual as a PDF, or phone photos of its pages.",
+    width: 240,
+    height: 200,
+    body: () => page(18, 40, 68, 96, 5) + page(84, 40, 68, 96, 5) + (() => {
+      const p = phone(190, 100, 0.8);
+      return p.svg + camera(190, 100, 0.8);
+    })(),
+  },
+  "share-link": {
+    title: "Email it, or a share link",
+    desc: "An envelope and a chain link: email the files, or send a share link for big files.",
+    width: 240,
+    height: 200,
+    body: () => envelope(78, 100, 1.1) + chainLink(178, 100, 1.1),
+  },
+
+  // ---------------------------------------------------------------------------------------- staff scanning (2.1)
+  "scan-tag": {
+    title: "Scan the tag",
+    desc: "A phone pointed at a metal QR tag, with dashed lines between them: point the phone's camera at the tag.",
+    width: 240,
+    height: 200,
+    body: () => {
+      const p = phone(190, 100, 0.95);
+      const { x, y, w, h } = p.screen;
+      return assetTag(64, 100, 0.72) + scanBeam(118, 100, 158, 100) + p.svg + viewfinder(x + 10, y + 26, w - 20, h - 52, 9);
+    },
+  },
+  "page-opens": {
+    title: "The machine's page opens",
+    desc: "A small tag with an arrow to a phone showing an equipment page: the machine's page opens.",
+    width: 240,
+    height: 200,
+    body: () => assetTag(52, 100, 0.48) + arrow(94, 100, 128, 100, { sw: 6, head: 13 }) + phonePage(178, 100, 1.1),
+  },
+  "staff-link": {
+    title: "Open the staff workflow",
+    desc: "A phone showing an equipment page with a dashed button at the top, and an arrow pointing to it: signed-in staff tap the staff workflow button.",
+    width: 240,
+    height: 200,
+    body: () => {
+      const { svg, screen } = phone(130, 100, 1.15);
+      return (
+        svg +
+        rect(screen.x + 5, screen.y + 6, screen.w - 10, 20, { fill: C.sky, stroke: C.action, sw: 2.5, rx: 3, dash: "5 4" }) +
+        rect(screen.x + 9, screen.y + 34, screen.w - 18, 30, { fill: C.body2, stroke: "none", rx: 3 }) +
+        line(screen.x + 9, screen.y + 78, screen.x + screen.w - 9, screen.y + 78, { stroke: C.steel, sw: 4 }) +
+        line(screen.x + 9, screen.y + 92, screen.x + screen.w - 20, screen.y + 92, { stroke: C.steel, sw: 4 }) +
+        arrow(212, 46, 166, 46, { sw: 6, head: 13 }) +
+        circle(214, 82, 9, { fill: C.dark, stroke: "none" }) +
+        path("M200 112 Q200 94 214 94 Q228 94 228 112 Z", { fill: C.dark, stroke: "none" })
+      );
+    },
+  },
+  "outbound-check": {
+    title: "Outbound inspection",
+    desc: "A ticked checklist next to a machine with an arrow pointing away: inspect the machine before it goes out.",
+    width: 240,
+    height: 200,
+    body: () => clipboard(58, 100, 0.95) + `<g transform="translate(150 132) scale(0.42)">${excavator(0, 0, { scale: 1 })}</g>` + arrow(126, 166, 226, 166, { sw: 6, head: 13 }),
+  },
+  "return-check": {
+    title: "Return checklist",
+    desc: "A ticked checklist next to a machine with an arrow pointing back: complete the return checklist when it comes back.",
+    width: 240,
+    height: 200,
+    body: () => clipboard(58, 100, 0.95) + `<g transform="translate(192 132) scale(0.42)">${excavator(0, 0, { scale: 1, facing: -1 })}</g>` + arrow(226, 166, 126, 166, { sw: 6, head: 13 }),
+  },
+
+  // ---------------------------------------------------------------------------------------- putting the tags on (2.1)
+  "tag-match": {
+    title: "Match the tag to the machine",
+    desc: "A list next to a tag, with a green tick: find the machine for each tag on the tag list before attaching it.",
+    width: 240,
+    height: 200,
+    body: () => sheet(20, 40, 96, 120) + assetTag(176, 92, 0.62) + tick(176, 156, 22),
+  },
+  "clean-spot": {
+    title: "Clean, dry spot",
+    desc: "A cloth wiping a flat panel, with wipe marks: clean and dry the spot where the tag goes.",
+    width: 240,
+    height: 200,
+    body: () =>
+      rect(30, 40, 180, 130, { fill: C.caution, sw: 4, rx: 8 }) +
+      path("M60 118 q30 -26 60 0 t60 0", { stroke: C.paper, sw: 6 }) +
+      path("M60 138 q30 -26 60 0 t60 0", { stroke: C.paper, sw: 6 }) +
+      rect(116, 66, 70, 44, { fill: C.action, sw: 4, rx: 10 }) +
+      path("M128 76 q12 8 0 16 q12 8 0 16", { stroke: C.paper, sw: 3 }),
+  },
+  "place-tag": {
+    title: "Attach the tag",
+    desc: "A tag fixed on a machine's panel with an arrow pointing to it: attach it at the agreed place, as the tag's own instructions say.",
+    width: 240,
+    height: 200,
+    body: () => panelWithTag(30, 40, 160, 120, 0.62) + arrow(226, 30, 168, 74, { sw: 6, head: 13 }),
+  },
+  "scan-check": {
+    title: "Scan it and check the page",
+    desc: "A phone scanning a tag on a machine's panel, and a green tick: scan the tag and check the page shows this machine.",
+    width: 240,
+    height: 200,
+    body: () => panelWithTag(8, 50, 112, 100, 0.48) + scanBeam(124, 100, 150, 100) + phone(178, 96, 0.88).svg + tick(220, 170, 17),
+  },
+  "tell-us": {
+    title: "Tell us",
+    desc: "An envelope with a green tick: tell us when the tags are on, and who attached them.",
+    width: 240,
+    height: 200,
+    body: () => envelope(112, 100, 1.4) + tick(182, 146, 26),
   },
 };
 

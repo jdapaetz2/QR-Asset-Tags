@@ -67,6 +67,24 @@ describe("loadOrgSnapshot", () => {
     expect(snapshot.categories).toEqual(["Trailer"]);
   });
 
+  it("lists held machines, and each released one with the plan its launch version was built from (E5B)", async () => {
+    const PLAN = "f".repeat(64);
+    const { client } = recordingClient((table) =>
+      table === "launch_holds"
+        ? [
+            { id: "h1", asset_id: "a-live", released_at: "2026-12-09T00:00:00Z", released_review_id: "r1" },
+            { id: "h2", asset_id: "a-held", released_at: null, released_review_id: null },
+            { id: "h3", asset_id: "a-unknown", released_at: "2026-12-09T00:00:00Z", released_review_id: "r-gone" },
+          ]
+        : table === "launch_reviews"
+          ? [{ id: "r1", batch_ref: { intake: "x/batch-1", plan_sha256: PLAN } }]
+          : []
+    );
+    const s = await loadOrgSnapshot(client as never, ORG);
+    expect(s.heldAssetIds).toEqual(["a-held"]);
+    expect(s.releasedBy).toEqual({ "a-live": PLAN, "a-unknown": null });
+  });
+
   it("keeps only active custom page templates", async () => {
     const { client } = recordingClient((table) =>
       table === "equipment_page_templates"

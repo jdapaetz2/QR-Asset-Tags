@@ -254,6 +254,27 @@ async function settle(
 const ASSET_COLUMNS =
   "id, organization_id, asset_code, asset_name, category, make, model, serial_number, year, support_phone_override, support_email_override, public_status, cover_image_url, updated_at";
 
+/**
+ * E5B: machines a launch released (a released hold, none held now). Renters see the version the customer approved,
+ * so applying a plan again (its first subset is live, the rest is still being finished) adds nothing renters would
+ * see to them: no page, photo or public manual link. A re-plan adds their manual staff-only (plan.ts).
+ */
+async function liveMachineIds(supabase: SupabaseClient, org: string): Promise<Set<string>> {
+  const released = new Set<string>();
+  const held = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const page = (await must(
+      supabase.from("launch_holds").select("asset_id, released_at").eq("organization_id", org).order("id").range(from, from + 999),
+      "reading the launch holds"
+    )) as { asset_id: string; released_at: string | null }[] | null;
+    for (const h of page ?? []) (h.released_at ? released : held).add(h.asset_id);
+    if (!page || page.length < 1000) break;
+  }
+  return new Set([...released].filter((id) => !held.has(id)));
+}
+
+const LIVE = "is live since its launch: a batch adds nothing renters see (change it in the dashboard)";
+
 async function stepAsset(plan: BatchPlan, a: PlannedAsset, item: ItemRow, deps: ApplyDeps): Promise<"done" | "conflict"> {
   const { supabase } = deps;
   const org = plan.organization.id;
@@ -300,7 +321,7 @@ async function stepAsset(plan: BatchPlan, a: PlannedAsset, item: ItemRow, deps: 
   return "done";
 }
 
-async function stepPage(plan: BatchPlan, a: PlannedAsset, item: ItemRow, deps: ApplyDeps): Promise<void> {
+async function stepPage(plan: BatchPlan, a: PlannedAsset, item: ItemRow, deps: ApplyDeps, live: ReadonlySet<string>): Promise<void> {
   if (!a.page) return;
   const { supabase } = deps;
   const org = plan.organization.id;
@@ -308,6 +329,10 @@ async function stepPage(plan: BatchPlan, a: PlannedAsset, item: ItemRow, deps: A
   if (existing) {
     // Never overwrite a page: ours from an earlier run, or one the customer wrote.
     await settle(deps, org, item, { status: "done", result: { created: existing.id === a.page.target_id ? (item.result.created ?? false) : false, kept_existing: existing.id !== a.page.target_id } });
+    return;
+  }
+  if (live.has(a.target_id)) {
+    await settle(deps, org, item, { status: "skipped", last_error: `${a.code} ${LIVE}` });
     return;
   }
   const inserted = await supabase.from("equipment_pages").insert({ id: a.page.target_id, ...a.page.values }).select("id, updated_at").single();
@@ -329,7 +354,7 @@ async function withBackoff<T>(deps: ApplyDeps, work: () => Promise<T>): Promise<
   }
 }
 
-async function stepCover(plan: BatchPlan, a: PlannedAsset, item: ItemRow, assetItem: ItemRow, deps: ApplyDeps): Promise<{ uploaded: number }> {
+async function stepCover(plan: BatchPlan, a: PlannedAsset, item: ItemRow, assetItem: ItemRow, deps: ApplyDeps, live: ReadonlySet<string>): Promise<{ uploaded: number }> {
   if (!a.cover) return { uploaded: 0 };
   const { supabase } = deps;
   const org = plan.organization.id;
@@ -343,6 +368,10 @@ async function stepCover(plan: BatchPlan, a: PlannedAsset, item: ItemRow, assetI
   }
   if (asset.cover_image_url && asset.cover_image_url === lastCover) {
     await settle(deps, org, item, { status: "done" });
+    return { uploaded: 0 };
+  }
+  if (live.has(a.target_id)) {
+    await settle(deps, org, item, { status: "skipped", last_error: `${a.code} ${LIVE}` });
     return { uploaded: 0 };
   }
   const source = await deps.readPackageFile(a.cover.package_path, a.cover.sha256);
@@ -412,13 +441,24 @@ async function stepModel(plan: BatchPlan, m: PlannedModel, item: ItemRow, deps: 
   return { uploaded: m.manual.kind === "hosted" && stored.state === "new" ? m.manual.bytes : 0 };
 }
 
-async function stepDocument(plan: BatchPlan, d: PlannedDocument, item: ItemRow, revisionId: string | null, deps: ApplyDeps): Promise<"done" | "waiting"> {
+async function stepDocument(
+  plan: BatchPlan,
+  d: PlannedDocument,
+  item: ItemRow,
+  revisionId: string | null,
+  deps: ApplyDeps,
+  live: ReadonlySet<string>
+): Promise<"done" | "waiting" | "skipped"> {
   const { supabase } = deps;
   const org = plan.organization.id;
   if (!revisionId) return "waiting";
   const rev = await must(supabase.from("content_revisions").select("id, review_status").eq("id", revisionId).maybeSingle(), "reading the revision");
   if (!rev || rev.review_status !== "approved") return "waiting";
   const existing = await must(supabase.from("documents").select("id").eq("id", d.target_id).eq("organization_id", org).maybeSingle(), "reading the document");
+  if (!existing && live.has(d.asset_id) && d.visibility !== "private") {
+    await settle(deps, org, item, { status: "skipped", last_error: `the machine ${LIVE}; a new plan adds its manual staff-only` });
+    return "skipped";
+  }
   if (!existing) {
     const inserted = await supabase.from("documents").insert({
       id: d.target_id,
@@ -473,6 +513,7 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
   let status: ApplyResult["status"] = "partial";
   try {
     const items = await ensureItems(plan, batchId, deps);
+    const liveIds = await liveMachineIds(deps.supabase, org);
 
     // Model groups first: one stored manual per model, reused by every machine of the model.
     for (const m of plan.models) {
@@ -503,7 +544,7 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
         });
         if (items.get(a.item_key)?.status !== "done") continue;
         await run(a.page ? items.get(a.page.item_key) : undefined, async (item) => {
-          await stepPage(plan, a, item, deps);
+          await stepPage(plan, a, item, deps, liveIds);
           if (item.result.created) counts.pages_created += 1;
           tick();
         });
@@ -513,7 +554,7 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
         UPLOAD_CONCURRENCY,
         async (a) =>
           run(items.get(a.cover!.item_key), async (item) => {
-            const { uploaded } = await stepCover(plan, a, item, items.get(a.item_key)!, deps);
+            const { uploaded } = await stepCover(plan, a, item, items.get(a.item_key)!, deps, liveIds);
             counts.uploaded_bytes += uploaded;
             if (item.status === "done" && item.result.object_path) counts.covers_attached += 1;
             tick();
@@ -530,9 +571,9 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
       for (const d of plan.documents) {
         if (items.get(d.asset_item_key)?.status !== "done") continue;
         await run(items.get(d.item_key), async (item) => {
-          const outcome = await stepDocument(plan, d, item, revisionOf.get(d.model_key) ?? null, deps);
+          const outcome = await stepDocument(plan, d, item, revisionOf.get(d.model_key) ?? null, deps, liveIds);
           if (outcome === "waiting") waiting += 1;
-          else if (item.result.created) counts.documents_linked += 1;
+          else if (outcome === "done" && item.result.created) counts.documents_linked += 1;
           tick();
         });
       }

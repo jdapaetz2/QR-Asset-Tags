@@ -2,8 +2,9 @@
  * Engineering Phase E3 — the field mapping and the app mirrors.
  *
  * Every workbook field maps once, with real targets (an import column, a contract path or a stated reason), and every
- * rule the kit mirrors from the app (import columns, production CSV headers, tag options, the dialable-phone rule, the
- * category aliases, the CSV parser, the formula guard) still matches the app's own code.
+ * rule the kit mirrors from the app (import columns, tag options, the dialable-phone rule, the category aliases, the
+ * CSV parser, the formula guard) still matches the app's own code. (Kit 2.1's tag order is filled from the batch
+ * tool's own tag manifest, so it no longer mirrors the app's production CSV.)
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -16,13 +17,11 @@ import { telHref as appTelHref } from "@/lib/contact/links";
 import { suggestTemplateKeyFromCategory } from "@/lib/inspections/resolve";
 import { IMPORT_COLUMNS as APP_IMPORT_COLUMNS } from "@/lib/onboarding/import";
 import { MATERIAL_OPTIONS, MOUNTING_OPTIONS, TAG_SIZE_OPTIONS } from "@/lib/qr/production";
-import { PRODUCTION_CSV_HEADERS as APP_PRODUCTION_HEADERS } from "@/lib/qr/production-csv";
 
 import { parseCsv, reportField } from "./csv.mjs";
-import { FLEET_ALIASES, TIERS, allFields, mappingDocument, normalizeHeader } from "./field-mapping.mjs";
+import { ASSET_COLUMNS, FLEET_ALIASES, RETIRED_KEYS, TIERS, allFields, mappingDocument, normalizeHeader } from "./field-mapping.mjs";
 import { CATEGORY_RETURN_ALIASES, KIT, LISTS, PATHS, returnTemplateForCategory, telHref } from "./kit-config.mjs";
 import { IMPORT_COLUMNS } from "./outputs.mjs";
-import { PRODUCTION_CSV_HEADERS } from "./trackers.mjs";
 
 const SCHEMA = JSON.parse(readFileSync(PATHS.schema, "utf8"));
 const fields = allFields();
@@ -90,26 +89,51 @@ describe("field mapping", () => {
     expect(committed).toEqual(JSON.parse(JSON.stringify(mappingDocument())));
   });
 
-  it("keeps every 1.0.0 key (1.1.0 only adds the batch's dates and time) and documents the kit 2.0 defaults", () => {
+  it("1.2.0: keeps the 1.1.0 keys but five, each retired with its reason; adds who attaches the tags and This batch; documents the defaults", () => {
     const keys = new Set(fields.map((f) => f.key));
-    const added = [...keys].filter((k) => k.startsWith("batch."));
-    expect(added).toEqual(["batch.complete_on", "batch.preview_sent_on", "batch.approved_on", "batch.live_on", "batch.hands_on_minutes", "batch.customer_wait_hours"]);
-    // 1.0.0 had 67 fields (field-mapping-1.0.0.json at cf38abc); 1.1.0 keeps all of them and adds the six above.
-    expect(keys.size).toBe(67 + added.length);
+    expect([...keys].filter((k) => k.startsWith("batch."))).toEqual(["batch.complete_on", "batch.customer_wait_hours"]);
+    expect(Object.keys(RETIRED_KEYS)).toEqual(["company.support_hours", "batch.preview_sent_on", "batch.approved_on", "batch.live_on", "batch.hands_on_minutes"]);
+    for (const [key, why] of Object.entries(RETIRED_KEYS)) {
+      expect(keys.has(key), key).toBe(false);
+      expect(why, key).toMatch(/^Retired in 1\.2\.0: /);
+    }
+    // 1.1.0 had 73 fields (67 from 1.0.0 plus six batch fields); 1.2.0 retires five and adds tags.installer and
+    // asset.scope (the customer's "leave it out for now", recorded on ASSETS as This batch).
+    expect(keys.size).toBe(73 - 5 + 2);
+    expect(fields.find((f) => f.key === "tags.installer")).toMatchObject({ tier: "optional", type: "choice", list: "tagInstaller" });
+    expect(LISTS.tagInstaller).toEqual(["Customer", "Mulemark", "Not decided"]);
+    expect(fields.find((f) => f.key === "asset.scope")).toMatchObject({ label: "This batch", tier: "optional", type: "choice", list: "assetScope" });
+    expect(LISTS.assetScope).toEqual(["Include", "Leave out for now"]);
+    // The last ASSETS column, so every other column keeps its place.
+    expect(ASSET_COLUMNS.at(-1).key).toBe("asset.scope");
     const doc = mappingDocument();
-    expect(Object.keys(doc.defaults)).toEqual(["asset.tag", "asset.photo", "model.manual", "model.manual_share", "model.manual_depends", "tags.ship_to", "alerts.*"]);
-    for (const k of ["asset.photo", "asset.tag", "model.manual_share"]) expect(fields.find((f) => f.key === k).tier).toBe("optional");
+    expect(doc.retired_keys).toEqual(RETIRED_KEYS);
+    expect(Object.keys(doc.defaults)).toEqual(["asset.tag", "asset.photo", "model.manual", "model.manual_share", "model.manual_depends", "tags.ship_to", "tags.installer", "alerts.notification_email", "alerts.*"]);
+    for (const k of ["asset.photo", "asset.tag", "model.manual_share", "alerts.notification_email"]) expect(fields.find((f) => f.key === k).tier, k).toBe("optional");
     expect(fields.find((f) => f.key === "tags.ship_to").tier).toBe("golive");
+  });
+
+  it("marks the facts page guidance depends on as safety keys, which are never guessed", () => {
+    const safety = fields.filter((f) => f.safety).map((f) => f.key);
+    expect(safety).toEqual(["model.manual", "model.manual_depends", "model.instructions", "model.fuel", "asset.fitted", "asset.differences"].filter((k) => safety.includes(k)));
+    expect(new Set(safety)).toEqual(new Set(["model.manual", "model.manual_depends", "model.instructions", "model.fuel", "asset.fitted", "asset.differences"]));
+    const doc = mappingDocument();
+    expect(doc.safety_keys).toEqual(safety);
+    expect(doc.safety_rule).toMatch(/never guessed/);
+  });
+
+  it("publishes the same mapping as a CSV, one row per current and retired key", () => {
+    const committed = readFileSync(path.join(PATHS.internal, `field-mapping-${KIT.mappingVersion}.csv`), "utf8");
+    const rows = parseCsv(committed).filter((r) => r.some((v) => v !== ""));
+    expect(rows[0]).toEqual(["key", "status", "tab", "section", "label", "tier", "type", "list", "safety", "targets", "hint"]);
+    expect(rows.length - 1).toBe(fields.length + Object.keys(RETIRED_KEYS).length);
+    expect(rows.filter((r) => r[1] === "retired").map((r) => r[0])).toEqual(Object.keys(RETIRED_KEYS));
   });
 });
 
 describe("app mirrors", () => {
   it("import columns match lib/onboarding/import.ts", () => {
     expect(IMPORT_COLUMNS).toEqual([...APP_IMPORT_COLUMNS]);
-  });
-
-  it("production CSV headers match lib/qr/production-csv.ts", () => {
-    expect(PRODUCTION_CSV_HEADERS).toEqual([...APP_PRODUCTION_HEADERS]);
   });
 
   it("tag options match lib/qr/production.ts (plus Not sure)", () => {

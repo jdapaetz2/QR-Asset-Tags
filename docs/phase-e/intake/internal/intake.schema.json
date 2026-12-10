@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://mulemark.io/schemas/phase-e/intake-1.1.0.json",
+  "$id": "https://mulemark.io/schemas/phase-e/intake-1.2.0.json",
   "title": "Mulemark normalized intake",
   "description": "What the intake reader produces from the setup workbook or a customer's own equipment list: values keyed by the field mapping's stable keys (field-mapping JSON). Formulas are never evaluated; held-back values are null and listed in issues.",
   "type": "object",
@@ -108,13 +108,6 @@
               ],
               "description": "Other rules renters must know"
             },
-            "company.support_hours": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Support hours"
-            },
             "approver.name": {
               "type": [
                 "string",
@@ -163,6 +156,13 @@
                 "null"
               ],
               "description": "Tag delivery contact"
+            },
+            "tags.installer": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Who puts the tags on"
             },
             "alerts.damage": {
               "type": [
@@ -226,34 +226,6 @@
                 "null"
               ],
               "description": "Everything in (list and call answers)"
-            },
-            "batch.preview_sent_on": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Preview sent"
-            },
-            "batch.approved_on": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Approved"
-            },
-            "batch.live_on": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Live"
-            },
-            "batch.hands_on_minutes": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Hands-on minutes (Mulemark)"
             },
             "batch.customer_wait_hours": {
               "type": [
@@ -431,6 +403,13 @@
                   "null"
                 ],
                 "description": "Notes"
+              },
+              "asset.scope": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "This batch"
               }
             }
           },

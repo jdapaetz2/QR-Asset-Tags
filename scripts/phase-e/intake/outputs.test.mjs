@@ -5,8 +5,11 @@
  *  - the manifest validates against the content contract 1.3.0, reuses one model for the 40 trailers, records rights
  *    conservatively (never shareable across organizations), carries the batch's measurements and holds no real names;
  *  - the to-do list splits the customer's questions from Mulemark's own work; the readiness workbook guards
- *    formula-like text; the questions email carries customer items only; the preview email only ever includes
- *    machines with nothing outstanding;
+ *    formula-like text; the questions email carries customer items only, each machine question with its choices, in
+ *    plain words;
+ *  - (E5B) Day 0's target date is three working days later in Pacific Time; a batch whose model groups don't fit the
+ *    build days gets a first subset, the groups with the most machines; the preview and go-live emails come from
+ *    `launch` and `release` (lib/onboarding/batch/emails.ts), so the check writes neither;
  *  - (E4B) model keys follow the model, never its row; every item has a stable question id; identical questions about
  *    machines of one model are asked once, keeping their id as machines are answered; a machine is named by its row
  *    in the customer's own list; a later questions email marks each question new or still open, and lists the answered.
@@ -22,7 +25,7 @@ import { parseImportRows } from "@/lib/onboarding/import";
 
 import { listRowNote } from "./codes.mjs";
 import { EXAMPLE_BATCH_ID, EXAMPLE_UPLOAD } from "./example-data.mjs";
-import { KIT, PATHS } from "./kit-config.mjs";
+import { KIT, PATHS, PLANNING } from "./kit-config.mjs";
 import {
   briefQuestion,
   buildManifest,
@@ -31,12 +34,17 @@ import {
   emailValues,
   fileRowRights,
   fillTemplate,
+  firstSubset,
+  leftOutNote,
   missingItems,
   missingItemsMarkdown,
+  questionChoices,
   questionId,
   questionsEmailList,
   reportWorkbook,
+  scopeNote,
   stableModelKeys,
+  targetDate,
   todoMarkdown,
   validateManifest,
   warningSummary,
@@ -101,8 +109,8 @@ describe("contract manifest (E4)", () => {
     expect(manifest.assets.find((a) => a.asset_code === "00112").exceptions[0]).toMatchObject({ status: "REVIEW_REQUIRED", safety_critical: false });
     // A blank tag answer is a new tag; only PC-07 ("No tag for now") gets none.
     expect(manifest.assets.filter((a) => !a.qr.create).map((a) => a.asset_code)).toEqual(["PC-07"]);
-    // The CALL SHEET's dates and time become the batch's measurements.
-    expect(manifest.batch.measurements).toEqual({ batch_complete_at: "2026-11-26", customer_wait_hours: 6, hands_on_minutes: 95 });
+    // The CALL SHEET's Day 0 and customer wait become the batch's measurements (kit 2.1: the rest come from the records).
+    expect(manifest.batch.measurements).toEqual({ batch_complete_at: "2026-11-26", customer_wait_hours: 6 });
   });
 
   it("links a manual file the customer sent from the maker's official copy unless hosting is chosen", () => {
@@ -185,6 +193,17 @@ describe("reports and the one request", () => {
     }
     expect(values).toContain("'=cmd|' /c calc'!A1");
     expect(values).toContain("'-12");
+    // E5B visual QA: every heading fits its column (bold Arial runs ~10% wider than the width unit), all in Arial.
+    wb.eachSheet((ws) => {
+      ws.getRow(1).eachCell((c, col) => expect(ws.getColumn(col).width, `${ws.name} ${c.value}`).toBeGreaterThanOrEqual(String(c.value).length * 1.1 + 1));
+      ws.eachRow((row) => row.eachCell((c) => expect(c.font?.name, `${ws.name}!${c.address}`).toBe("Arial")));
+    });
+    // The longest SUMMARY label and the longest status (capitals run wider) fit their columns too.
+    const longest = (ws, col) => Math.max(...ws.getColumn(col).values.filter((v) => typeof v === "string").map((v) => v.length));
+    for (const [tab, col, factor] of [["SUMMARY", 1, 1.25], ["ASSETS", 4, 1.25]]) {
+      const ws = wb.getWorksheet(tab);
+      expect(ws.getColumn(col).width, `${tab} column ${col}`).toBeGreaterThanOrEqual(longest(ws, col) * factor);
+    }
   });
 
   it("groups customer items only, by company, model and machine, and numbers them once, without workbook references", async () => {
@@ -228,34 +247,89 @@ describe("reports and the one request", () => {
     expect(codeSummary([])).toBe("");
   });
 
-  it("puts only machines with nothing outstanding into the preview email, and names the rest with the reason", async () => {
+  it("fills only what the workbook knows: the company, who to greet, and the counts", async () => {
     const { intake, result } = await exampleResult();
-    const v = emailValues(intake, result);
-    expect(v).toMatchObject({ company_name: "Northridge Rentals", approver_first_name: "Dana", contact_first_name: "Dana", approver_title: "Operations manager", asset_count: 42, live_count: 42, notification_email: "rentals@example.com" });
-    expect(v.included_codes_summary).toBe("E20-01, E20-02, DT-14, 00101–00111, 00113–00140");
-    expect(v.excluded_note).toBe(" Not included yet: E20-03, PC-07 (waiting on your answers); C301-1, C301-2, 00112 (we're still finishing them).");
-    expect(v.not_live_note).toBe("Not live yet: E20-03, C301-1, C301-2, PC-07, 00112. We'll add them as soon as they're ready.");
+    expect(emailValues(intake, result)).toEqual({ company_name: "Northridge Rentals", contact_first_name: "Dana", asset_count: 47, model_count: 4 });
   });
 
-  it("drafts the emails as plain text, ready to paste, with only the sender's placeholders left", () => {
+  it("drafts the questions email as plain text, ready to paste, each machine question with its choices", () => {
     const read = (file) => readFileSync(path.join(PATHS.exampleRun, file), "utf8");
-    const left = (file) => [...read(file).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
-    expect(read("questions-email.txt").startsWith("Subject: Northridge Rentals: 2 quick questions to finish your pages\n")).toBe(true);
-    for (const f of ["questions-email.txt", "email-3-preview-ready.txt", "email-4-live.txt"]) {
-      expect(read(f), f).not.toMatch(/\*\*|^> /m);
-      expect(read(f), f).not.toMatch(/\n{3,}/);
-    }
-    expect(left("questions-email.txt")).toEqual(["sender_name"]);
-    expect(left("email-3-preview-ready.txt")).toEqual(["content_version", "preview_link", "sender_name"]);
-    expect(left("email-4-live.txt")).toEqual(["sender_name", "tag_status"]);
-    const preview = read("email-3-preview-ready.txt");
-    expect(preview).toContain("Included: 42 machines (E20-01, E20-02, DT-14, 00101–00111, 00113–00140). Not included yet: E20-03, PC-07 (waiting on your answers); C301-1, C301-2, 00112 (we're still finishing them).");
-    expect(preview).toContain("I confirm, as Operations manager, that I have reviewed the content in this preview.");
-    // E5A: the customer approves in the app; a reply still works, recorded by Mulemark on their instruction.
-    expect(preview).toContain("Choose Approve on that page and type your name and title.");
-    expect(preview).toContain("Only an Administrator of your company can approve: if someone else approves, please forward this email to them.");
-    expect(preview).not.toMatch(/DRAFT/);
-    expect(read("email-4-live.txt")).toContain("Not live yet: E20-03, C301-1, C301-2, PC-07, 00112. We'll add them as soon as they're ready.");
+    const email = read("questions-email.txt");
+    expect(email.startsWith("Subject: Northridge Rentals: 2 quick questions to finish your pages\n")).toBe(true);
+    expect(email).not.toMatch(/\*\*|^> |(^|\s)_\S|\S_(\s|$)/m);
+    expect(email).not.toMatch(/\n{3,}/);
+    expect([...email.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1])).toEqual(["sender_name"]);
+    expect(email).toContain("What's its serial number or year? A photo of the model plate is enough. Or: leave it out for now.");
+    expect(email).toMatch(/We never guess manuals, fuel or fitted equipment\./);
+    // Kit 2.1: the preview and go-live emails come from launch and release, from what the version includes.
+    for (const retired of ["email-3-preview-ready.txt", "email-4-live.txt", "tag-order.xlsx"]) expect(() => read(retired), retired).toThrow(/ENOENT/);
+  });
+
+  it("offers each question's choices: a company fact is supplied; a safety fact or identity, or the machine is left out", () => {
+    expect(questionChoices({ level: "company", key: "approver.name", code: "approver-missing" })).toBe("supply");
+    expect(questionChoices({ level: "file", key: "file.audience", code: "file-audience" })).toBe("supply");
+    expect(questionChoices({ level: "asset", key: "asset.photo_permission", code: "photo-permission" })).toBe("supply-skip-or-leave-out");
+    expect(questionChoices({ level: "asset", key: "asset.unit_support", code: "unit-support-invalid" })).toBe("supply-skip-or-leave-out");
+    for (const key of ["model.manual", "model.manual_depends", "model.instructions", "model.fuel", "asset.fitted", "asset.differences"])
+      expect(questionChoices({ level: "model", key, code: "photo-permission" }), key).toBe("supply-or-leave-out");
+    expect(questionChoices({ level: "asset", key: "asset.serial", code: "serial-needed" })).toBe("supply-or-leave-out");
+  });
+
+  it("sets Day 0's target three working days later in Pacific Time, skipping weekends", () => {
+    // Wednesday 2026-12-09 → Monday 2026-12-14; a Friday → the next Wednesday; a Saturday counts from that Saturday.
+    expect(targetDate("2026-12-09")).toEqual({ iso: "2026-12-14", words: "Monday, December 14" });
+    expect(targetDate("2026-12-11")).toEqual({ iso: "2026-12-16", words: "Wednesday, December 16" });
+    expect(targetDate("2026-12-12")).toEqual({ iso: "2026-12-16", words: "Wednesday, December 16" });
+    // 7:30 pm Thursday in Vancouver is already Friday in UTC: Day 0 is Thursday, Pacific Time.
+    expect(targetDate("2026-12-11T03:30:00.000Z").iso).toBe("2026-12-15");
+  });
+
+  it("proposes a first subset only when the model groups don't fit the build days: the groups with the most machines", () => {
+    const group = (name, machines, needsManual) => ({ name, assets: Array.from({ length: machines }, (_, i) => ({ code: `${name}-${i}` })), reasons: needsManual ? [{ code: "manual-search" }] : [] });
+    // 250 machines in 10 models with manuals: 10 page checks fit easily.
+    const reuse = firstSubset({ models: Array.from({ length: 10 }, (_, i) => group(`M${i}`, 25, false)) });
+    expect(reuse).toMatchObject({ fits: true, subset: [], subset_machines: 250, total_machines: 250, estimate_minutes: 10 * PLANNING.groupCheckMinutes });
+    expect(scopeNote(reuse)).toBe("");
+    // 250 machines in 100 models, none with a manual yet: (8 + 45) min × 100 doesn't fit 2 × 360 min.
+    const variety = firstSubset({ models: Array.from({ length: 100 }, (_, i) => group(`V${String(i).padStart(3, "0")}`, i < 50 ? 4 : 1, true)) });
+    const perGroup = PLANNING.groupCheckMinutes + PLANNING.manualSearchMinutes;
+    expect(variety.fits).toBe(false);
+    expect(variety.estimate_minutes).toBe(100 * perGroup);
+    expect(variety.capacity_minutes).toBe(PLANNING.workdayMinutes * PLANNING.buildDays);
+    expect(variety.subset).toHaveLength(Math.floor(variety.capacity_minutes / perGroup));
+    expect(variety.subset.every((g) => g.machines === 4)).toBe(true);
+    expect(variety.subset_machines).toBe(4 * variety.subset.length);
+    expect(scopeNote(variety)).toBe(`To keep to that date, we suggest a first preview of the ${variety.subset.length} models with the most machines (${variety.subset_machines} of your 250 machines), with the rest in a second preview. Prefer to wait for everything? Just say so.`);
+  });
+
+  it("leaves a machine the customer chose to wait on out of the import, the manifest, the questions and the counts (E5B)", () => {
+    const leave = { "asset.scope": "Leave out for now" };
+    const intake = intakeOf({
+      company: GOOD_COMPANY,
+      people: GOOD_PEOPLE,
+      models: [GOOD_MODEL, { ...GOOD_MODEL, "model.name": "Wacker BS50", "model.make": "Wacker", "model.model": "BS50" }],
+      assets: [GOOD_ASSET, { ...GOOD_ASSET, "asset.code": "PC-07", "asset.model": "Not sure", ...leave }, { ...GOOD_ASSET, "asset.code": "R-1", "asset.model": "Wacker BS50", ...leave }],
+    });
+    const result = assessIntake(intake, { prepared: PREPARED_CLEARED });
+    expect(parseImportRows(currentImportCsv(result)).rows.map((r) => r.assetCode)).toEqual(["00412"]);
+    const { manifest, excluded } = buildManifest(intake, result, { batchId: "x-batch-1" });
+    expect(manifest.assets.map((a) => a.asset_code)).toEqual(["00412"]);
+    expect(manifest.models.map((m) => m.manufacturer)).toEqual(["Big Tex"]);
+    expect(excluded.map((e) => [e.code, e.status])).toEqual([
+      ["PC-07", "LEFT_OUT"],
+      ["R-1", "LEFT_OUT"],
+    ]);
+    expect(missingItems(result, "customer")).toEqual([]);
+    expect(emailValues(intake, result)).toMatchObject({ asset_count: 1, model_count: 1 });
+    expect(leftOutNote(result)).toBe("As you asked, PC-07, R-1 are left out for now. Tell us when you'd like them added.");
+    const todo = todoMarkdown(intake, result, { batchId: "x-batch-1", checkedAt: "2026-12-09T17:00:00.000Z" });
+    expect(todo).toContain("**1 machine, 1 model (and 2 left out for now).**");
+    expect(todo).toContain("## Left out for now (2)");
+    expect(todo).toContain("- PC-07 (ASSETS row 7): 1 item to settle when it comes back (model-unknown)");
+    expect(firstSubset(result).total_machines).toBe(1);
+    const one = assessIntake(intakeOf({ company: GOOD_COMPANY, people: GOOD_PEOPLE, models: [GOOD_MODEL], assets: [GOOD_ASSET, { ...GOOD_ASSET, "asset.code": "00413", ...leave }] }), { prepared: PREPARED_CLEARED });
+    expect(leftOutNote(one)).toBe("As you asked, 00413 is left out for now. Tell us when you'd like it added.");
+    expect(leftOutNote(assessIntake(intakeOf({ company: GOOD_COMPANY, people: GOOD_PEOPLE, models: [GOOD_MODEL], assets: [GOOD_ASSET] })))).toBe("");
   });
 
   it("keeps the batch number in the manifest id, however long the company name", () => {
@@ -373,8 +447,8 @@ describe("one question per model group, in the customer's own rows (E4B)", () =>
       [
         "**Big Tex 35SA (3 machines)**",
         "",
-        "1. [Still open] Y-1: what do renters call it? For example, Dump trailer 14 ft.",
-        "2. [New] Z-1: for the tag, pick New tag, Already has a Mulemark tag or No tag for now.",
+        "1. [Still open] Y-1: what do renters call it? For example, Dump trailer 14 ft. Or: leave it out for now.",
+        "2. [New] Z-1: for the tag, pick New tag, Already has a Mulemark tag or No tag for now. Or: leave it out for now.",
         "",
         "Answered since our last email, thank you:",
         "",

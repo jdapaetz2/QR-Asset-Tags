@@ -1,6 +1,6 @@
 /**
- * Engineering Phase E3 — the two onboarding commands (kit 2.0). Everything they write lives in private storage,
- * outside Git: %USERPROFILE%\Mulemark-Customer-Intake\<company>\batch-<n>\.
+ * Engineering Phase E3 — the two onboarding commands (kit 2.1 since E5B). Everything they write lives in private
+ * storage, outside Git: %USERPROFILE%\Mulemark-Customer-Intake\<company>\batch-<n>\.
  *
  *   npm.cmd run onboard:start -- "Company Name" [--batch 2] [--sender "Your Name"]
  *     Creates the batch folder: setup-workbook.xlsx (company name filled in); inbox\ with its Company\, Photos\ and
@@ -14,11 +14,13 @@
  *     or the --list file, which must really be inside inbox\), and only while ASSETS is still empty, it fills MODELS
  *     and ASSETS from it, after saving
  *     setup-workbook.before-fill.xlsx; everything already typed is kept. Then it checks the last saved workbook and
- *     writes check\: to-do.md, the questions email (only while there's something to ask), the preview and go-live
- *     email drafts, the tag order (once), the import CSV and the manifest. A prepared.json in the batch folder marks
- *     models that already have an approved pack.
+ *     writes check\: to-do.md, the questions email (only while there's something to ask), the received email (Day 0:
+ *     nothing left to ask, with the target date and any first subset), the import CSV and the manifest. The preview
+ *     email comes from the batch tool's `launch`, the go-live email from `release` and the tag order from `tags`. A
+ *     prepared.json in the batch folder marks models that already have an approved pack.
  *
- * Both refuse any folder inside this repository. --root <folder> replaces the private root (for tests and QA).
+ * Both refuse any folder inside this repository, and each run adds one line to check\run-log.jsonl (machine time).
+ * --root <folder> replaces the private root (for tests and QA).
  */
 import { constants } from "node:fs";
 import { access, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -178,11 +180,48 @@ function args(argv) {
   return out;
 }
 
+/** The batch folder a start or check works on, when it can be named without throwing (for the run log). */
+async function batchDirOf(company, root, batch) {
+  try {
+    const base = companyDir(company, root);
+    const all = await batches(base);
+    const chosen = batch ? all.find((b) => b.n === Number(batch)) : all.at(-1);
+    return chosen ? path.join(base, chosen.name) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const a = args(rest);
   const company = a._.join(" ");
   const root = a.root ? path.resolve(a.root) : undefined;
+  // E5B: each start and check leaves one line in the batch's check\run-log.jsonl (machine time, exit code, counts).
+  const started = new Date();
+  const facts = {};
+  let failed = null;
+  try {
+    await runOnboard(command, a, company, root, facts);
+  } catch (error) {
+    failed = error;
+    process.exitCode = 1;
+  } finally {
+    if (command === "start" || command === "check") {
+      const dir = await batchDirOf(company, root, a.batch);
+      if (dir) {
+        const { appendRun } = await import("../../lib/run-log.mjs");
+        const { gitState } = await import("../../lib/onboarding-target.mjs");
+        const git = gitState(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".."));
+        const flags = Object.fromEntries(Object.entries(a).filter(([k]) => k !== "_" && k !== "sender"));
+        appendRun(dir, { tool: "onboard", command, target: null, flags, started_at: started, ended_at: new Date(), exit: process.exitCode ?? 0, commit: git.commit, clean: git.clean, facts });
+      }
+    }
+  }
+  if (failed) throw failed;
+}
+
+async function runOnboard(command, a, company, root, facts) {
   if (command === "start") {
     const { dir, warnings, sender } = await startBatch(company, { batch: a.batch, root, sender: a.sender });
     console.log(`Started ${company}: ${dir}`);
@@ -206,7 +245,8 @@ async function main() {
     for (const n of notes) console.log(n);
     const s = run.summary;
     const models = Object.values(s.models).reduce((x, y) => x + y, 0);
-    console.log(`${company}: ${s.total} machines, ${models} models; ${s.draftImportable} can be imported now as private drafts.`);
+    Object.assign(facts, { machines: s.total, models, left_out: s.leftOut ?? 0, customer_items: run.items.customer, mulemark_items: run.items.mulemark, warnings: run.items.warnings, questions_version: run.questions_email_version });
+    console.log(`${company}: ${s.total} machines, ${models} models${s.leftOut ? ` (${s.leftOut} left out for now, at their request)` : ""}; ${s.draftImportable} can be imported now as private drafts.`);
     console.log(`Ask the customer: ${run.items.customer} · Your work: ${run.items.mulemark} · Warnings: ${run.items.warnings} (${run.items.warning_kinds} kinds)${run.manifest.written && !run.manifest.valid ? " · MANIFEST INVALID (see run.json)" : ""}`);
     console.log(`Open ${path.join(dir, "check", "to-do.md")}`);
     if (run.manifest.written && !run.manifest.valid) process.exitCode = 1;

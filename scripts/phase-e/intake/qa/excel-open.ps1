@@ -11,10 +11,9 @@ $ErrorActionPreference = 'Stop'
 if ($PdfDir) { $PdfDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PdfDir) }
 # -File passes a list as one comma-joined string; split it (file names never contain commas here).
 $Workbook = @($Workbook | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-$excel = New-Object -ComObject Excel.Application
-$excel.Visible = $false
-$excel.DisplayAlerts = $false
-$excel.AutomationSecurity = 3   # msoAutomationSecurityForceDisable: never run macros
+. (Join-Path $PSScriptRoot 'office-session.ps1')   # E5B: only an Excel copy this check starts; never yours
+$session = Start-QaOffice -App Excel                 # hidden, no alerts, macros never run (this session only)
+$excel = $session.App
 try {
   foreach ($file in $Workbook) {
     $src = (Resolve-Path $file).Path
@@ -53,6 +52,5 @@ try {
     Remove-Item -LiteralPath $copy -Force
   }
 } finally {
-  $excel.Quit()
-  [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)
+  Stop-QaOffice $session
 }

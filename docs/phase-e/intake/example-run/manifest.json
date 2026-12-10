@@ -8,8 +8,7 @@
     "research_minutes_per_model_cap": 45,
     "measurements": {
       "batch_complete_at": "2026-11-26",
-      "customer_wait_hours": 6,
-      "hands_on_minutes": 95
+      "customer_wait_hours": 6
     }
   },
   "organization": {
@@ -17,12 +16,11 @@
     "fictional": true,
     "support": {
       "phone": "604-555-0142",
-      "email": "rentals@example.com",
-      "hours": "Mon–Fri 7 am–5 pm, Sat 8 am–noon"
+      "email": "rentals@example.com"
     },
     "notifications": {
       "return_mode": "daily_exceptions",
-      "address_role": "the notification email on the CALL SHEET"
+      "address_role": "set by the customer's Administrator in Settings › Notifications"
     },
     "policies": [
       {

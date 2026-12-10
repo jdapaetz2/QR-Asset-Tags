@@ -1,33 +1,38 @@
 {
   "kit": "Mulemark onboarding kit",
-  "workbook_version": "2.0",
-  "mapping_version": "1.1.0",
+  "workbook_version": "2.1",
+  "mapping_version": "1.2.0",
   "generated_by": "scripts/phase-e/intake/build.mjs",
   "files": [
     {
       "file": "customer/equipment-list-template.xlsx",
       "bytes": 6620,
-      "sha256": "894921542042982cb8088aa01ed5121b87b7290ac6c1b23b027d7653f909d7de"
+      "sha256": "74fe7645bf5ccc0129bd09a607a1f2efa1d6ee0b3d268eb12ccbe3da9abcd363"
+    },
+    {
+      "file": "customer/mulemark-photos-and-files.pdf",
+      "bytes": 66415,
+      "sha256": "ee88f253a1d49f8b3c06b30b6f0a4597cdf233b2db16e6c69f5ffa39213109ef"
+    },
+    {
+      "file": "customer/mulemark-staff-scan.pdf",
+      "bytes": 64891,
+      "sha256": "3f64605e2c11fb99eafaa8247c597d99b3412f10f0abd516bb7d8f08b6c269ee"
+    },
+    {
+      "file": "customer/mulemark-tag-install.pdf",
+      "bytes": 62076,
+      "sha256": "6f2bfdf75a33dec64f7c828027b889f17e33b1bc52c48ed193bb5ba57c6f55cd"
     },
     {
       "file": "customer/mulemark-what-to-expect.pdf",
-      "bytes": 83702,
-      "sha256": "95e5b18b6ae9e236927f2d5d179ab0ab56afd57fa66ecd743e234760e583a743"
+      "bytes": 83711,
+      "sha256": "15518d6162c0bb2cb1b4110d92f83353558a6bb21b2313a6bb37311a9c7e0471"
     },
     {
       "file": "example-run/current-import.csv",
       "bytes": 4215,
       "sha256": "4839a65056b9d1454a5d90294b114f59030d09eac314d14900d4f9c5917a7a49"
-    },
-    {
-      "file": "example-run/email-3-preview-ready.txt",
-      "bytes": 1851,
-      "sha256": "9b4f3e56afbc11273ac9bc7d755655a6915ad0ed237deebe1811d1c9d75a1599"
-    },
-    {
-      "file": "example-run/email-4-live.txt",
-      "bytes": 683,
-      "sha256": "8cd393cbcc26934223fadc2a1a9f680aba601481f19b2f44dc40dd8c618fcfcf"
     },
     {
       "file": "example-run/inputs/prepared.json",
@@ -41,133 +46,188 @@
     },
     {
       "file": "example-run/manifest.json",
-      "bytes": 44184,
-      "sha256": "9ff30cdbcd88c84ddc0c09f319ceb81fcfb3cd9d4f864e92aa6d05ba34f8519b"
+      "bytes": 44122,
+      "sha256": "0fe7a297255fb3eee8cb03addeeb6a7c1cba0549cb428961d4224965e2937a02"
     },
     {
       "file": "example-run/questions-email-v1.txt",
-      "bytes": 726,
-      "sha256": "f996934284d23cff5c1809597e323d956b1208291024eb99996bf7536e5f1695"
+      "bytes": 876,
+      "sha256": "c035ef05443f73317925a318fe4e1fa317e0def13f9d9d4f52bf703d776a04c5"
     },
     {
       "file": "example-run/questions-email-versions.json",
       "bytes": 770,
-      "sha256": "ee4c41f6f5e7d71b506d3c8f42240db61fc02bc54395669b99071d30d5ad0f74"
+      "sha256": "2f2088c03641b87e4b0c7990b09927893f0c3f3dc07cb1a7db9bc9fdf3e7f2e5"
     },
     {
       "file": "example-run/questions-email.txt",
-      "bytes": 726,
-      "sha256": "f996934284d23cff5c1809597e323d956b1208291024eb99996bf7536e5f1695"
+      "bytes": 876,
+      "sha256": "c035ef05443f73317925a318fe4e1fa317e0def13f9d9d4f52bf703d776a04c5"
     },
     {
       "file": "example-run/readiness.xlsx",
-      "bytes": 12775,
-      "sha256": "09a10f7576320e421bf1e65fe9a5e985b3a18ad268da97114dbd30f4771ddcca"
+      "bytes": 13072,
+      "sha256": "70f98b6f8252f68f81d2ba4e1df68fce13646a08140eea8cb3493bea73c41b95"
     },
     {
       "file": "example-run/run.json",
-      "bytes": 1353,
-      "sha256": "b5fe24a889a7265ef3bcd88821b072a755bc5f6e834b5ef9259aeab78bb5fc4f"
-    },
-    {
-      "file": "example-run/tag-order.xlsx",
-      "bytes": 8319,
-      "sha256": "421ddfc2a55bc313de6f60eb2d325f073c7be6f4dbeb756b9ffc0b57a7a8122f"
+      "bytes": 1669,
+      "sha256": "026a2a23501b071490315979d286dfd4cc822ef656c122c972ad0f6a70a2cac2"
     },
     {
       "file": "example-run/to-do.md",
-      "bytes": 9630,
-      "sha256": "d28cf4c5ccdf5d1bb91a55339652d5d2b8a645867d69b9202eb231255e510778"
+      "bytes": 9653,
+      "sha256": "5a46488e654e22104abd2f44a143d57a00f6c12b7764f4c2e9bf92fa0b8ffeea"
     },
     {
-      "file": "internal/EXAMPLE-setup-workbook-v2.0.xlsx",
-      "bytes": 70983,
-      "sha256": "f329a3bc8bcb14475fc190cb76985a46b735b1e89eeeb32442a39cced23faffe"
+      "file": "internal/EXAMPLE-setup-workbook-v2.1.xlsx",
+      "bytes": 71133,
+      "sha256": "6a6928d3d44f77108a74ed43004696c7641809083fd363f158084bce0f7e5ba5"
+    },
+    {
+      "file": "internal/baseline-queries.sql",
+      "bytes": 2049,
+      "sha256": "4a639dcba974f84a043f5177ecff688eceea17c70db4251eafc6b920aef010db"
     },
     {
       "file": "internal/emails/01-welcome.docx",
-      "bytes": 11198,
-      "sha256": "503abe90d7958eb5e10c422124315d10674b03e9851017788b1f6a700d9a0644"
+      "bytes": 11207,
+      "sha256": "234a532827621c953b20b4b211b3ad2895d4e05db7cc457b9a5708d4ecce9385"
     },
     {
       "file": "internal/emails/01-welcome.md",
-      "bytes": 1030,
-      "sha256": "5e0c827eb1810c36424f33e631e62a5f1a396e0468a2c8a6cdd761102d08a670"
+      "bytes": 1053,
+      "sha256": "a7a252315025ee6c4717507bb03b663cf8a24c8b7fdabf698ed19f996ca2ce84"
     },
     {
       "file": "internal/emails/02-questions.docx",
-      "bytes": 10923,
-      "sha256": "139614eaa93e0329f2ca3c646253729bf42e65cc6468bc4fd4532d947cd9cf5e"
+      "bytes": 11050,
+      "sha256": "e1892af83aa30207310761c1ebf3da8a8a2b87311dc0c1c2c9b73459598338a3"
     },
     {
       "file": "internal/emails/02-questions.md",
-      "bytes": 657,
-      "sha256": "1c041101f26f3cb0a895f5cda905c054643aeca80fd9ed9cd2daf6ec268aa481"
+      "bytes": 821,
+      "sha256": "5eb2639e38d496ee247323f2b236d1a48d49610acf7479f0fabf5eea0464fb08"
+    },
+    {
+      "file": "internal/emails/02-received.docx",
+      "bytes": 11079,
+      "sha256": "2a0f590f94edcf91ee1785b7ff073ab02fa9ed3484eb461524f03a011ad9b90a"
+    },
+    {
+      "file": "internal/emails/02-received.md",
+      "bytes": 821,
+      "sha256": "65893cbe91bbc0178985252993f8a021d0220d2fe8408d7cd8dbd3aa58e483c7"
     },
     {
       "file": "internal/emails/03-preview-ready.docx",
-      "bytes": 11718,
-      "sha256": "d5212565cf4977a3c178495cbfe003a5d394b7ec6ab4e6df23fa91a554b1f457"
+      "bytes": 11752,
+      "sha256": "9051eb5f54c88a4e5fbeace44b0c7a4ea0bdc4b65f22074a554973d734200146"
     },
     {
       "file": "internal/emails/03-preview-ready.md",
-      "bytes": 2184,
-      "sha256": "77f26eed9b8796054132d04316f0938dcd292072b377dbd4eefd308d1b84a97b"
+      "bytes": 2255,
+      "sha256": "2e8f0fe2f208bb1eb405a8c56f0cb2e1e587e0af178257793412f746674ff989"
     },
     {
       "file": "internal/emails/04-live.docx",
-      "bytes": 11075,
-      "sha256": "1a0e48044686cabdb7dfb7360c74a516af213bb704ef21166f44ee65c6d3648c"
+      "bytes": 11369,
+      "sha256": "28422da43c71db2d10efa946d5ceb68576b3f503dc411dd394248ea63d0668d5"
     },
     {
       "file": "internal/emails/04-live.md",
-      "bytes": 800,
-      "sha256": "c3770b125c3d03d4a5cd117123d0c29588abc3f30bffaa12cb70a4b9caee7ae8"
+      "bytes": 1265,
+      "sha256": "3cd89fae852138231136590e8dc1a0f953ce2e4c7accfecc174eb9229b6e96ef"
+    },
+    {
+      "file": "internal/emails/05-check-in.docx",
+      "bytes": 10974,
+      "sha256": "4ff778896c8116b146ef8fae4914f5cdeee16b38a39afe5f02bb99e82654370e"
+    },
+    {
+      "file": "internal/emails/05-check-in.md",
+      "bytes": 649,
+      "sha256": "57d07f57435456c5fa1acb4a34f7e12d2cbae408e7441c0242882d01e02d5416"
     },
     {
       "file": "internal/emails/PLACEHOLDERS.md",
-      "bytes": 1919,
-      "sha256": "6a8a062ae55fb0a4a674c79677af2c5155e3bd5cc4147e67829280bd2e75761a"
+      "bytes": 2924,
+      "sha256": "c6e3ff682986d7c66c2611dbb4b4d08bbe23298f4ca85bf227068a5374788ece"
     },
     {
-      "file": "internal/field-mapping-1.1.0.json",
-      "bytes": 37183,
-      "sha256": "b4974ba819657e2e4bc4462463bbfaf0f4ed9afa132990756b6f3772bc87103f"
+      "file": "internal/field-mapping-1.2.0.csv",
+      "bytes": 17016,
+      "sha256": "c09a5a3e73a3dacdda29f8f68337917458b6f97af640cea8b52b52eb30c56e16"
+    },
+    {
+      "file": "internal/field-mapping-1.2.0.json",
+      "bytes": 38843,
+      "sha256": "bfc49807939617c0d49c4c7b7368f63bba55a76fb9a5db6796483aa97b75c4f8"
     },
     {
       "file": "internal/intake.schema.json",
-      "bytes": 18964,
-      "sha256": "a37031bbbcafdc76d5e29b1ee487c4eccbee46ed8f89ece5ec5a974e8a28fa1f"
+      "bytes": 18410,
+      "sha256": "6e32badaebc53089d386c8fd4534560ffad17b7969ec1417a2d19c6267dd71ee"
     },
     {
-      "file": "internal/mulemark-setup-workbook-v2.0.xlsx",
-      "bytes": 67823,
-      "sha256": "c5116fd423408583048b5850b8143b22ffe496dc92c63671484801129f9e9095"
+      "file": "internal/mulemark-photos-and-files.docx",
+      "bytes": 55886,
+      "sha256": "b7b519b77d8de3895c2f5bba8b98b644f78cf57c205232900791f1dbdfcebe36"
+    },
+    {
+      "file": "internal/mulemark-setup-workbook-v2.1.xlsx",
+      "bytes": 67999,
+      "sha256": "480cc142d475cc443515e4c6ef88d0a2138b8f677598a0c704262d1912be458e"
+    },
+    {
+      "file": "internal/mulemark-staff-scan.docx",
+      "bytes": 44861,
+      "sha256": "65862858cd03a965d48830b7095cb431716328072223570e8e90e8cb3607dff4"
+    },
+    {
+      "file": "internal/mulemark-tag-install.docx",
+      "bytes": 39156,
+      "sha256": "98a202529fbb03f18d048539e6deee1aafdebaa68e503c0225d313988e893a44"
     },
     {
       "file": "internal/mulemark-what-to-expect.docx",
-      "bytes": 56386,
-      "sha256": "86c0346f13dbd666662dfcbea5de223f6798c3ac959e8a0e3a10da4dabd17573"
+      "bytes": 56387,
+      "sha256": "618a49ecd9ac8456beac0217b72e5909cf7cd136bd480c15626de2bcb05fc28e"
+    },
+    {
+      "file": "internal/pilot-baseline-v2.1.xlsx",
+      "bytes": 7473,
+      "sha256": "87ddfc57a55a11e0dc545cb06e4c742cb7ce7d2f8d2ca43e08d4dc5f2da25fdb"
+    },
+    {
+      "file": "internal/pilot-verification-v2.1.xlsx",
+      "bytes": 7983,
+      "sha256": "c80cc340506d47c66ea167ae6f9551aa831bb784d82e99cc5ba9b86a055b232f"
+    },
+    {
+      "file": "internal/pilot-verification.csv",
+      "bytes": 1406,
+      "sha256": "56b89e8514dcd6af206d6b0c4fc5ee521c5b683cd0fcd506fa778847064849ad"
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.docx",
-      "bytes": 17394,
-      "sha256": "85b5d5736569dfdc6ad97d10ed37fb56347fe1a21986fb3b7062556feaf6c726"
+      "bytes": 18509,
+      "sha256": "2747ce3e6431af6bcab45a418d2d66a921eb03c734a10244ff6f91e45fe8d07a"
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.pdf",
-      "bytes": 55481,
-      "sha256": "6d38bf3702ce0a094dcb00298ab5a8ddda2c4dab9c3465e3751f33b89d3b5499"
+      "bytes": 69263,
+      "sha256": "ea1719e76f12df8cd2166c8290f15c4684d8aaaa4d4b5892ec706270262e7550"
     },
     {
-      "file": "internal/tag-production-handoff-v2.0.xlsx",
-      "bytes": 8195,
-      "sha256": "5fcdd0230310ea1ca45ac0d197cef809e964e38fae335bca42f2cd3a2e88f742"
+      "file": "internal/tag-order-v2.1.xlsx",
+      "bytes": 8178,
+      "sha256": "3338c668515d07e579fd5671630d80a33211a9c8c9a46660851a4951a980877a"
     },
     {
-      "file": "internal/tag-production-handoff.csv",
-      "bytes": 340,
-      "sha256": "661789320526cdd4829c1bdbdb0c307b131349868fdadba624969c3040ab12e6"
+      "file": "internal/tag-order.csv",
+      "bytes": 208,
+      "sha256": "ca3f66054ca1b3859025de26c2549786dfa23a3d3aa9a6130c3ddc55449117d6"
     }
   ]
 }

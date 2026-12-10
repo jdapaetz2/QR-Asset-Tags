@@ -439,6 +439,41 @@ describe("a synthetic launch, from held drafts to tag files", () => {
     expect(after).toEqual(before);
   });
 
+  it("E5B: the same plan applies again once its launch is live, and adds nothing renters see to a released machine", async () => {
+    const v4 = await latest(org);
+    const target = (await items(v4.id)).find((i) => i.release_status === "released" && i.snapshot.cover.kind === "stored")!;
+    expect(target, "a released machine with a stored photo").toBeTruthy();
+    // As if an earlier apply had failed on them: its photo and a public manual link are still owed in the ledger.
+    const batch = (await client.query<{ id: string }>("select id from public.onboarding_batches where organization_id = $1 and status = 'applied' order by version desc limit 1", [org])).rows[0];
+    const doc = (
+      await client.query<{ item_key: string; target_id: string }>(
+        "select item_key, target_id from public.onboarding_batch_items where batch_id = $1 and kind = 'document' and desired->>'asset_id' = $2 and desired->>'visibility' = 'public' limit 1",
+        [batch.id, target.asset_id]
+      )
+    ).rows[0];
+    await client.query("update public.assets set cover_image_url = null where id = $1", [target.asset_id]);
+    await client.query("update public.onboarding_batch_items set status = 'pending' where batch_id = $1 and kind = 'cover' and target_id = $2", [batch.id, target.asset_id]);
+    if (doc) {
+      await client.query("delete from public.documents where id = $1", [doc.target_id]);
+      await client.query("update public.onboarding_batch_items set status = 'pending' where batch_id = $1 and item_key = $2", [batch.id, doc.item_key]);
+    }
+
+    const again = await onboard(["apply", company, `--root=${ROOT}`, `--approved-plan=${planFile(batchDir)}`]);
+    expect(again.status, again.out).toBe(0);
+    expect(again.out).toMatch(/\d+ machines are live since this plan's launch/);
+    expect(await count(client, "select count(*)::int as n from public.assets where id = $1 and cover_image_url is null", [target.asset_id])).toBe(1);
+    const skipped = await client.query<{ kind: string; last_error: string }>(
+      "select kind, last_error from public.onboarding_batch_items where batch_id = $1 and status = 'skipped' and (target_id = $2 or desired->>'asset_id' = $2::text)",
+      [batch.id, target.asset_id]
+    );
+    expect(skipped.rows.map((r) => r.kind).sort()).toEqual(doc ? ["cover", "document"] : ["cover"]);
+    for (const r of skipped.rows) expect(r.last_error).toMatch(/is live since its launch/);
+    if (doc) expect(await count(client, "select count(*)::int as n from public.documents where id = $1", [doc.target_id])).toBe(0);
+    // The report's machine checks pass the released machines as live (public, with their codes).
+    const report = await onboard(["report", company, `--root=${ROOT}`]);
+    expect(report.status, report.out).toBe(0);
+  });
+
   it("once live, a machine follows the normal rules; a machine made in the dashboard was never held", async () => {
     const v4 = await latest(org);
     const live = (await items(v4.id)).find((i) => i.release_status === "released")!;

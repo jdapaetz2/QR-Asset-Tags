@@ -14,10 +14,9 @@ $ErrorActionPreference = 'Stop'
 $Docs = @($Docs | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false
-$word.DisplayAlerts = 0
-$word.AutomationSecurity = 3
+. (Join-Path $PSScriptRoot 'office-session.ps1')   # E5B: only a Word copy this check starts; never yours
+$session = Start-QaOffice -App Word                  # hidden, no alerts, macros never run (this session only)
+$word = $session.App
 try {
   foreach ($file in $Docs) {
     $src = (Resolve-Path $file).Path
@@ -25,6 +24,8 @@ try {
     $copy = Join-Path $env:TEMP ("e3-render-" + [IO.Path]::GetFileName($src))
     Copy-Item -LiteralPath $src -Destination $copy -Force
     $doc = $word.Documents.Open($copy, $false, $true, $false)
+    # These are Word's screen pictures of each page. In a document longer than two pages, page 1's footer can show the
+    # page count from Word's first layout pass ("1 / 2" of 3); Word's own PDF export and print show the right count.
     $win = $doc.ActiveWindow
     $win.View.Type = 3   # wdPrintView
     $pane = $win.Panes.Item(1)
@@ -49,6 +50,5 @@ try {
     Remove-Item -LiteralPath $copy -Force
   }
 } finally {
-  $word.Quit()
-  [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+  Stop-QaOffice $session
 }

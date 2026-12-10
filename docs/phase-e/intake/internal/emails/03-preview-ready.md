@@ -1,6 +1,6 @@
 # Preview email (with the approval wording)
 
-**When:** When a launch version is ready for the customer. The launch command writes it as check\email-03-v<k>.txt with the version, the machines and the link filled in (onboard:check's email-3-preview-ready.txt is an early draft). The customer approves in the app. If they reply "Approved" instead, record it in the owner console as approved on their instruction.
+**When:** When a launch version is ready for the customer. The launch command writes it as check\email-03-v<k>.txt with the version, the machines and the link filled in. The customer approves in the app. If they reply "Approved" instead, record it in the owner console as approved on their instruction.
 
 **Subject:** Your Mulemark pages are ready to check
 
@@ -20,6 +20,8 @@ Please check them on your phone. Machines of the same model share the same page 
 - Your rules
 
 Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply "Approved", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.
+
+While you're signed in, please open Settings › Notifications and set where renter reports are emailed. Only an Administrator can.
 
 Approving confirms this:
 

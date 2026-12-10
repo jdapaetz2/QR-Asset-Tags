@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { assetIdFor, pageIdFor, uuidV5 } from "@/lib/onboarding/batch/ids";
 import { buildPlan, pageTemplateForCategory, type ContractManifest, type PlanInputs } from "@/lib/onboarding/batch/plan";
+import { machineChecks } from "@/lib/onboarding/batch/report";
 import type { OrgSnapshot, SnapshotAsset } from "@/lib/onboarding/batch/snapshot";
 import { IMPORT_COLUMNS } from "@/lib/onboarding/import";
 import { planHash } from "@/scripts/lib/content-library.mjs";
@@ -245,6 +246,65 @@ describe("buildPlan — machines that are already live (E5A)", () => {
     const a = plan.assets.find((x) => x.code === "00101")!;
     expect(a.updates).toEqual({});
     expect(a.reasons.find((r) => r.code === "update-live")).toMatchObject({ severity: "warning", who: "operator" });
+  });
+});
+
+describe("a first subset goes live, then the rest of the batch is applied (E5B)", () => {
+  // Every machine drafted and held, as the approved plan's first apply leaves them; then 00101's launch releases it.
+  const drafts: SnapshotAsset[] = ["00101", "00102", "EX-1"].map((code) => ({
+    id: assetIdFor(ORG, code),
+    asset_code: code,
+    asset_name: code,
+    make: null,
+    model: null,
+    category: code === "EX-1" ? "Compact excavator" : "Utility trailer",
+    public_status: "private",
+    archived_at: null,
+    cover_image_url: null,
+    serial_number: null,
+    year: null,
+    updated_at: "2026-12-09T00:00:00Z",
+  }));
+  const pages = drafts.map((a) => ({ id: pageIdFor(ORG, a.asset_code), asset_id: a.id, updated_at: "2026-12-09T00:00:00Z" }));
+  const drafted = snapshot({ assets: drafts, heldAssetIds: drafts.map((a) => a.id), pages, categories: ["Utility trailer", "Compact excavator"] });
+  const approved = buildPlan(inputs({ snapshot: drafted }));
+  const sha = planHash(approved);
+  const id101 = assetIdFor(ORG, "00101");
+  const releasedBy = (plan: string): OrgSnapshot =>
+    snapshot({
+      ...drafted,
+      assets: drafts.map((a) => (a.id === id101 ? { ...a, public_status: "public" } : a)),
+      heldAssetIds: drafts.filter((a) => a.id !== id101).map((a) => a.id),
+      qrAssetIds: [id101],
+      releasedBy: { [id101]: plan },
+    });
+
+  it("applying the approved plan again computes the same plan: its own launch released 00101", () => {
+    expect(approved.tags).toMatchObject({ requested: 2, covered: 0 });
+    expect(planHash(buildPlan(inputs({ snapshot: releasedBy(sha), asOfPlan: sha })))).toBe(sha);
+  });
+
+  it("a new plan, or a launch of another plan, sees 00101 as live (no photo, no new tag, staff-only manual)", () => {
+    for (const plan of [buildPlan(inputs({ snapshot: releasedBy(sha) })), buildPlan(inputs({ snapshot: releasedBy(SHA(7)), asOfPlan: sha }))]) {
+      expect(planHash(plan)).not.toBe(sha);
+      const a = plan.assets.find((x) => x.code === "00101")!;
+      expect(a.reasons.map((r) => r.code)).toContain("machine-live");
+      expect(a.tag).toEqual({ kind: "none" });
+      for (const d of plan.documents.filter((x) => x.asset_id === id101)) expect(d.visibility).toBe("private");
+    }
+  });
+
+  it("the machine checks pass a released machine as live and still flag a draft made public outside a launch", () => {
+    const done = new Map(approved.assets.map((a) => [a.item_key, { item_key: a.item_key, kind: "asset", status: "done", last_error: null, result: {} }]));
+    const checks = machineChecks(approved, releasedBy(sha), done);
+    const of = (code: string) => checks.filter((c) => c.code === code);
+    expect(of("00101").every((c) => c.ok), JSON.stringify(of("00101"))).toBe(true);
+    expect(of("00101").map((c) => c.check)).toContain("released by a launch version (live)");
+    expect(of("00101").map((c) => c.check)).not.toContain("no tag code created (released in E5A)");
+    expect(of("00102").find((c) => c.check === "machine is a private draft")?.ok).toBe(true);
+    // Public without a launch releasing it (no released hold): still a failed check.
+    const published = snapshot({ ...drafted, assets: drafts.map((a) => (a.asset_code === "00102" ? { ...a, public_status: "public" } : a)) });
+    expect(machineChecks(approved, published, done).find((c) => c.code === "00102" && c.check === "machine is a private draft")?.ok).toBe(false);
   });
 });
 

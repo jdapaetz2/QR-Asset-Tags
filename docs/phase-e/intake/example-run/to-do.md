@@ -1,7 +1,7 @@
 # To do: Northridge Rentals
 
-Batch `northridge-example-1` · checked 2026-11-24 · setup workbook 2.0 · field mapping 1.1.0
-Source: `EXAMPLE-setup-workbook-v2.0.xlsx` (SHA-256 `f329a3bc8bcb1447…`) · inbox 19 files checked
+Batch `northridge-example-1` · checked 2026-12-09 · setup workbook 2.1 · field mapping 1.2.0
+Source: `EXAMPLE-setup-workbook-v2.1.xlsx` (SHA-256 `6a6928d3d44f7710…`) · inbox 19 files checked
 
 **47 machines, 4 models.** To ask the customer: 2 items. Your work: 6 items. Ready for the preview: 42 machines. 47 can be imported now as private drafts.
 
@@ -42,10 +42,10 @@ Ask on the call. Anything still open afterwards is in `questions-email.txt`, the
 
 ## Details
 
-| | READY | READY_WITH_WARNINGS | CUSTOMER_INPUT_REQUIRED | MULEMARK_REVIEW |
-|---|---|---|---|---|
-| Machines | 0 | 42 | 2 | 3 |
-| Models | 0 | 3 | 0 | 1 |
+| | READY | READY_WITH_WARNINGS | CUSTOMER_INPUT_REQUIRED | MULEMARK_REVIEW | LEFT_OUT |
+|---|---|---|---|---|---|
+| Machines | 0 | 42 | 2 | 3 | 0 |
+| Models | 0 | 3 | 0 | 1 | 0 |
 
 ### Company and people: READY
 

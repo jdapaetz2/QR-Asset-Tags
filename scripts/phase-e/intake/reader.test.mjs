@@ -6,6 +6,8 @@
  * E4B: a CSV over 10 MB is refused before decoding; hidden sheets are never read silently (the first visible sheet is,
  * hidden ones are named, none visible is refused); hidden rows and columns are read and named; the fill records each
  * machine's row in their list.
+ * E5B (kit 2.1, mapping 1.2.0): a kit 2.0 workbook still reads; its retired CALL SHEET answers (support hours, the
+ * batch's later dates and minutes) are ignored, since the app's records and the time log hold those now.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,7 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import { listRowOf } from "./codes.mjs";
 import { CSV_MAX_BYTES, decodeCsv } from "./csv.mjs";
 import { EXAMPLE } from "./example-data.mjs";
-import { ASSET_COLUMNS, COMPANY_SECTIONS, LAYOUT, TABS } from "./field-mapping.mjs";
+import { ASSET_COLUMNS, COMPANY_SECTIONS, LAYOUT, RETIRED_KEYS, TABS } from "./field-mapping.mjs";
 import { KIT, PATHS, REPO } from "./kit-config.mjs";
 import { prefillFromFleet } from "./prefill.mjs";
 import { readFleetExport, readWorkbook, sensitiveKind } from "./read.mjs";
@@ -41,6 +43,8 @@ async function listXlsx(sheets) {
 }
 
 const EXAMPLE_FILE = readFileSync(path.join(PATHS.internal, `EXAMPLE-setup-workbook-v${KIT.workbookVersion}.xlsx`));
+/** Kit 2.0's completed example, as committed at cc63620: the reader must keep reading workbooks already sent out. */
+const EXAMPLE_V20 = readFileSync(path.join(REPO, "scripts", "phase-e", "intake", "fixtures", "EXAMPLE-setup-workbook-v2.0.xlsx"));
 /** The CALL SHEET row holding a field's answer (column C), found by its label in column B. */
 const callRow = (ws, key) => {
   const label = COMPANY_SECTIONS.flatMap((s) => s.fields).find((f) => f.key === key).label;
@@ -68,8 +72,9 @@ describe("reading the completed example", () => {
     expect(intake.assets.find((a) => a.values["asset.code"] === "DT-14").values["asset.name"]).toBe(`Dump trailer 7' x 14' "HD", 14LP`);
     expect(intake.people.find((p) => p.values["people.email"] === "jo@example.com").values["people.name"]).toBe("J. O'Neil-Baptiste");
     expect(intake.company.values["company.logo_file"]).toBe("northridge logo.png");
-    // The CALL SHEET's dates come back as YYYY-MM-DD, with no "check this date" issue; blank tags stay blank (New tag).
-    expect(intake.company.values).toMatchObject({ "batch.complete_on": "2026-11-26", "batch.hands_on_minutes": "95", "batch.customer_wait_hours": "6", "batch.preview_sent_on": null });
+    // The CALL SHEET's Day 0 comes back as YYYY-MM-DD, with no "check this date" issue; blank tags stay blank (New tag).
+    expect(intake.company.values).toMatchObject({ "batch.complete_on": "2026-11-26", "batch.customer_wait_hours": "6" });
+    for (const key of Object.keys(RETIRED_KEYS)) expect(key in intake.company.values, key).toBe(false);
     expect(intake.assets.filter((a) => a.values["asset.tag"]).map((a) => a.values["asset.tag"])).toEqual(["No tag for now"]);
     expect(intake.issues).toEqual([]);
   });
@@ -77,8 +82,8 @@ describe("reading the completed example", () => {
   it("reads a date typed into a CALL SHEET date cell, and still flags a date typed anywhere else", async () => {
     const edited = await editWorkbook(await buildIntakeWorkbook({ variant: "blank" }), (wb) => {
       const call = wb.getWorksheet(TABS.company);
-      call.getCell(callRow(call, "batch.preview_sent_on"), 3).value = new Date("2026-12-01T00:00:00Z");
-      call.getCell(callRow(call, "batch.hands_on_minutes"), 3).value = 125;
+      call.getCell(callRow(call, "batch.complete_on"), 3).value = new Date("2026-12-01T00:00:00Z");
+      call.getCell(callRow(call, "batch.customer_wait_hours"), 3).value = 12.5;
       // A cell pasted from another workbook keeps its date format, so Excel stores a real date there.
       const assets = wb.getWorksheet(TABS.assets);
       assets.getCell(6, col("asset.code")).value = "D-1";
@@ -87,9 +92,26 @@ describe("reading the completed example", () => {
       pasted.numFmt = "yyyy-mm-dd";
     });
     const intake = await readWorkbook(edited);
-    expect(intake.company.values["batch.preview_sent_on"]).toBe("2026-12-01");
-    expect(intake.company.values["batch.hands_on_minutes"]).toBe("125");
+    expect(intake.company.values["batch.complete_on"]).toBe("2026-12-01");
+    expect(intake.company.values["batch.customer_wait_hours"]).toBe("12.5");
     expect(intake.issues.map((i) => `${i.key}:${i.kind}`)).toEqual(["asset.name:date"]);
+  });
+
+  it("still reads a kit 2.0 workbook: the same machines, people and answers, with the retired answers ignored", async () => {
+    const old = await readWorkbook(EXAMPLE_V20);
+    const now = await readWorkbook(EXAMPLE_FILE);
+    expect(old.meta.workbook_version).toBe("2.0");
+    // 2.1 adds This batch on ASSETS (blank in the example: every machine is in): a 2.0 workbook simply has no answer.
+    const withoutScope = ({ "asset.scope": scope, ...rest }) => (expect(scope ?? null).toBeNull(), rest);
+    expect(old.assets.map((a) => a.values)).toEqual(now.assets.map((a) => withoutScope(a.values)));
+    expect(old.models.map((m) => m.values)).toEqual(now.models.map((m) => m.values));
+    expect(old.people.map((p) => p.values)).toEqual(now.people.map((p) => p.values));
+    for (const key of Object.keys(RETIRED_KEYS)) expect(key in old.company.values, key).toBe(false);
+    // Every answer both versions ask reads the same; 2.1 adds only who puts the tags on.
+    const shared = Object.keys(now.company.values).filter((k) => k !== "tags.installer");
+    expect(Object.fromEntries(shared.map((k) => [k, old.company.values[k] ?? null]))).toEqual(Object.fromEntries(shared.map((k) => [k, now.company.values[k] ?? null])));
+    // The only note is the version: a warning for Mulemark, never a blocker.
+    expect(old.issues).toEqual([{ kind: "version", detail: "Workbook version 2.0; this reader expects 2.1. Labels were matched by name." }]);
   });
 
   it("produces the normalized shape published as intake.schema.json", async () => {

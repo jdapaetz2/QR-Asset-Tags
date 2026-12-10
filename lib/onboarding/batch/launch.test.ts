@@ -76,7 +76,7 @@ const REVIEWED: [string, LedgerItem] = done("model:bigtex.35sa", { review: { rev
 
 function version(
   p: BatchPlan,
-  opts: { ledger?: [string, LedgerItem][]; checks?: MachineCheck[]; held?: string[]; existing?: string[]; exclude?: string[]; order?: TagOrder; names?: [string, string][] } = {}
+  opts: { ledger?: [string, LedgerItem][]; checks?: MachineCheck[]; held?: string[]; existing?: string[]; exclude?: string[]; order?: TagOrder; names?: [string, string][]; leftOut?: string[] } = {}
 ): LaunchVersionDraft {
   const ids = p.assets.map((a) => a.target_id);
   return buildLaunchVersion({
@@ -88,6 +88,7 @@ function version(
     exclude: opts.exclude ?? [],
     tagOrder: opts.order ?? ORDER,
     ...(opts.names ? { names: new Map(opts.names) } : {}),
+    ...(opts.leftOut ? { leftOut: opts.leftOut } : {}),
   });
 }
 
@@ -165,6 +166,18 @@ describe("buildLaunchVersion", () => {
   it("a customer blocker on the model group holds every machine of it", () => {
     const p = plan([asset("00101")], [model("bigtex.35sa", { reasons: [reason({ level: "model", severity: "blocker", who: "customer", message: "Send the manual." })] })]);
     expect(version(p).excluded).toEqual([{ code: "00101", reason: "waiting", why: "Send the manual." }]);
+  });
+
+  it("names the machines the customer chose to leave out for now (never drafted) as left out at their request (E5B)", () => {
+    const draft = version(plan([asset("00101")]), { leftOut: ["PC-07", "R-1", "PC-07"] });
+    expect(draft.items.map((i) => i.code)).toEqual(["00101"]);
+    expect(draft.excluded).toEqual([
+      { code: "PC-07", reason: "requested", why: "left out for now at the customer's request (not drafted)" },
+      { code: "R-1", reason: "requested", why: "left out for now at the customer's request (not drafted)" },
+    ]);
+    expect(draft.excluded_note).toBe(" Not included yet: PC-07, R-1 (left out at your request).");
+    // A code the plan has is the plan's to decide: never listed twice.
+    expect(version(plan([asset("00101")]), { leftOut: ["00101"] }).excluded).toEqual([]);
   });
 
   it("refuses an --exclude code that is not in the batch", () => {

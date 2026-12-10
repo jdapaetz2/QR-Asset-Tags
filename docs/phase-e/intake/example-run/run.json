@@ -1,15 +1,15 @@
 {
   "tool": "onboard:check",
-  "kit": "2.0",
-  "mapping_version": "1.1.0",
-  "workbook_version": "2.0",
+  "kit": "2.1",
+  "mapping_version": "1.2.0",
+  "workbook_version": "2.1",
   "source": {
     "kind": "xlsx",
-    "file": "EXAMPLE-setup-workbook-v2.0.xlsx",
-    "sha256": "f329a3bc8bcb14475fc190cb76985a46b735b1e89eeeb32442a39cced23faffe"
+    "file": "EXAMPLE-setup-workbook-v2.1.xlsx",
+    "sha256": "6a6928d3d44f77108a74ed43004696c7641809083fd363f158084bce0f7e5ba5"
   },
   "batch_id": "northridge-example-1",
-  "checked_at": "2026-11-24",
+  "checked_at": "2026-12-09",
   "inbox": {
     "checked": true,
     "files": 19
@@ -24,16 +24,20 @@
       "READY": 0,
       "READY_WITH_WARNINGS": 42,
       "CUSTOMER_INPUT_REQUIRED": 2,
-      "MULEMARK_REVIEW": 3
+      "MULEMARK_REVIEW": 3,
+      "LEFT_OUT": 0
     },
     "models": {
       "READY": 0,
       "READY_WITH_WARNINGS": 3,
       "CUSTOMER_INPUT_REQUIRED": 0,
-      "MULEMARK_REVIEW": 1
+      "MULEMARK_REVIEW": 1,
+      "LEFT_OUT": 0
     },
     "draftImportable": 47,
-    "total": 47
+    "total": 47,
+    "leftOut": 0,
+    "inBatch": 47
   },
   "items": {
     "customer": 2,
@@ -43,6 +47,17 @@
   },
   "questions_email": "questions-email.txt",
   "questions_email_version": 1,
+  "received_email": null,
+  "target_date": null,
+  "first_subset": {
+    "fits": true,
+    "estimate_minutes": 77,
+    "capacity_minutes": 720,
+    "subset": [],
+    "subset_machines": 46,
+    "total_machines": 46
+  },
+  "left_out": [],
   "questions": [
     {
       "id": "Q-161098",

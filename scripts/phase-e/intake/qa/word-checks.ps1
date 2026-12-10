@@ -14,10 +14,9 @@ $ErrorActionPreference = 'Stop'
 $Docs = @($Docs | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $allowed = @($Allow -split ',' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false
-$word.DisplayAlerts = 0          # wdAlertsNone
-$word.AutomationSecurity = 3     # never run macros
+. (Join-Path $PSScriptRoot 'office-session.ps1')   # E5B: only a Word copy this check starts; never yours
+$session = Start-QaOffice -App Word                  # hidden, no alerts, macros never run (this session only)
+$word = $session.App
 try {
   foreach ($file in $Docs) {
     $src = (Resolve-Path $file).Path
@@ -42,6 +41,5 @@ try {
     Remove-Item -LiteralPath $copy -Force
   }
 } finally {
-  $word.Quit()
-  [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+  Stop-QaOffice $session
 }

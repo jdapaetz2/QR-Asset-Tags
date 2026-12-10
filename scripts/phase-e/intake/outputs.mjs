@@ -1,5 +1,5 @@
 /**
- * Engineering Phase E3 — everything `onboard:check` writes from an assessed intake (kit 2.0):
+ * Engineering Phase E3 — everything `onboard:check` writes from an assessed intake (kit 2.1):
  *
  *  - the current-import CSV for lib/onboarding/import.ts (draft-importable assets only; publish and QR flags off; no
  *    template key, so no category text is ever seeded as page content);
@@ -19,8 +19,8 @@ import { createRequire } from "node:module";
 
 import { codeSummary, rangeSummary } from "./codes.mjs";
 import { toCsv } from "./csv.mjs";
-import { COMPANY_SECTIONS } from "./field-mapping.mjs";
-import { BRAND, KIT, OFFICE_FONT, RETURN_MODE_BY_LABEL, isEmail, returnTemplateForCategory, yearProblem } from "./kit-config.mjs";
+import { COMPANY_SECTIONS, allFields } from "./field-mapping.mjs";
+import { BRAND, KIT, OFFICE_FONT, PLANNING, RETURN_MODE_BY_LABEL, isEmail, returnTemplateForCategory, yearProblem } from "./kit-config.mjs";
 import { isUnknown } from "./read.mjs";
 import { STATUSES, allReasons, isoDate, nonNegative, statusOf } from "./readiness.mjs";
 import { normalizeOoxml } from "./zip.mjs";
@@ -183,17 +183,16 @@ export function fileRowRights(values) {
   return { status, redistribution: source === "From the maker" ? "link-only" : "private-only" };
 }
 
-/** The CALL SHEET's dates and time as contract batch.measurements (valid values only; nothing when none). */
+/**
+ * The CALL SHEET's Day 0 and customer wait as contract batch.measurements (valid values only; nothing when none). Since
+ * kit 2.1 the other dates come from the app's records and the minutes from the batch tool's time log.
+ */
 export function batchMeasurements(cv) {
   const m = {};
   const complete = isoDate(cv["batch.complete_on"]);
-  const ready = isoDate(cv["batch.preview_sent_on"]);
-  const minutes = nonNegative(cv["batch.hands_on_minutes"]);
   const wait = nonNegative(cv["batch.customer_wait_hours"]);
   if (complete) m.batch_complete_at = complete;
-  if (ready) m.review_ready_at = ready;
   if (wait !== null) m.customer_wait_hours = wait;
-  if (minutes !== null) m.hands_on_minutes = minutes;
   return Object.keys(m).length ? { measurements: m } : {};
 }
 
@@ -237,11 +236,10 @@ export function buildManifest(intake, result, { batchId, fictional = false } = {
     support: {
       ...(known(cv["company.support_phone"]) ? { phone: cv["company.support_phone"] } : {}),
       ...(known(cv["company.support_email"]) && isEmail(cv["company.support_email"]) ? { email: cv["company.support_email"] } : {}),
-      ...(known(cv["company.support_hours"]) ? { hours: cv["company.support_hours"] } : {}),
     },
     notifications: {
       ...(RETURN_MODE_BY_LABEL[cv["alerts.return_mode"]] ? { return_mode: RETURN_MODE_BY_LABEL[cv["alerts.return_mode"]] } : {}),
-      address_role: "the notification email on the CALL SHEET",
+      address_role: "set by the customer's Administrator in Settings › Notifications",
     },
     policies,
     approver: { ...(known(cv["approver.title"]) ? { role: cv["approver.title"] } : {}), name_ref: "setup workbook, CALL SHEET, approver's name (private storage)" },
@@ -251,7 +249,7 @@ export function buildManifest(intake, result, { batchId, fictional = false } = {
 
   const stableKeys = stableModelKeys(result.models);
   const modelKeyByName = new Map();
-  const models = result.models.map((m) => {
+  const models = result.models.filter((m) => m.status !== "LEFT_OUT").map((m) => {
     const v = m.values;
     const key = stableKeys.get(norm(m.name));
     modelKeyByName.set(norm(m.name), key);
@@ -408,7 +406,7 @@ export function todoMarkdown(intake, result, { batchId, checkedAt, sourceSha256 
   if (result.summary.total === 0) lines.push("**No machines yet.** Save the customer's equipment list in `inbox\\` and run the check again; it fills MODELS and ASSETS from it.", "");
   else
     lines.push(
-      `**${plural(result.summary.total, "machine")}, ${plural(result.models.length, "model")}.** To ask the customer: ${plural(ask.count, "item")}. Your work: ${plural(mine.count, "item")}. ` +
+      `**${plural(result.summary.inBatch, "machine")}, ${plural(result.models.filter((m) => m.status !== "LEFT_OUT").length, "model")}${result.summary.leftOut ? ` (and ${result.summary.leftOut} left out for now)` : ""}.** To ask the customer: ${plural(ask.count, "item")}. Your work: ${plural(mine.count, "item")}. ` +
         `Ready for the preview: ${plural(s.READY + s.READY_WITH_WARNINGS, "machine")}. ${result.summary.draftImportable} can be imported now as private drafts.`,
       "",
     );
@@ -418,6 +416,12 @@ export function todoMarkdown(intake, result, { batchId, checkedAt, sourceSha256 
   lines.push(`## Your work (${mine.count})`, "");
   if (mine.count) lines.push(mine.text, "");
   else lines.push("Nothing.", "");
+  const leftOut = result.assets.filter((a) => a.leftOut);
+  if (leftOut.length) {
+    lines.push(`## Left out for now (${leftOut.length})`, "", "The customer chose to wait on these: they aren't asked about, imported or drafted in this batch. To add one, set This batch to Include on ASSETS and run the check again.", "");
+    for (const a of leftOut) lines.push(`- ${md(a.code ?? "(no code)")} (ASSETS row ${a.row})${a.deferred.length ? `: ${plural(a.deferred.length, "item")} to settle when it comes back (${md([...new Set(a.deferred.map((r) => r.code))].join(", "))})` : ""}`);
+    lines.push("");
+  }
   lines.push(`## Warnings (${warnings.length})`, "", ...(warnings.length ? warnings.map((w) => `- ${md(w)}`) : ["None."]), "");
 
   const list = (rs) => rs.map((r) => `- **${WHO[r.severity === "warning" ? null : r.who]}** · ${md(where(r))}: ${md(r.message)}`);
@@ -462,7 +466,7 @@ export async function reportWorkbook(intake, result, { batchId, checkedAt }) {
     ws.views = [{ state: "frozen", ySplit: 1 }];
   };
   const summary = wb.addWorksheet("SUMMARY");
-  head(summary, ["Item", "Value"], [34, 60]);
+  head(summary, ["Item", "Value"], [40, 60]);
   [
     ["Company", intake.company.values["company.name"] ?? ""],
     ["Batch", batchId],
@@ -474,11 +478,13 @@ export async function reportWorkbook(intake, result, { batchId, checkedAt }) {
     ...STATUSES.map((s) => [`Models ${s}`, result.summary.models[s]]),
   ].forEach((row) => summary.addRow(row.map((v) => (typeof v === "number" ? v : guard(v)))));
   const items = wb.addWorksheet("ITEMS");
-  head(items, ["Level", "About", "Who", "Severity", "Tab", "Row", "Cell", "Field", "Message"], [10, 28, 11, 10, 18, 6, 10, 24, 90]);
+  head(items, ["Level", "About", "Who", "Severity", "Tab", "Row", "Cell", "Field", "Message"], [10, 28, 11, 10, 18, 6, 10, 32, 90]);
   for (const r of allReasons(result)) items.addRow([r.level, r.ref, WHO[r.severity === "warning" ? null : r.who], r.severity, r.tab ?? "", r.row ?? "", r.cell ?? "", r.field ?? "", r.message].map((v) => (typeof v === "number" ? v : guard(v))));
   const assets = wb.addWorksheet("ASSETS");
-  head(assets, ["Code", "Row", "Model", "Status", "Draft import", "Own items", "Items with model"], [14, 6, 28, 26, 12, 10, 16]);
+  head(assets, ["Code", "Row", "Model", "Status", "Draft import", "Own items", "Items with model"], [14, 6, 28, 30, 15, 12, 19]);
   for (const a of result.assets) assets.addRow([guard(a.code ?? ""), a.row, guard(a.modelName ?? ""), a.status, a.draftImport ? "yes" : "no", a.own.length, a.reasons.length]);
+  // E5B visual QA: the rows under each heading in Arial too, like the rest of the kit.
+  for (const ws of [summary, items, assets]) ws.eachRow((row, n) => n > 1 && (row.font = { name: OFFICE_FONT }));
   return normalizeOoxml(Buffer.from(await wb.xlsx.writeBuffer()), { date: KIT.fixedDate });
 }
 
@@ -574,11 +580,34 @@ export function missingItems(result, who = "customer") {
   return groups;
 }
 
+/** Field keys whose facts page guidance depends on (field-mapping.mjs `safety: true`): never guessed, never omitted. */
+export const SAFETY_KEYS = new Set(allFields().filter((x) => x.safety).map((x) => x.key));
+/** Optional parts a machine can go live without, once the customer says so (the version lists it as a warning). */
+const OPTIONAL_PART_CODES = new Set(["photo-permission", "unit-support-invalid"]);
+
+/**
+ * The customer's choices for one question (E5B, docs/ONBOARDING_OPERATIONS_RUNBOOK.md §4): "supply" for a company
+ * question (it holds every machine); "supply-or-leave-out" for a safety fact or a machine's identity (never guessed,
+ * never omitted from a machine that goes live); "supply-skip-or-leave-out" for an optional part.
+ */
+export function questionChoices(item) {
+  if (item.level === "company" || item.level === "file") return "supply";
+  if (OPTIONAL_PART_CODES.has(item.code) && !SAFETY_KEYS.has(item.key)) return "supply-skip-or-leave-out";
+  return "supply-or-leave-out";
+}
+
+const CHOICE_WORDS = {
+  supply: "",
+  "supply-or-leave-out": " Or: leave it out for now.",
+  "supply-skip-or-leave-out": " Or: go live without it, or leave it out for now.",
+};
+
 /**
  * Numbered Markdown. refs adds the workbook location and the question id (for Mulemark only: the customer never sees
  * the workbook). marks (Map id → "New" | "Still open") prefixes each item, for a later version of the questions email.
+ * choices adds each machine question's choices (the customer's email only).
  */
-export function missingItemsMarkdown(groups, { refs = false, marks = null } = {}) {
+export function missingItemsMarkdown(groups, { refs = false, marks = null, choices = false } = {}) {
   let n = 0;
   const out = [];
   for (const g of groups) {
@@ -587,7 +616,8 @@ export function missingItemsMarkdown(groups, { refs = false, marks = null } = {}
       const where = r.tab && r.tab !== "inbox" ? (r.at ?? [r.tab, r.cell ?? (r.row ? `row ${r.row}` : null)].filter(Boolean).join(", ")) : null;
       const at = refs ? ` _(${[where, r.id].filter(Boolean).join(" · ")})_` : "";
       const mark = marks?.get(r.id) ? `[${marks.get(r.id)}] ` : "";
-      out.push(`${++n}. ${mark}${r.message}${at}`);
+      const choice = choices ? CHOICE_WORDS[questionChoices(r)] : "";
+      out.push(`${++n}. ${mark}${r.message}${choice}${at}`);
     }
     out.push("");
   }
@@ -610,38 +640,88 @@ export function questionsEmailList(groups, previous = null) {
   const status = (id) => (previous && before.has(id) ? "still open" : "new");
   const marks = previous ? new Map(asked.map((q) => [q.id, status(q.id) === "new" ? "New" : "Still open"])) : null;
   const resolved = (previous?.questions ?? []).filter((q) => !now.has(q.id)).map((q) => ({ id: q.id, text: q.text }));
-  const { text, count } = missingItemsMarkdown(groups, { marks });
+  const { text, count } = missingItemsMarkdown(groups, { marks, choices: true });
   const answered = resolved.length ? `\n\nAnswered since our last email, thank you:\n\n${resolved.map((q) => `- ${briefQuestion(q.text)}`).join("\n")}` : "";
   return { text: `${text}${answered}`, count, questions: asked.map((q) => ({ id: q.id, status: status(q.id), text: q.text })), resolved };
 }
 
 export { codeSummary };
 
-/** Values the email drafts can fill from the setup workbook. The sender fills the rest ({{…}} stays in place). */
+/**
+ * Values the check's email drafts (02-questions, 02-received) can fill from the setup workbook. The sender fills the
+ * rest ({{…}} stays in place). Email 03 is written by `launch` and email 04 by `release`, from what they include.
+ */
 export function emailValues(intake, result) {
   const cv = intake.company.values;
   const first = (name) => (known(name) ? String(name).trim().split(/\s+/)[0] : null);
-  // An approval only ever covers machines with nothing outstanding; the rest are named, with the reason.
-  const ready = (a) => a.draftImport && (a.status === "READY" || a.status === "READY_WITH_WARNINGS");
-  const included = result.assets.filter(ready).map((a) => a.code);
-  const notReady = result.assets.filter((a) => !ready(a));
-  const label = (a) => a.code ?? `row ${a.row}`;
-  const waiting = notReady.filter((a) => a.status === "CUSTOMER_INPUT_REQUIRED" || !a.draftImport).map(label);
-  const finishing = notReady.filter((a) => a.status === "MULEMARK_REVIEW" && a.draftImport).map(label);
-  const reasons = [...(waiting.length ? [`${codeSummary(waiting)} (waiting on your answers)`] : []), ...(finishing.length ? [`${codeSummary(finishing)} (we're still finishing ${finishing.length === 1 ? "it" : "them"})`] : [])];
   const admin = intake.people.find((p) => p.values["people.role"] === "Administrator");
   return {
     company_name: known(cv["company.name"]) ?? null,
-    approver_first_name: first(cv["approver.name"]),
-    approver_title: known(cv["approver.title"]) ?? null,
     contact_first_name: first(admin?.values["people.name"]) ?? first(cv["approver.name"]),
-    asset_count: included.length,
-    included_codes_summary: codeSummary(included),
-    excluded_note: reasons.length ? ` Not included yet: ${reasons.join("; ")}.` : "",
-    live_count: included.length,
-    not_live_note: notReady.length ? `Not live yet: ${codeSummary(notReady.map(label))}. We'll add them as soon as they're ready.` : "",
-    notification_email: known(cv["alerts.notification_email"]) ?? null,
+    asset_count: result.summary.inBatch ?? result.summary.total,
+    model_count: result.models.filter((m) => m.status !== "LEFT_OUT").length,
   };
+}
+
+/** The calendar date (YYYY-MM-DD) of an instant in a time zone. */
+export function zonedDate(instant, timeZone = KIT.timeZone) {
+  const d = typeof instant === "string" && /^\d{4}-\d{2}-\d{2}$/.test(instant) ? new Date(`${instant}T12:00:00Z`) : new Date(instant);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
+ * Day 0 plus n working days (Monday to Friday; public holidays are the sender's to check), as { iso, words }, e.g.
+ * { iso: "2026-12-14", words: "Monday, December 14" }. Day 0 is the day the complete batch is in, in Pacific Time.
+ */
+export function targetDate(day0, n = KIT.reviewReadyBusinessDays) {
+  const d = new Date(`${zonedDate(day0)}T12:00:00Z`);
+  let left = n;
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) left -= 1;
+  }
+  const iso = d.toISOString().slice(0, 10);
+  const words = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(d);
+  return { iso, words };
+}
+
+/**
+ * Whether the batch's model groups fit the build days of the target (PLANNING: provisional estimates), and if not, the
+ * first subset to propose: the model groups that cover the most machines, while they fit. Returns { fits,
+ * estimate_minutes, capacity_minutes, subset: [{ model, machines }], subset_machines, total_machines }.
+ */
+export function firstSubset(result) {
+  const groups = result.models
+    .map((m) => ({ model: m.name, machines: m.assets.length, minutes: PLANNING.groupCheckMinutes + (m.reasons.some((r) => r.code === "manual-search") ? PLANNING.manualSearchMinutes : 0) }))
+    .filter((g) => g.machines > 0);
+  const capacity = PLANNING.workdayMinutes * PLANNING.buildDays;
+  const estimate = groups.reduce((n, g) => n + g.minutes, 0);
+  const total = groups.reduce((n, g) => n + g.machines, 0);
+  if (estimate <= capacity) return { fits: true, estimate_minutes: estimate, capacity_minutes: capacity, subset: [], subset_machines: total, total_machines: total };
+  const subset = [];
+  let used = 0;
+  for (const g of [...groups].sort((a, b) => b.machines - a.machines || a.model.localeCompare(b.model))) {
+    if (used + g.minutes > capacity) continue;
+    subset.push({ model: g.model, machines: g.machines });
+    used += g.minutes;
+  }
+  return { fits: false, estimate_minutes: estimate, capacity_minutes: capacity, subset, subset_machines: subset.reduce((n, g) => n + g.machines, 0), total_machines: total };
+}
+
+/** The scope sentence of email 02-received: empty when everything fits the target. */
+export function scopeNote(subset) {
+  if (subset.fits) return "";
+  const n = subset.subset.length;
+  return `To keep to that date, we suggest a first preview of the ${n} model${n === 1 ? "" : "s"} with the most machines (${subset.subset_machines} of your ${subset.total_machines} machines), with the rest in a second preview. Prefer to wait for everything? Just say so.`;
+}
+
+/** The received email's sentence about machines the customer chose to leave out for now: empty when none. */
+export function leftOutNote(result) {
+  const codes = result.assets.filter((a) => a.leftOut).map((a) => a.code ?? `row ${a.row}`);
+  if (!codes.length) return "";
+  const one = codes.length === 1;
+  return `As you asked, ${codeSummary(codes)} ${one ? "is" : "are"} left out for now. Tell us when you'd like ${one ? "it" : "them"} added.`;
 }
 
 /** Fill {{placeholders}}; unknown ones are left in place for the sender. */

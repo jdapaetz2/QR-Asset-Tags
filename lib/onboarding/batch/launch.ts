@@ -89,7 +89,9 @@ export function excludedNote(excluded: LaunchExclusion[]): string {
  * no customer blocker, its model group's human review is recorded (`review --approve`), it has no row blocker left and
  * its machine checks pass; `exclude` leaves more out at the customer's request. Each machine is named as it is now
  * (`names`, from the organization snapshot), which is the name the version stores and the customer sees: a draft
- * corrected after apply shows its new name; the plan's name is only the fallback.
+ * corrected after apply shows its new name; the plan's name is only the fallback. `leftOut` names the machines the
+ * customer chose to leave out for now (ASSETS › This batch): never drafted, so not in the plan, but the version lists
+ * them as left out at their request, so the asset set they approve says so.
  */
 export function buildLaunchVersion(input: {
   plan: BatchPlan;
@@ -100,6 +102,7 @@ export function buildLaunchVersion(input: {
   exclude: string[];
   tagOrder: TagOrder;
   names?: ReadonlyMap<string, string>;
+  leftOut?: string[];
 }): LaunchVersionDraft {
   const { plan, ledger, checks, held, existing, tagOrder } = input;
   const exclude = new Set(input.exclude.map((c) => c.trim()).filter(Boolean));
@@ -167,6 +170,11 @@ export function buildLaunchVersion(input: {
       warnings,
       tag: a.tag.kind === "new" ? "new" : "none",
     });
+  }
+
+  const planned = new Set(plan.assets.map((a) => a.code));
+  for (const code of new Set(input.leftOut ?? [])) {
+    if (!planned.has(code)) excluded.push({ code, reason: "requested", why: "left out for now at the customer's request (not drafted)" });
   }
 
   const groups: LaunchGroup[] = [];

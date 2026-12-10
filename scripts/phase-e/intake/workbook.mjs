@@ -45,6 +45,7 @@ export const LIST_TITLES = {
   role: "Roles",
   returnEmails: "Return emails",
   tag: "Tag",
+  assetScope: "This batch",
   assetPhoto: "Asset photo",
   modelPhoto: "Model photo",
   model: "Model (unknown answers)",
@@ -59,6 +60,7 @@ export const LIST_TITLES = {
   tagMounting: "How tags attach",
   tagSize: "Tag size",
   tagMaterial: "Tag material",
+  tagInstaller: "Who puts the tags on",
   brandColor: "Brand color",
   modelChoices: "Model (from MODELS)",
 };
@@ -145,7 +147,7 @@ function validationFor(field) {
     return { type: "date", operator: "between", allowBlank: true, formulae: [new Date("2020-01-01T00:00:00Z"), new Date("2100-12-31T00:00:00Z")], showErrorMessage: true, errorStyle: "warning", errorTitle: "Date", error: "Type a date, like 2026-11-24." };
   }
   if (field.type === "number") {
-    return { type: "decimal", operator: "greaterThanOrEqual", allowBlank: true, formulae: [0], showErrorMessage: true, errorStyle: "warning", errorTitle: "Number", error: "Type a number, like 90." };
+    return { type: "decimal", operator: "greaterThanOrEqual", allowBlank: true, formulae: [0], showErrorMessage: true, errorStyle: "warning", errorTitle: "Number", error: "Type a number, like 6.5." };
   }
   if (!field.list) return null;
   const list = `L_${field.list}`;
@@ -278,7 +280,8 @@ function cellValue(field, value) {
 }
 
 /** Number format of a CALL SHEET answer cell: text, except dates and numbers (so Excel parses what's typed). */
-const answerFormat = (field) => (field.type === "date" ? "yyyy-mm-dd" : field.type === "number" ? "0" : "@");
+// A number answer shows as typed (6.5 hours stays 6.5): General, not a rounding format.
+const answerFormat = (field) => (field.type === "date" ? "yyyy-mm-dd" : field.type === "number" ? "General" : "@");
 
 function lockHeaderCells(ws, fromCol, toCol) {
   for (let r = 1; r < LAYOUT.firstDataRow; r++) {

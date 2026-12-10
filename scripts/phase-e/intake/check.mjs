@@ -1,20 +1,21 @@
 /**
- * Engineering Phase E3 — the check behind `onboard:check` (kit 2.0): reads a setup workbook, assesses it under the
+ * Engineering Phase E3 — the check behind `onboard:check` (kit 2.1): reads a setup workbook, assesses it under the
  * content contract's rules and writes into the batch's check\ folder:
  *
  *   to-do.md                   what to ask the customer, Mulemark's own work, warnings, then the details
- *   questions-email.txt        the one consolidated questions email (customer items only; removed when there are none)
- *   email-3-preview-ready.txt  the preview email with the approval wording, names, counts and unit numbers filled in
- *   email-4-live.txt           the go-live email, filled in
- *   tag-order.xlsx             the tag order, with the CALL SHEET's ship-to, contact and tag style (written once:
- *                              never over a copy you've started filling)
+ *   questions-email.txt        the one consolidated questions email (customer items only, each machine question with
+ *                              its choices; removed when there are none)
+ *   received-email.txt         Day 0 (E5B): nothing is left to ask the customer, so this confirms receipt with the
+ *                              target date (3 working days, Pacific Time), any first subset and the machines they
+ *                              chose to leave out for now (ASSETS › This batch); removed while questions are open
  *   current-import.csv         today's importer (private drafts, flags off); manifest.json (content contract 1.3.0,
  *                              validated); readiness.xlsx; run.json
  *   questions-email-v<n>.txt   a numbered copy of the questions email each time its content changes, marked against
  *                              the version before (new, still open, answered); questions-email-versions.json records
  *                              each version's question ids. Drafts only: nothing is ever sent.
- * The email drafts are plain text, ready to paste. Before any machine is on ASSETS, only the to-do list and the
- * records are written.
+ * The email drafts are plain text, ready to paste. Before any machine is on ASSETS, the questions email can only hold
+ * the call's questions, and no received email is written. Since kit 2.1 the preview email (03) comes from `launch`, the go-live email (04) from `release`
+ * and the tag order from `tags`, each from what that version actually includes; kit 2.0's early drafts are removed.
  *
  * Customer data never goes into Git or OneDrive: the output folder must be outside this repository and outside every
  * OneDrive folder, links resolved (normally %USERPROFILE%\Mulemark-Customer-Intake\<company>\<batch>\check\). The
@@ -36,22 +37,26 @@ import {
   currentImportCsv,
   emailValues,
   fillTemplate,
+  firstSubset,
+  leftOutNote,
   missingItems,
   missingItemsMarkdown,
   questionsEmailList,
   reportWorkbook,
+  scopeNote,
   sha256,
+  targetDate,
   todoMarkdown,
   validateManifest,
-  wantsNewTag,
 } from "./outputs.mjs";
 import { readWorkbook } from "./read.mjs";
 import { allReasons, assessIntake } from "./readiness.mjs";
 import { emailDraftText, plainText } from "./render-docx.mjs";
-import { tagHandoffXlsx } from "./trackers.mjs";
 
 /** The email drafts the check writes, by template. */
-export const DRAFTS = { questions: "questions-email.txt", preview: "email-3-preview-ready.txt", live: "email-4-live.txt" };
+export const DRAFTS = { questions: "questions-email.txt", received: "received-email.txt" };
+/** Kit 2.0's early drafts: removed by the check, since launch and release write the real ones (E5B). */
+export const RETIRED_DRAFTS = ["email-3-preview-ready.txt", "email-4-live.txt"];
 /** The record of the questions email's versions (question ids per version). */
 export const QUESTION_VERSIONS = "questions-email-versions.json";
 export const QUESTION_VERSIONS_SCHEMA = "mulemark-questions-email/1.0";
@@ -304,10 +309,10 @@ async function writeQuestionsEmail({ outDir, groups, render, checkedAt, fresh })
 
 /**
  * Run the check on setup-workbook bytes. Writes into outDir (already vetted by the caller) and returns
- * { intake, result, run }. sender fills {{sender_name}} in the drafts. The kit build sets freshTagOrder, since its
- * example's tag order is generated, not filled in by hand, and freshQuestions, so its questions email starts at v1.
+ * { intake, result, run }. sender fills {{sender_name}} in the drafts. The kit build sets freshQuestions, so its
+ * example's questions email starts at v1.
  */
-export async function runCheck({ input, upload = null, prepared = [], batchId, outDir, checkedAt = new Date().toISOString(), fictional = false, sender = null, freshTagOrder = false, freshQuestions = false }) {
+export async function runCheck({ input, upload = null, prepared = [], batchId, outDir, checkedAt = new Date().toISOString(), fictional = false, sender = null, freshQuestions = false }) {
   const intake = await readWorkbook(input.workbook, { file: input.file });
   const result = assessIntake(intake, { upload, prepared });
   await mkdir(outDir, { recursive: true });
@@ -331,7 +336,8 @@ export async function runCheck({ input, upload = null, prepared = [], batchId, o
   await write("readiness.xlsx", await reportWorkbook(intake, result, { batchId, checkedAt }));
 
   // The drafts, once there are machines; a stale draft never outlives the reason for it.
-  const machines = result.summary.total;
+  // The batch's own machines: a machine the customer chose to leave out for now is neither asked about nor drafted.
+  const machines = result.summary.inBatch;
   const values = { ...emailValues(intake, result), ...(sender ? { sender_name: sender } : {}) };
   const draft = (file, extra = {}) => plainText(fillTemplate(emailDraftText(EMAILS.find((e) => e.file === file)), { ...values, ...extra }));
   const groups = missingItems(result, "customer");
@@ -341,31 +347,13 @@ export async function runCheck({ input, upload = null, prepared = [], batchId, o
     const render = (list) => draft("02-questions", { missing_count: list.count, missing_items: list.text });
     questions = await writeQuestionsEmail({ outDir, groups, render, checkedAt, fresh: freshQuestions });
   } else await rm(at(DRAFTS.questions), { force: true });
-  if (machines > 0) {
-    await write(DRAFTS.preview, draft("03-preview-ready"));
-    await write(DRAFTS.live, draft("04-live"));
-  } else {
-    await rm(at(DRAFTS.preview), { force: true });
-    await rm(at(DRAFTS.live), { force: true });
-  }
-
-  const cv = intake.company.values;
-  const tagOrder = at("tag-order.xlsx");
-  if (machines > 0 && (freshTagOrder || !(await exists(tagOrder)))) {
-    await write(
-      "tag-order.xlsx",
-      await tagHandoffXlsx({
-        company: cv["company.name"],
-        batch: batchId,
-        newTags: result.assets.filter((a) => wantsNewTag(a.values)).length,
-        shipTo: cv["tags.ship_to"],
-        contact: cv["tags.contact"],
-        size: cv["tags.size"],
-        material: cv["tags.material"],
-        mounting: cv["tags.mounting"],
-      }),
-    );
-  }
+  // Day 0: nothing left to ask the customer. The draft confirms receipt with the target date and any first subset.
+  const subset = firstSubset(result);
+  const target = targetDate(checkedAt);
+  const received = machines > 0 && count === 0;
+  if (received) await write(DRAFTS.received, draft("02-received", { target_date: target.words, scope_note: [scopeNote(subset), leftOutNote(result)].filter(Boolean).join(" ") }));
+  else await rm(at(DRAFTS.received), { force: true });
+  for (const name of RETIRED_DRAFTS) await rm(at(name), { force: true });
 
   const reasons = allReasons(result);
   const warnings = reasons.filter((r) => r.severity === "warning");
@@ -388,6 +376,10 @@ export async function runCheck({ input, upload = null, prepared = [], batchId, o
     },
     questions_email: count > 0 ? DRAFTS.questions : "not needed: nothing to ask the customer",
     questions_email_version: questions?.version ?? null,
+    received_email: received ? DRAFTS.received : null,
+    target_date: received ? target.iso : null,
+    first_subset: subset,
+    left_out: result.assets.filter((a) => a.leftOut).map((a) => a.code ?? `ASSETS row ${a.row}`),
     questions: (questions?.questions ?? []).map(({ id, status }) => ({ id, status })),
     questions_resolved: (questions?.resolved ?? []).map(({ id }) => id),
     manifest: { written: Boolean(manifest), valid: validation.ok, errors: validation.errors, assets: manifest?.assets.length ?? 0, models: manifest?.models.length ?? 0, excluded_from_manifest: excluded },

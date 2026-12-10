@@ -15,7 +15,9 @@ import { KIT, PATHS, REPO } from "./kit-config.mjs";
 import { prefillFromFleet } from "./prefill.mjs";
 import { readWorkbook } from "./read.mjs";
 import {
+  LIST_ORDER,
   LIST_TEMPLATE_COLUMNS,
+  LIST_TITLES,
   assetCheckFormula,
   assetCheckValue,
   buildIntakeWorkbook,
@@ -53,11 +55,13 @@ describe("blank setup workbook", () => {
     for (const ws of wb.worksheets) expect(ws.state ?? "visible", ws.name).toBe("visible");
   });
 
-  it("lays the CALL SHEET out in the order of the work: from their website, ask on the call, defaults, dates and time", async () => {
+  it("lays the CALL SHEET out in the order of the work: from their website, ask on the call, defaults, Day 0", async () => {
     const wb = await load(BLANK);
     const call = wb.getWorksheet(TABS.company);
     const sections = COMPANY_SECTIONS.map((s) => s.title);
-    expect(sections.map((t) => t.split(":")[0].split(" (")[0])).toEqual(["Before the call", "Ask on the call", "Defaults", "Dates and time"]);
+    expect(sections.map((t) => t.split(":")[0].split(" (")[0])).toEqual(["Before the call", "Ask on the call", "Defaults", "Day 0"]);
+    // Kit 2.1: the batch's later dates come from the app's records and the minutes from the time log.
+    expect(COMPANY_SECTIONS.at(-1).fields.map((f) => f.key)).toEqual(["batch.complete_on", "batch.customer_wait_hours"]);
     const column = callColumnB(call);
     const at = (t) => column.indexOf(t);
     // Section titles sit in column A (merged across A-D); the questions follow in column B, in mapping order.
@@ -68,7 +72,8 @@ describe("blank setup workbook", () => {
     // Dates and numbers are typed as such; everything else is text, so nothing typed becomes a formula.
     const rowOf = (key) => 1 + Array.from({ length: 80 }, (_, i) => text(call.getCell(i + 1, 2))).indexOf(COMPANY_SECTIONS.flatMap((s) => s.fields).find((f) => f.key === key).label);
     expect(call.getCell(rowOf("batch.complete_on"), 3).numFmt).toBe("yyyy-mm-dd");
-    expect(call.getCell(rowOf("batch.hands_on_minutes"), 3).numFmt).toBe("0");
+    // General (which the file leaves implicit), so 6.5 hours shows as 6.5, never rounded and never text.
+    expect(call.getCell(rowOf("batch.customer_wait_hours"), 3).numFmt ?? "General").toBe("General");
     expect(call.getCell(rowOf("company.support_phone"), 3).numFmt).toBe("@");
     expect(call.dataValidations.find(`C${rowOf("batch.complete_on")}`)).toMatchObject({ type: "date", errorStyle: "warning" });
     // Printed for the call, the form and the people table fit one landscape page.
@@ -119,6 +124,13 @@ describe("blank setup workbook", () => {
     expect(dv(assets, `${col("asset.year")}6`)).toMatchObject({ type: "whole", operator: "between" });
     const names = wb.definedNames.model.map((d) => d.name);
     for (const n of ["L_unknown", "L_tag", "L_modelChoices", "L_manualShare", "L_role", "L_returnEmails"]) expect(names).toContain(n);
+  });
+
+  it("heads every list on LISTS with its title (E5B: This batch and Who puts the tags on had none)", async () => {
+    expect(LIST_ORDER.filter((key) => !LIST_TITLES[key])).toEqual([]);
+    const lists = (await load(BLANK)).getWorksheet(TABS.lists);
+    const heads = LIST_ORDER.map((_, i) => String(lists.getRow(1).getCell(i + 1).value ?? ""));
+    expect(heads).toEqual(LIST_ORDER.map((key) => LIST_TITLES[key]));
   });
 
   it("protects headings and Check columns with no password and leaves input unlocked", async () => {

@@ -46,6 +46,11 @@ export type OrgSnapshot = {
   qrAssetIds: string[];
   /** Asset ids the launch gate holds (E5A, migration 0044): drafts not released yet. */
   heldAssetIds: string[];
+  /**
+   * E5B: each machine a launch released (a released hold, none held now) and the plan its launch version was built
+   * from (`batch_ref.plan_sha256`), so re-applying that plan for the rest of the batch can recognise its own live machines.
+   */
+  releasedBy?: Record<string, string | null>;
   orgTemplates: Map<string, TemplateContent>;
   categoryDefaults: CategoryDefaultRecord[];
   categories: string[];
@@ -90,7 +95,7 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
   const scoped = (table: string, columns: string) => (from: number, to: number) =>
     client.from(table).select(columns).eq("organization_id", organizationId).order("id").range(from, to);
 
-  const [assets, pages, documents, qr, holds, templates, defaults, people, tenantRevisions] = await Promise.all([
+  const [assets, pages, documents, qr, holds, launches, templates, defaults, people, tenantRevisions] = await Promise.all([
     all<SnapshotAsset>(
       scoped(
         "assets",
@@ -104,11 +109,11 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
       "documents"
     ),
     all<{ asset_id: string }>(scoped("qr_links", "id, asset_id") as never, "QR links"),
-    all<{ asset_id: string }>(
-      ((from: number, to: number) =>
-        client.from("launch_holds").select("id, asset_id").eq("organization_id", organizationId).is("released_at", null).order("id").range(from, to)) as never,
+    all<{ asset_id: string; released_at: string | null; released_review_id: string | null }>(
+      scoped("launch_holds", "id, asset_id, released_at, released_review_id") as never,
       "launch holds"
     ),
+    all<{ id: string; batch_ref: { plan_sha256?: unknown } | null }>(scoped("launch_reviews", "id, batch_ref") as never, "launch versions"),
     all<{ key: string; is_active: boolean } & TemplateContent>(
       scoped(
         "equipment_page_templates",
@@ -159,13 +164,23 @@ export async function loadOrgSnapshot(client: SupabaseClient, organizationId: st
 
   const categories = [...new Set(assets.map((a) => a.category).filter((c): c is string => Boolean(c && c.trim())))];
 
+  const heldAssetIds = holds.filter((h) => h.released_at === null).map((h) => h.asset_id);
+  const held = new Set(heldAssetIds);
+  const planOf = new Map(launches.map((l) => [l.id, typeof l.batch_ref?.plan_sha256 === "string" ? l.batch_ref.plan_sha256 : null]));
+  const releasedBy: Record<string, string | null> = {};
+  for (const h of holds) {
+    if (h.released_at === null || held.has(h.asset_id)) continue;
+    releasedBy[h.asset_id] = (h.released_review_id ? planOf.get(h.released_review_id) : null) ?? null;
+  }
+
   return {
     organization: org.data as SnapshotOrganization,
     assets,
     pages,
     documents,
     qrAssetIds: qr.map((q) => q.asset_id),
-    heldAssetIds: holds.map((h) => h.asset_id),
+    heldAssetIds,
+    releasedBy,
     orgTemplates,
     categoryDefaults: defaults,
     categories,

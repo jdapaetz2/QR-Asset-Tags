@@ -4,7 +4,7 @@
  * import run on them unchanged and can be measured.
  *
  *   node scripts/onboarding/synthetic.mjs --out=<absolute folder> --company="Synthetic Rentals 25" --assets=25
- *       --shape=reuse|many [--dirty] [--seed=<n>] [--list=csv|xlsx] [--no-bomb] [--compact]
+ *       --shape=reuse|many [--dirty | --concierge] [--seed=<n>] [--list=csv|xlsx] [--no-bomb] [--compact]
  *   node scripts/onboarding/synthetic.mjs --fixtures      rewrites scripts/onboarding/fixtures/clean-12 and messy-12
  *
  * The batch is started with the kit's own startBatch, so <out>\<company slug>\batch-1\ holds everything onboard:start
@@ -30,6 +30,15 @@
  * name hides its extension behind a right-to-left override (U+202E); an invalid support email and a phone with words in
  * it; FILES rows pointing at a javascript: and a file:// address; and inbox\Company\bomb.xlsx, a valid ZIP whose sheet
  * declares 2 KB but inflates to 128 MiB, built without ever holding the inflated bytes (skip it with --no-bomb).
+ *
+ * --concierge (E5B) adds instead the problems a concierge batch meets on its way to launch, each listed in
+ * summary.injected with what should catch it (tests/phase-e-concierge rehearses each correction): a model's manual file
+ * that is another model's manual (its title page names the other model: only the group review can see it); a manual
+ * link at manuals.example.invalid (no tool fetches customer links: only the group review can see it); a model whose
+ * manual may change by year or serial ("Not sure", Mulemark's to check); a machine of a by-serial model with neither
+ * serial nor year; a machine whose photos never arrived; an "Unknown" model; a duplicate unit number; a staff email
+ * without its .com, an approver email with " at " for "@", and a unit support line that reads "call Dave". It never
+ * combines with --dirty, and changes nothing without the flag.
  *
  * Deterministic: the same options give the same bytes on a given machine (seeded PRNGs, fixed dates, no clock).
  * Fictional only: people and addresses at example.com, 555-01xx phones, DEMO- serials, clearly synthetic makes besides
@@ -64,6 +73,10 @@ export const LIST_FORMATS = ["csv", "xlsx"];
 export const MAX_ASSETS = ROWS.assets;
 /** --dirty needs room for its injections: two duplicates, three near-duplicates, two unclear models and more. */
 export const MIN_DIRTY_ASSETS = 12;
+/** --concierge needs room too: a duplicate, an unclear model, a serial question, a missing photo and a unit contact. */
+export const MIN_CONCIERGE_ASSETS = 12;
+/** The unavailable manual link of --concierge: .invalid never resolves (RFC 6761). */
+export const INVALID_LINK_HOST = "manuals.example.invalid";
 export const SUMMARY_FILE = "synthetic-summary.json";
 export const FIXTURES_DIR = path.join(REPO, "scripts", "onboarding", "fixtures");
 /** The two committed packages. They are written compact (800×600 photos), without to-send\ and without the bomb. */
@@ -441,6 +454,7 @@ const TITLES = ["Owner", "Operations manager", "General manager", "Rental manage
 const STAFF_NOTES = ["Yard lead", "Counter", "Weekend counter", "Service tech", "Dispatch"];
 const ASSET_NOTES = ["Bought used in 2023.", "Lives at the north yard.", "Check tire pressure weekly.", "Back from the body shop in March."];
 const BRAND_COLORS = ["#1F5C3A", "#1D4ED8", "#9A3412", "#0F766E", "#7C2D12", "#334155", "#B45309"];
+/** Retired in kit 2.1 (no longer written); still drawn, so the random sequence of every package stays the same. */
 const HOURS = ["Mon–Fri 7 am–5 pm, Sat 8 am–noon", "Mon–Sat 7 am–6 pm", "Every day 6 am–8 pm"];
 
 // ------------------------------------------------------------------------------------------------ plan
@@ -471,9 +485,12 @@ function normalizeOptions(options = {}) {
   if (!Number.isSafeInteger(seed)) throw new Error("--seed must be a whole number, like 7.");
   const dirty = Boolean(options.dirty);
   if (dirty && assets < MIN_DIRTY_ASSETS) throw new Error(`--dirty needs at least ${MIN_DIRTY_ASSETS} machines, for the duplicates and the other injected problems.`);
+  const concierge = Boolean(options.concierge);
+  if (concierge && dirty) throw new Error("--concierge and --dirty make different packages: pick one.");
+  if (concierge && assets < MIN_CONCIERGE_ASSETS) throw new Error(`--concierge needs at least ${MIN_CONCIERGE_ASSETS} machines, for the duplicate and the other injected problems.`);
   const company = String(options.company ?? `Synthetic Rentals ${assets}`).trim();
   if (!slug(company, 60)) throw new Error(`--company needs letters or digits, like "Synthetic Rentals ${assets}".`);
-  return { out: options.out, company, assets, shape, list, seed, dirty, bomb: dirty && options.bomb !== false, compact: Boolean(options.compact), toSend: options.toSend !== false };
+  return { out: options.out, company, assets, shape, list, seed, dirty, concierge, bomb: dirty && options.bomb !== false, compact: Boolean(options.compact), toSend: options.toSend !== false };
 }
 
 /** Machines per model: reuse is skewed (the first model has the most), many is 2–3 each. Every model gets one or more. */
@@ -682,14 +699,17 @@ function buildCompany(o, people, rng) {
   const tag = mailTag(o.company);
   const support = `rentals+${tag}@example.com`;
   const [admin, other = admin] = people;
+  const brandColor = rng.pick(BRAND_COLORS);
+  const supportPhone = phone(rng);
+  // Kit 2.1 retired support hours (field-mapping RETIRED_KEYS): still drawn, so every later random value stays the same.
+  rng.pick(HOURS);
   return {
     "company.name": o.company,
     "company.website": "https://www.example.com",
     "company.logo_file": `${slug(o.company, 40)} logo.png`,
-    "company.brand_color": rng.pick(BRAND_COLORS),
-    "company.support_phone": phone(rng),
+    "company.brand_color": brandColor,
+    "company.support_phone": supportPhone,
     "company.support_email": support,
-    "company.support_hours": rng.pick(HOURS),
     "rules.fuel": "Return with a full tank, or we refuel at the posted rate.",
     "rules.cleaning": "Return clean. Hose off mud before you bring it back.",
     "rules.accessories": rng.chance(0.6) ? "Everything we send out comes back: straps, pins, remotes and keys." : null,
@@ -806,6 +826,80 @@ function injectDirty({ o, models, machines, company, files, injected, rng }) {
 }
 
 /**
+ * --concierge: the problems of a concierge batch, after the machines are drawn, each on its own machine or model where
+ * the package allows, in a fixed order drawn from the seed. Synthetic models carry the manual problems (the showcase
+ * models' packs are already cleared).
+ */
+function injectConcierge({ models, machines, company, people, injected, rng }) {
+  const pool = rng.shuffle(machines.map((m) => m.index));
+  const take = (ok = () => true) => {
+    const at = pool.findIndex((i) => ok(machines[i]));
+    return at < 0 ? null : machines[pool.splice(at, 1)[0]];
+  };
+  const own = models.filter((m) => !m.showcase && !m.noFolder);
+  const isLink = (m) => /^https?:\/\//i.test(m.manual ?? "");
+
+  // A wrong manual: the file named for one model is another model's manual. Only a person opening it can tell.
+  const wrong = own.find((m) => !isLink(m)) ?? own[0] ?? null;
+  if (wrong) {
+    if (isLink(wrong)) Object.assign(wrong, { manual: `${wrong.number} operators manual.pdf`, manualShare: "Staff only" });
+    const other = models.find((m) => m !== wrong && m.showcase) ?? models.find((m) => m !== wrong);
+    wrong.drawnAs = other;
+    injected.push({ kind: "wrong-manual", model: wrong.name, file: wrong.manual, drawn_as: `${other.make} ${other.number}`, caught_by: "the model group's review: no tool compares a manual with its model" });
+  }
+
+  // A manual link that can never open. No tool fetches customer links (link checking is a non-goal).
+  const linked = own.find((m) => m !== wrong);
+  if (linked) {
+    const url = `https://${INVALID_LINK_HOST}/${slug(linked.make)}/${slug(linked.number)}.pdf`;
+    Object.assign(linked, { manual: url, manualShare: "Link to the maker's copy" });
+    injected.push({ kind: "unavailable-link", model: linked.name, url, caught_by: "the model group's review: no tool fetches customer links" });
+  } else injected.push({ kind: "unavailable-link", skipped: "Only one synthetic model in this package." });
+
+  // Unsure whether the manual changes by year or serial: Mulemark checks it (never guessed).
+  const unsure = own.find((m) => m !== wrong && m !== linked) ?? wrong ?? models.at(-1);
+  unsure.depends = "Not sure";
+  injected.push({ kind: "applicability-unsure", model: unsure.name, workbook: "Not sure" });
+
+  // A machine of a by-serial model with neither serial nor year: the customer is asked (or leaves it out for now).
+  const bySerial = models.find((m) => m !== unsure && m.depends === "Yes" && machines.some((x) => x.model === m)) ?? models.find((m) => m !== unsure && machines.some((x) => x.model === m));
+  bySerial.depends = "Yes";
+  for (const x of machines.filter((y) => y.model === bySerial && !y.year && !y.serial)) x.year = 2018 + (x.index % 6);
+  const noSerial = take((x) => x.model === bySerial);
+  Object.assign(noSerial, { serial: null, year: null });
+  injected.push({ kind: "serial-needed", code: String(noSerial.code), model: bySerial.name });
+
+  // Photos that never arrived, though ASSETS says they're in the Photos folder.
+  const photo = take((x) => x.photos.length > 0) ?? take();
+  Object.assign(photo, { photos: [], photoAnswer: "In Photos folder" });
+  injected.push({ kind: "missing-photo", code: String(photo.code), workbook: "In Photos folder" });
+
+  // An "Unknown" model on their list.
+  const unknown = take();
+  Object.assign(unknown, { listModel: "Unknown", modelName: "Not sure", notes: "Their list says the model is Unknown." });
+  injected.push({ kind: "ambiguous-model", variant: "Unknown", code: String(unknown.code) });
+
+  // A duplicate unit number: the next machine of the same model got the same one (one Photos folder for both).
+  const first = take((m) => machines[m.index + 1]?.model === m.model && pool.includes(m.index + 1));
+  if (first) {
+    const second = machines[first.index + 1];
+    pool.splice(pool.indexOf(second.index), 1);
+    Object.assign(second, { code: first.code, listCode: first.code, plate: first.code, photos: [], photoFolder: null, photoAnswer: null });
+    injected.push({ kind: "duplicate-code", code: String(first.code), machines: 2 });
+  }
+
+  // Contacts that can't be used: a staff email without its .com, the approver's with " at ", and "call Dave".
+  const staff = people.find((x) => x.role === "Staff") ?? people.at(-1);
+  staff.email = staff.email.replace(/\.com$/, "");
+  injected.push({ kind: "invalid-person-email", person: staff.name, value: staff.email });
+  company["approver.email"] = company["approver.email"].replace("@", " at ");
+  injected.push({ kind: "invalid-approver-email", value: company["approver.email"] });
+  const unit = take();
+  unit.unitSupport = "call Dave";
+  injected.push({ kind: "invalid-unit-support", code: String(unit.code), value: unit.unitSupport });
+}
+
+/**
  * The whole package as data, with no files written: company, people, models, machines (codes, names, photos), the
  * list, the documents and photos to draw, prepared.json and the injections. Deterministic for the options.
  */
@@ -824,6 +918,7 @@ export function planBatch(options) {
   if (listed) files.push({ "file.name": listed.checklist, "file.kind": "Your instructions", "file.for": listed.name, "file.source": "We made it or took it", "file.audience": "Staff only", "file.notes": "For our yard team, not renters" });
   const notes = [{ "note.about": "Company", "note.text": `Synthetic test data (scripts/onboarding/synthetic.mjs, seed ${o.seed}, ${o.shape}, ${o.assets} machines). Not a real customer.` }];
   if (o.dirty) injectDirty({ o, models, machines, company, files, injected, rng: prng(o.seed, "dirty") });
+  if (o.concierge) injectConcierge({ models, machines, company, people, injected, rng: prng(o.seed, "concierge") });
 
   // A few photos are stored sideways with EXIF orientation 6; make sure there is at least one.
   const shots = machines.flatMap((m) => m.photos.filter((p) => !p.hostile));
@@ -836,7 +931,7 @@ export function planBatch(options) {
     const [manualPages, quickPages] = [pages.int(3, 6), pages.int(1, 2)];
     if (m.noFolder) continue;
     const folder = `inbox/Model documents/${m.name}`;
-    if (!/^https?:\/\//i.test(m.manual)) docs.push({ rel: `${folder}/${m.manual}`, type: "manual", pages: manualPages, model: m });
+    if (!/^https?:\/\//i.test(m.manual)) docs.push({ rel: `${folder}/${m.manual}`, type: "manual", pages: manualPages, model: m, ...(m.drawnAs ? { drawnAs: m.drawnAs } : {}) });
     if (m.instructions) docs.push({ rel: `${folder}/${m.instructions}`, type: "quick", pages: quickPages, model: m });
     if (m.checklist) docs.push({ rel: `${folder}/${m.checklist}`, type: "checklist", pages: 1, model: m });
     if (m.photo) modelPhotos.push({ rel: `${folder}/${m.photo}`, kind: m.kind, color: m.color, plate: null, orientation: 1, modelPhoto: true });
@@ -1311,7 +1406,8 @@ const DOC_TEXT = {
 
 /** A synthetic PDF: a title page naming the make and model (and saying it isn't real), then plain numbered sections. */
 async function pdfBytes(doc) {
-  const m = doc.model;
+  // --concierge's wrong manual is drawn as the other model's (its title page and footer name that model).
+  const m = doc.drawnAs ?? doc.model;
   const text = DOC_TEXT[doc.type];
   const pdf = await PDFDocument.create({ updateMetadata: false });
   pdf.setTitle(`${m.make} ${m.number} ${text.title.toLowerCase()} (synthetic test document)`);
@@ -1560,6 +1656,7 @@ export async function generateBatch(options = {}) {
     models: plan.models.length,
     shape: o.shape,
     dirty: o.dirty,
+    ...(o.concierge ? { concierge: true } : {}),
     seed: o.seed,
     list: { format: o.list, file: `inbox/${plan.listFile}` },
     prepared: plan.prepared.map((p) => p.model_name),
@@ -1598,10 +1695,10 @@ export async function writeFixtures({ dir = FIXTURES_DIR } = {}) {
 
 const USAGE = [
   'Usage: node scripts/onboarding/synthetic.mjs --out=<absolute folder> [--company="Synthetic Rentals 25"] --assets=25|100|250',
-  "         --shape=reuse|many [--dirty] [--seed=<n>] [--list=csv|xlsx] [--no-bomb] [--compact]",
+  "         --shape=reuse|many [--dirty | --concierge] [--seed=<n>] [--list=csv|xlsx] [--no-bomb] [--compact]",
   "       node scripts/onboarding/synthetic.mjs --fixtures",
 ].join("\n");
-const FLAGS = new Set(["dirty", "no-bomb", "compact", "fixtures", "help"]);
+const FLAGS = new Set(["dirty", "concierge", "no-bomb", "compact", "fixtures", "help"]);
 const VALUES = new Set(["out", "company", "assets", "shape", "seed", "list"]);
 
 function parseArgs(argv) {
@@ -1625,7 +1722,7 @@ async function main() {
     return;
   }
   if (!a.out) throw new Error(`--out is required.\n${USAGE}`);
-  const { batchDir, summary } = await generateBatch({ out: a.out, company: a.company, assets: a.assets, shape: a.shape, seed: a.seed, list: a.list, dirty: a.dirty === true, bomb: a["no-bomb"] ? false : undefined, compact: a.compact === true });
+  const { batchDir, summary } = await generateBatch({ out: a.out, company: a.company, assets: a.assets, shape: a.shape, seed: a.seed, list: a.list, dirty: a.dirty === true, concierge: a.concierge === true, bomb: a["no-bomb"] ? false : undefined, compact: a.compact === true });
   console.log(summaryJson(summary).trimEnd());
   console.log(`Wrote ${summary.files.total} files (${(summary.files.bytes / 1e6).toFixed(1)} MB) to ${batchDir} in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
   console.log(`Check it with the kit: npm.cmd run onboard:check -- "${summary.company}" --root "${path.resolve(a.out)}"`);

@@ -104,6 +104,13 @@ export type PlanInputs = {
   updates?: string[];
   chunkSize?: number;
   retrievedAt?: string;
+  /**
+   * E5B: the SHA-256 of the approved plan being applied. Machines that a launch version built from that same plan has
+   * released are planned as they were when it was approved (held, no code yet), so the plan does not change when its
+   * first subset goes live and the rest of the batch is applied. The executor still adds nothing renters would see to
+   * a released machine (apply.ts). `plan` and `preflight` never pass it: a new plan sees those machines as live.
+   */
+  asOfPlan?: string;
 };
 
 const INVITABLE_ROLES = new Set(["customer_admin", "customer_staff", "admin", "staff", "administrator"]);
@@ -240,11 +247,16 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
   const foreignCodes = indexCodes(foreign.map((a) => a.asset_code));
   const existingByCode = new Map(foreign.map((a) => [a.asset_code, a]));
   const pagesByAsset = new Map(snapshot.pages.map((p) => [p.asset_id, p]));
-  const covered = new Set(snapshot.qrAssetIds);
+  // E5B: machines released by a launch of the plan being applied count as they did when it was approved (see asOfPlan).
+  const asApproved = new Set(
+    inputs.asOfPlan ? Object.entries(snapshot.releasedBy ?? {}).filter(([, sha]) => sha === inputs.asOfPlan).map(([id]) => id) : []
+  );
+  const qrAssetIds = snapshot.qrAssetIds.filter((id) => !asApproved.has(id));
+  const covered = new Set(qrAssetIds);
   // E5A: the launch gate holds the drafts a batch creates until their launch is released. A machine that exists and is
   // not held (adopted, released by an earlier launch, or older than the gate) is live, and a batch never changes what
   // renters see on it.
-  const held = new Set(snapshot.heldAssetIds);
+  const held = new Set([...snapshot.heldAssetIds, ...asApproved]);
   const liveTargets = new Set<string>();
   // Look-alike codes inside the list itself (EX-１ with a full-width digit beside EX-1). The kit already asks the
   // customer and holds the odd one back; this keeps the planner safe on its own. Depends on the list only, so the plan
@@ -488,7 +500,7 @@ export function buildPlan(inputs: PlanInputs): BatchPlan {
 
   // ------------------------------------------------------------------- plan coverage (tag intent only; no codes)
   const nonArchived = snapshot.assets.filter((a) => a.archived_at === null).map((a) => a.id);
-  const coveredCount = countCoveredAssets(nonArchived, snapshot.qrAssetIds);
+  const coveredCount = countCoveredAssets(nonArchived, qrAssetIds);
   const limit = snapshot.organization.asset_limit ?? null;
   const remaining = remainingCoverage(coveredCount, limit);
   const requested = assets.filter((a) => a.tag.kind === "new" && a.action !== "skip" && a.action !== "conflict").length;

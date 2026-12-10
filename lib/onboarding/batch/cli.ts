@@ -7,19 +7,25 @@
  *   apply      create the drafts from an approved plan, in chunks; run again to resume
  *   review     a model group's checklist; --approve records the human review
  *   report     the batch QA report with machine checks
- *   time       log hands-on minutes per activity
+ *   time       log hands-on minutes per activity (check\time-log.jsonl)
+ *   status     where the batch stands: one of 12 stages, who owns the next step, the draft to send (reads only)
  *   abort      stop a running apply at its next chunk
  *   rollback   remove this batch's untouched drafts (dry run first; --apply with an approved rollback plan)
  *
  * The launch (E5A, docs/phase-e/LAUNCH_APPROVAL.md; lib/onboarding/batch/launch.ts):
  *   launch     prepare the next launch version for the customer's review: check\launch-v<k>.html, check\email-03-v<k>.txt
- *   release    release the approved version (pages go live; one code per machine that wants a tag); run again to resume
- *   tags       the tag manifest and artwork (SVG + PNG, each decoded to the exact URL); creates nothing in the database
+ *   release    release the approved version (pages go live; one code per machine that wants a tag); run again to resume.
+ *              When it finishes: check\email-04-v<k>.txt (go-live, from what was released) and the two go-live sheets
+ *              in to-send\
+ *   tags       the tag manifest and artwork (SVG + PNG, each decoded to the exact URL); creates nothing in the database.
+ *              Once the artwork is ready: the tag order (tags\<version>\tag-order-<version>.xlsx) and the pilot
+ *              verification sheet (check\pilot-verification.xlsx), each written once and then left to people
  *
  * Only `release` publishes or creates tag codes, and only for the version the customer approved in the app. Nothing
- * here invites anyone or sends email. See docs/phase-e/ONBOARDING_BATCH.md.
+ * here invites anyone or sends email. Every command adds a line to check\run-log.jsonl (scripts/onboarding/batch.mjs).
+ * See docs/ONBOARDING_OPERATIONS_RUNBOOK.md and docs/phase-e/ONBOARDING_BATCH.md.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -29,16 +35,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { inspectContent } from "@/scripts/lib/content-inspect.mjs";
 import { guardedFetch } from "@/scripts/lib/content-fetch.mjs";
 import { planHash, samePlan } from "@/scripts/lib/content-library.mjs";
+import { readRuns, runTotals } from "@/scripts/lib/run-log.mjs";
 import { sha256 } from "@/scripts/lib/showcase-archive.mjs";
 import { diffVersions, type DiffItem } from "@/lib/launch/diff";
-import { EMAILS } from "@/scripts/phase-e/intake/documents.mjs";
 import { checkBatch } from "@/scripts/phase-e/intake/onboard.mjs";
-import { fillTemplate } from "@/scripts/phase-e/intake/outputs.mjs";
+import { targetDate, zonedDate } from "@/scripts/phase-e/intake/outputs.mjs";
 import { freezePackage, readPackage } from "@/scripts/phase-e/intake/package.mjs";
-import { isUnknown, readWorkbook } from "@/scripts/phase-e/intake/read.mjs";
-import { emailDraftText, plainText } from "@/scripts/phase-e/intake/render-docx.mjs";
+import { readWorkbook } from "@/scripts/phase-e/intake/read.mjs";
+import { scopeOf } from "@/scripts/phase-e/intake/readiness.mjs";
+import { tagOrderXlsx, verificationXlsx } from "@/scripts/phase-e/intake/trackers.mjs";
 
 import { abortBatch, applyPlan, batchForPlan, BatchRefusal, reviewModel, rollbackBatch, type LedgerSummary } from "./apply";
+import { contactFirstName, known, launchEmail, liveCodes, liveEmail, type NotificationSettings } from "./emails";
 import { findManuals, type SourceMap } from "./enrich";
 import {
   buildLaunchVersion,
@@ -47,13 +55,13 @@ import {
   prepareVersion,
   releaseLaunch,
   tagFiles,
-  type LaunchVersionDraft,
   type TagOrder,
 } from "./launch";
 import { convertCoverPhoto } from "./photos";
 import { buildPlan, type ContractManifest, type PackageFile, type Person } from "./plan";
-import { machineChecks, reportHtml, type LedgerItem } from "./report";
+import { machineChecks, reportHtml, type LedgerItem, type ReportInput } from "./report";
 import { loadOrgSnapshot } from "./snapshot";
+import { deriveStage, loadStageEvidence, statusLines } from "./status";
 import type { BatchPlan } from "./types";
 
 export type CliContext = {
@@ -71,9 +79,15 @@ export type CliContext = {
   tagBaseUrl: string | null;
   storageOrigin: string;
   log: (line: string) => void;
+  /** E5B: what this command did, for its line in check\run-log.jsonl (counts, labels; never personal data). */
+  facts?: Record<string, unknown>;
 };
 
-const ACTIVITIES = ["preflight", "mapping", "research", "authoring", "review", "qa"];
+/** `status` runs before an organization is recorded (stages 1–4 need none); every other command needs one. */
+export type StatusContext = Omit<CliContext, "organizationId" | "supabase"> & { organizationId: string | null; supabase: SupabaseClient | null };
+
+/** Hands-on activities `time` logs, in the order of the work (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §3). */
+export const ACTIVITIES = ["intake", "call", "correspondence", "preflight", "mapping", "research", "authoring", "review", "qa", "launch", "release", "tags", "install"];
 
 function flag(ctx: CliContext, name: string): string | null {
   const v = ctx.flags[name];
@@ -119,10 +133,10 @@ function withAcceptedSources(manifest: ContractManifest, batchDir: string): Cont
   return { ...manifest, sources, models };
 }
 
-type Prepared = { plan: BatchPlan; planSha: string; packageVersion: number; packageDir: string; people: Person[] };
+type Prepared = { plan: BatchPlan; planSha: string; packageVersion: number; packageDir: string; people: Person[]; liveSincePlan?: number };
 
 /** Freeze the package, read the kit's outputs, snapshot the organization, and build the plan. Reads only. */
-async function prepare(ctx: CliContext, { runKitCheck }: { runKitCheck: boolean }): Promise<Prepared> {
+async function prepare(ctx: CliContext, { runKitCheck, asOfPlan }: { runKitCheck: boolean; asOfPlan?: string }): Promise<Prepared> {
   if (runKitCheck) {
     await checkBatch(ctx.company, { batch: Number(path.basename(ctx.batchDir).slice(6)), root: path.dirname(path.dirname(ctx.batchDir)) } as never);
   }
@@ -166,11 +180,13 @@ async function prepare(ctx: CliContext, { runKitCheck }: { runKitCheck: boolean 
     updates: list(ctx, "update"),
     chunkSize: Number(flag(ctx, "chunk") ?? 25),
     retrievedAt: (verified.created_at as string | undefined) ?? new Date(0).toISOString(),
+    ...(asOfPlan ? { asOfPlan } : {}),
   });
-  return { plan, planSha: planHash(plan), packageVersion: pkg.version, packageDir: pkg.dir, people };
+  const liveSincePlan = asOfPlan ? Object.values(snapshot.releasedBy ?? {}).filter((sha) => sha === asOfPlan).length : 0;
+  return { plan, planSha: planHash(plan), packageVersion: pkg.version, packageDir: pkg.dir, people, liveSincePlan };
 }
 
-function writeReport(ctx: CliContext, p: Prepared, extra: Partial<Parameters<typeof reportHtml>[0]> = {}): string {
+async function writeReport(ctx: CliContext, p: Prepared, extra: Partial<ReportInput> = {}): Promise<string> {
   const file = path.join(checkDir(ctx), "report.html");
   const existingEmails = new Set<string>();
   writeFileSync(
@@ -184,10 +200,62 @@ function writeReport(ctx: CliContext, p: Prepared, extra: Partial<Parameters<typ
       reviewBaseUrl: ctx.reviewBaseUrl,
       people: p.people.map((x) => ({ ...x, exists: x.email ? existingEmails.has(x.email.toLowerCase()) : false })),
       minutes: timeTotals(ctx),
+      research: researchTotals(ctx),
+      timeline: await timeline(ctx, p.plan),
       ...extra,
     })
   );
   return file;
+}
+
+/** The manual finder's work per model (check\enrichment.json), whenever enrich has run. */
+function researchTotals(ctx: CliContext): ReportInput["research"] {
+  const file = path.join(ctx.batchDir, "check", "enrichment.json");
+  if (!existsSync(file)) return [];
+  const result = JSON.parse(readFileSync(file, "utf8")) as { models?: { model_key: string; outcome: string; requests: number; seconds: number }[] };
+  return (result.models ?? []).map((m) => ({ model_key: m.model_key, outcome: m.outcome, requests: m.requests, seconds: m.seconds }));
+}
+
+/** Monday-to-Friday days after `from` up to and including `to` (YYYY-MM-DD; public holidays are not known here). */
+export function workingDaysBetween(from: string, to: string): number {
+  let n = 0;
+  const d = new Date(`${from}T12:00:00Z`);
+  const end = new Date(`${to}T12:00:00Z`);
+  while (d < end) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) n++;
+  }
+  return n;
+}
+
+/**
+ * The batch's dates as the records hold them (Day 0 from the CALL SHEET, the versions and approvals from the app; all
+ * in Pacific Time), and the machine time per command from check\run-log.jsonl. Observed only: nothing is estimated.
+ */
+async function timeline(ctx: CliContext, plan: BatchPlan): Promise<ReportInput["timeline"]> {
+  const dates: NonNullable<ReportInput["timeline"]>["dates"] = [];
+  let day0: string | null = null;
+  try {
+    day0 = known((await packageIntake(ctx, plan)).cv["batch.complete_on"]);
+  } catch {
+    day0 = null;
+  }
+  dates.push({ label: "Day 0 (everything in)", at: day0, source: day0 ? "CALL SHEET: Everything in" : "not recorded: type it on the CALL SHEET" });
+  if (day0 && /^\d{4}-\d{2}-\d{2}$/.test(day0)) dates.push({ label: "Preview target (3 working days)", at: (targetDate(day0) as { iso: string }).iso, source: "Day 0 + 3 working days" });
+  const { data: reviews } = await ctx.supabase
+    .from("launch_reviews")
+    .select("id, label, status, created_at, release_finished_at")
+    .eq("organization_id", ctx.organizationId)
+    .eq("batch_ref->>intake", plan.intake_ref)
+    .order("version");
+  for (const r of (reviews ?? []) as { id: string; label: string; status: string; created_at: string; release_finished_at: string | null }[]) {
+    const prepared = zonedDate(r.created_at) as string;
+    dates.push({ label: `${r.label} prepared`, at: prepared, source: `launch version${day0 ? ` · ${workingDaysBetween(day0, prepared)} working days after Day 0` : ""}` });
+    const { data: approval } = await ctx.supabase.from("launch_approvals").select("approver_kind, created_at").eq("review_id", r.id).eq("organization_id", ctx.organizationId).maybeSingle();
+    if (approval) dates.push({ label: `${r.label} approved`, at: zonedDate((approval as { created_at: string }).created_at) as string, source: (approval as { approver_kind: string }).approver_kind === "customer" ? "in the app, by the customer" : "recorded on the customer's instruction" });
+    if (r.release_finished_at) dates.push({ label: `${r.label} live (${r.status.replace("_", " ")})`, at: zonedDate(r.release_finished_at) as string, source: "release finished" });
+  }
+  return { dates, runs: runTotals(readRuns(ctx.batchDir)) as { command: string; runs: number; ms: number }[] };
 }
 
 function timeTotals(ctx: CliContext): { activity: string; minutes: number }[] {
@@ -268,42 +336,76 @@ function packageReader(ctx: CliContext, plan: BatchPlan) {
   };
 }
 
-/** The CALL SHEET values of the frozen package's setup workbook (the tag order and the approver come from it). */
-async function packageCompanyValues(ctx: CliContext, plan: BatchPlan): Promise<Record<string, unknown>> {
+/** The CALL SHEET values and people of the frozen package's setup workbook (tag order, approver, contact, Day 0). */
+/**
+ * The frozen package's setup workbook: the CALL SHEET answers, the people, and the machines the customer chose to leave
+ * out for now (ASSETS › This batch), as they were when the plan was made.
+ */
+async function packageIntake(ctx: CliContext, plan: BatchPlan): Promise<{ cv: Record<string, unknown>; people: Person[]; leftOut: string[] }> {
   const dir = packageDirFor(ctx, plan);
   const doc = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { files: PackageFile[] };
   const workbook = doc.files.find((f) => f.role === "workbook");
-  if (!workbook) return {};
+  if (!workbook) return { cv: {}, people: [], leftOut: [] };
   const bytes = readFileSync(path.join(dir, workbook.path));
   if (sha256(bytes) !== workbook.sha256) throw new BatchRefusal(`${workbook.path} changed since the package was frozen`);
-  const intake = (await readWorkbook(bytes, { file: "setup-workbook.xlsx" })) as { company?: { values?: Record<string, unknown> } };
-  return intake.company?.values ?? {};
+  const intake = (await readWorkbook(bytes, { file: "setup-workbook.xlsx" })) as { company?: { values?: Record<string, unknown> }; assets?: { values: Record<string, unknown> }[] };
+  const leftOut = (intake.assets ?? [])
+    .filter((a) => scopeOf(a.values["asset.scope"]) === "left-out")
+    .map((a) => String(a.values["asset.code"] ?? "").trim())
+    .filter(Boolean);
+  return { cv: intake.company?.values ?? {}, people: peopleFrom(intake as never), leftOut };
 }
 
-const known = (v: unknown) => (typeof v === "string" && v.trim() && !isUnknown(v.trim()) ? v.trim() : null);
+/** The newest plan's CALL SHEET, or null (the drafts then leave the contact's name for the operator). */
+async function planIntake(ctx: CliContext): Promise<{ cv: Record<string, unknown>; people: Person[] } | null> {
+  try {
+    return await packageIntake(ctx, readPlanFile(ctx));
+  } catch (error) {
+    ctx.log(`(couldn't read the setup workbook: ${(error as Error).message}; fill in the contact's name yourself)`);
+    return null;
+  }
+}
+
+type VersionRow = { id: string; version: number; label: string; status: string; company_name: string; excluded: { code: string; reason: string }[]; release_finished_at: string | null };
+
+async function versionByLabel(ctx: CliContext, label: string): Promise<VersionRow> {
+  const { data, error } = await ctx.supabase
+    .from("launch_reviews")
+    .select("id, version, label, status, company_name, excluded, release_finished_at")
+    .eq("organization_id", ctx.organizationId)
+    .eq("label", label)
+    .maybeSingle();
+  if (error || !data) throw new Error(`reading ${label} failed (${error?.message ?? "not found"})`);
+  return data as VersionRow;
+}
+
+/** The customer's sheets that go out with the go-live email (kit 2.1); release copies them into to-send\. */
+export const GO_LIVE_SHEETS = ["mulemark-staff-scan.pdf", "mulemark-tag-install.pdf"];
+
+function copyGoLiveSheets(ctx: CliContext): string[] {
+  const kit = path.join(ctx.repoRoot, "docs", "phase-e", "intake", "customer");
+  const dir = path.join(ctx.batchDir, "to-send");
+  const copied: string[] = [];
+  for (const f of GO_LIVE_SHEETS) {
+    if (!existsSync(path.join(kit, f))) continue;
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(path.join(kit, f), path.join(dir, f));
+    copied.push(`to-send\\${f}`);
+  }
+  return copied;
+}
+
+type ApprovalRow = { id: string; approver_kind: string; typed_name: string; typed_title: string; recorded_by_name: string | null; instructed_channel: string | null; created_at: string };
+
+/** The approval record, in words for the tag order. */
+function approvalWords(a: ApprovalRow): string {
+  return a.approver_kind === "customer"
+    ? `Approved in the app by ${a.typed_name} (${a.typed_title}) · record ${a.id.slice(0, 8)}`
+    : `Recorded by ${a.recorded_by_name ?? "Mulemark"} on the instruction of ${a.typed_name} (${a.typed_title})${a.instructed_channel ? `, by ${a.instructed_channel.replace("_", " ")}` : ""} · record ${a.id.slice(0, 8)}`;
+}
 
 function tagOrderFrom(cv: Record<string, unknown>): TagOrder {
   return { size: known(cv["tags.size"]), material: known(cv["tags.material"]), mounting: known(cv["tags.mounting"]), ship_to: known(cv["tags.ship_to"]), contact: known(cv["tags.contact"]) };
-}
-
-/** Email 03 for this version (the kit's template, filled). Nothing is sent: the operator sends it. */
-function launchEmail(input: { cv: Record<string, unknown>; company: string; label: string; draft: LaunchVersionDraft; reviewUrl: string | null; sender: string }): string {
-  const email = EMAILS.find((e: { file: string }) => e.file === "03-preview-ready");
-  if (!email) throw new Error("the kit has no email 03");
-  const first = (name: unknown) => known(name)?.split(/\s+/)[0] ?? null;
-  return plainText(
-    fillTemplate(emailDraftText(email), {
-      company_name: input.company,
-      approver_first_name: first(input.cv["approver.name"]),
-      approver_title: known(input.cv["approver.title"]),
-      content_version: input.label,
-      asset_count: input.draft.items.length,
-      included_codes_summary: input.draft.included_codes_summary,
-      excluded_note: input.draft.excluded_note,
-      preview_link: input.reviewUrl,
-      sender_name: input.sender,
-    })
-  );
 }
 
 async function versionItems(ctx: CliContext, reviewId: string): Promise<DiffItem[]> {
@@ -317,14 +419,30 @@ async function versionItems(ctx: CliContext, reviewId: string): Promise<DiffItem
   return (data ?? []) as DiffItem[];
 }
 
-export async function runCommand(ctx: CliContext): Promise<number> {
+/** `status`: the stage, who owns the next step and the draft to send. Reads only; works before an organization is known. */
+async function statusCommand(ctx: StatusContext): Promise<number> {
+  const evidence = await loadStageEvidence({ batchDir: ctx.batchDir, supabase: ctx.supabase, organizationId: ctx.organizationId });
+  const s = deriveStage(evidence);
+  Object.assign(ctx.facts ?? {}, { stage: s.stage, stage_key: s.key, owner: s.owner });
+  if (ctx.flags.json === true) console.log(JSON.stringify({ ...s, database: evidence.database }));
+  else for (const line of statusLines(ctx.company, ctx.batchDir, s)) ctx.log(line);
+  if (!evidence.database && s.stage >= 5) ctx.log("(No organization recorded for this batch on this target yet: the stages after drafting need --org.)");
+  return 0;
+}
+
+export async function runCommand(input: CliContext | StatusContext): Promise<number> {
+  if (input.command === "status") return statusCommand(input);
+  if (!input.organizationId || !input.supabase) throw new BatchRefusal("--org=<organization uuid> is required the first time (create the organization in the owner console)");
+  const ctx = input as CliContext;
+  const facts = ctx.facts ?? {};
   const hosted = ctx.target !== "local";
   switch (ctx.command) {
     case "preflight": {
       const p = await prepare(ctx, { runKitCheck: true });
       summarize(ctx, p);
       writeFileSync(path.join(checkDir(ctx), "preflight.json"), `${JSON.stringify({ plan_sha256: p.planSha, package_version: p.packageVersion, counts: p.plan.counts, review_state: p.plan.review_state, tags: p.plan.tags, organization_reasons: p.plan.organization_reasons }, null, 2)}\n`);
-      ctx.log(`Open ${writeReport(ctx, p)} · the customer's one email: ${path.join(ctx.batchDir, "check", "questions-email.txt")}`);
+      Object.assign(facts, { machines: p.plan.counts.machines, models: p.plan.counts.models, create: p.plan.counts.create, review_state: p.plan.review_state, blockers: p.plan.organization_reasons.filter((r) => r.severity === "blocker").length });
+      ctx.log(`Open ${await writeReport(ctx, p)} · the customer's one email: ${path.join(ctx.batchDir, "check", "questions-email.txt")}`);
       return 0;
     }
     case "plan": {
@@ -333,19 +451,22 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       summarize(ctx, p);
       const file = path.join(checkDir(ctx), `plan-v${p.packageVersion}.json`);
       writeFileSync(file, `${JSON.stringify(p.plan, null, 2)}\n`);
-      writeReport(ctx, p);
+      await writeReport(ctx, p);
+      Object.assign(facts, { plan_version: p.packageVersion, plan_sha256: p.planSha.slice(0, 12), machines: p.plan.counts.machines, models: p.plan.counts.models, create: p.plan.counts.create, tags: p.plan.tags.requested });
       ctx.log(`plan sha256 ${p.planSha}`);
       ctx.log(`written to ${file}. Apply it with: apply --approved-plan="${file}"`);
       return 0;
     }
     case "apply": {
       if (hosted && !ctx.git.clean) throw new BatchRefusal("a hosted apply needs a clean git tree");
-      const p = await prepare(ctx, { runKitCheck: false });
       const approvedFile = flag(ctx, "approved-plan");
-      if (hosted || approvedFile) {
-        if (!approvedFile) throw new BatchRefusal(`${ctx.target} applies only an approved plan: --approved-plan=<file>`);
-        const approved = JSON.parse(readFileSync(path.resolve(approvedFile), "utf8"));
+      if (hosted && !approvedFile) throw new BatchRefusal(`${ctx.target} applies only an approved plan: --approved-plan=<file>`);
+      const approved = approvedFile ? JSON.parse(readFileSync(path.resolve(approvedFile), "utf8")) : null;
+      // E5B: machines a launch of this same plan released (a first subset) are planned as approved; see asOfPlan.
+      const p = await prepare(ctx, { runKitCheck: false, ...(approved ? { asOfPlan: planHash(approved) } : {}) });
+      if (approved) {
         if (!samePlan(approved, p.plan)) throw new BatchRefusal("the approved plan differs from the plan computed now; nothing was written (run plan again)");
+        if (p.liveSincePlan) ctx.log(`${p.liveSincePlan} machines are live since this plan's launch: they stay as approved, and this apply adds nothing renters see to them`);
       } else if (ctx.flags.apply !== true) {
         throw new BatchRefusal("local apply needs --apply (or --approved-plan=<file>)");
       }
@@ -362,7 +483,8 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       const { items } = await ledger(ctx, p.planSha);
       const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
       const checks = machineChecks(p.plan, after, items);
-      ctx.log(`machine checks: ${checks.filter((c) => c.ok).length} pass, ${checks.filter((c) => !c.ok).length} fail · ${writeReport(ctx, p, { items, checks })}`);
+      Object.assign(facts, { batch_version: result.version, status: result.status, ...result.counts, checks_failed: checks.filter((c) => !c.ok).length });
+      ctx.log(`machine checks: ${checks.filter((c) => c.ok).length} pass, ${checks.filter((c) => !c.ok).length} fail · ${await writeReport(ctx, p, { items, checks })}`);
       return result.status === "applied" ? 0 : 3;
     }
     case "review": {
@@ -385,6 +507,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       const reviewer = flag(ctx, "reviewer");
       if (!reviewer) throw new BatchRefusal('--reviewer="Your Name" is required');
       const out = await reviewModel(plan, sha, modelKey, reviewer, flag(ctx, "note"), { supabase: ctx.supabase });
+      Object.assign(facts, { model: modelKey, reviewed: true, manual: out.state ?? "none" });
       if (out.revisionId) ctx.log(`${modelKey}: reviewed; manual ${out.state} (revision ${out.revisionId}). Run apply again to link its manual to the machines.`);
       else ctx.log(`${modelKey}: reviewed (no manual).`);
       return 0;
@@ -396,7 +519,8 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
       const checks = machineChecks(plan, after, items);
       const p: Prepared = { plan, planSha: sha, packageVersion: 0, packageDir: "", people: [] };
-      const file = writeReport(ctx, p, { items, checks });
+      const file = await writeReport(ctx, p, { items, checks });
+      Object.assign(facts, { batch_status: summary?.status ?? null, checks: checks.length, checks_failed: checks.filter((c) => !c.ok).length });
       ctx.log(`batch ${summary ? `v${summary.version} ${summary.status}` : "not applied yet"}`);
       ctx.log(`machine checks: ${checks.filter((c) => c.ok).length} pass, ${checks.filter((c) => !c.ok).length} fail · ${file}`);
       return checks.every((c) => c.ok) ? 0 : 1;
@@ -407,6 +531,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       if (!activity || !ACTIVITIES.includes(activity)) throw new BatchRefusal(`--activity must be one of ${ACTIVITIES.join(", ")}`);
       if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) throw new BatchRefusal("--minutes must be 1 to 600");
       appendFileSync(path.join(checkDir(ctx), "time-log.jsonl"), `${JSON.stringify({ activity, minutes, at: new Date().toISOString(), note: flag(ctx, "note") })}\n`);
+      Object.assign(facts, { activity, minutes });
       ctx.log(`logged ${minutes} min of ${activity}`);
       return 0;
     }
@@ -481,7 +606,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       if (!summary) throw new BatchRefusal("this plan has not been applied yet: run apply first");
       const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
       const checks = machineChecks(plan, after, items);
-      const cv = await packageCompanyValues(ctx, plan);
+      const { cv, leftOut } = await packageIntake(ctx, plan);
       const draft = buildLaunchVersion({
         plan,
         ledger: items,
@@ -491,6 +616,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
         exclude: list(ctx, "exclude"),
         tagOrder: tagOrderFrom(cv),
         names: new Map(after.assets.map((a) => [a.id, a.asset_name])),
+        leftOut,
       });
       for (const e of draft.excluded) ctx.log(`left out ${e.code}: ${e.why}`);
       if (!draft.items.length) throw new BatchRefusal("no machine is ready for a launch version yet (see the reasons above)");
@@ -517,6 +643,7 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       );
       const emailFile = path.join(checkDir(ctx), `email-03-v${prepared.version}.txt`);
       writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator }));
+      Object.assign(facts, { label: prepared.label, included: draft.items.length, excluded: draft.excluded.length, new_tags: draft.tag_order.new_tags, replaces: previousLabel });
       ctx.log(`${prepared.label}: ${draft.items.length} machines for review · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${previousLabel ? ` · replaces ${previousLabel} (${prepared.previous_status?.replace("_", " ")}) · ${diff.length} machines changed` : ""}`);
       if (draft.already_live.length) ctx.log(`already live (not in this version): ${draft.already_live.join(", ")}`);
       ctx.log(`report ${report}`);
@@ -543,11 +670,41 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       ctx.log(`${result.label}: ${result.status.replace("_", " ")} · released ${by("released").length + by("already_released").length} · changed since approval ${skipped.length} · stopped ${stopped.length} · still to do ${result.pending}`);
       if (skipped.length) ctx.log(`changed since approval, still held: ${skipped.map((o) => o.code).join(", ")}. Prepare a new version (launch) for them.`);
       if (stopped.length) ctx.log(`stopped (unexpected state; check them in the owner console): ${stopped.map((o) => o.code).join(", ")}`);
-      if (result.orgChanged) ctx.log("the company's own details changed after this version was prepared (name, logo, colour, support contacts): check the live pages.");
+      if (result.orgChanged) ctx.log("the company's own details changed after this version was prepared (name, logo, color, support contacts): check the live pages.");
+      Object.assign(facts, { label: result.label, status: result.status, released: by("released").length, already_released: by("already_released").length, skipped_changed: skipped.length, stopped: stopped.length, pending: result.pending });
       if (result.status === "releasing") {
         ctx.log("not finished: run release again to resume (released machines are skipped; no second code is made).");
         return 3;
       }
+      // Finished (released or partly released): the go-live email from what this version actually published. A release
+      // that made nothing live writes no go-live email: there is nothing live to announce.
+      if (!liveCodes(result.outcomes).length) {
+        ctx.log("nothing went live, so no go-live email was written. Check the machines above, then prepare a new version (launch).");
+        return 1;
+      }
+      const version = await versionByLabel(ctx, result.label);
+      const intake = await planIntake(ctx);
+      const { data: org, error: orgError } = await ctx.supabase
+        .from("organizations")
+        .select("notification_email, notify_damage_reports, notify_support_requests")
+        .eq("id", ctx.organizationId)
+        .maybeSingle();
+      if (orgError) throw new Error(`reading the notification settings failed (${orgError.message})`);
+      const emailFile = path.join(checkDir(ctx), `email-04-v${version.version}.txt`);
+      writeFileSync(
+        emailFile,
+        liveEmail({
+          company: version.company_name,
+          contactFirstName: intake ? contactFirstName(intake.cv, intake.people) : null,
+          label: result.label,
+          outcomes: result.outcomes,
+          excluded: Array.isArray(version.excluded) ? version.excluded : [],
+          notifications: (org as NotificationSettings | null) ?? null,
+          sender: operator,
+        })
+      );
+      const sheets = copyGoLiveSheets(ctx);
+      ctx.log(`go-live email to send (nothing was sent): ${emailFile}. Fill in the tag status${sheets.length ? ` and attach ${sheets.join(" and ")}` : ""}.`);
       return result.status === "released" ? 0 : 1;
     }
     case "tags": {
@@ -564,9 +721,75 @@ export async function runCommand(ctx: CliContext): Promise<number> {
       const ready = rows.filter((r) => r.artwork_ready).length;
       const authorized = rows.filter((r) => r.manufacture_authorized).length;
       ctx.log(`${rows.length} tags · artwork ready ${ready} · authorized for manufacture ${authorized}${ctx.target === "production" ? "" : " (TEST files: never manufactured)"} · ${dir}`);
-      return ready === rows.length ? 0 : 1;
+      Object.assign(facts, { tags: rows.length, ready, authorized });
+      if (ready !== rows.length) {
+        ctx.log("the tag order and the verification sheet wait until every tag's artwork is ready: fix the problems above and run tags again.");
+        return 1;
+      }
+      await handoffFiles(ctx, dir, rows);
+      return 0;
     }
     default:
-      throw new BatchRefusal("commands: preflight · enrich · plan · apply · review · report · time · abort · rollback · launch · release · tags");
+      throw new BatchRefusal("commands: preflight · enrich · plan · apply · review · report · time · status · abort · rollback · launch · release · tags");
   }
+}
+
+/**
+ * After `tags`: the tag order for this version (its approval, dates and tag choices filled in; people type only the queue
+ * dates) and the batch's pilot verification sheet. Each is written once, then left alone: they hold what people typed.
+ */
+async function handoffFiles(ctx: CliContext, dir: string, rows: Awaited<ReturnType<typeof tagFiles>>["rows"]): Promise<void> {
+  const test = ctx.target !== "production";
+  const prefix = test ? "TEST-" : "";
+  const label = rows[0]?.version ?? path.basename(dir).replace(/^TEST-/, "");
+  const version = await versionByLabel(ctx, label);
+  const today = zonedDate(new Date()) as string;
+  if (rows.length) {
+    const orderFile = path.join(dir, `${prefix}tag-order-${label}.xlsx`);
+    if (existsSync(orderFile)) ctx.log(`kept ${orderFile}: it holds the dates you typed`);
+    else {
+      const { data: approval } = await ctx.supabase
+        .from("launch_approvals")
+        .select("id, approver_kind, typed_name, typed_title, recorded_by_name, instructed_channel, created_at")
+        .eq("review_id", version.id)
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle();
+      const intake = await planIntake(ctx);
+      const a = approval as ApprovalRow | null;
+      writeFileSync(
+        orderFile,
+        await tagOrderXlsx(
+          {
+            company: version.company_name,
+            batch: intakeRef(ctx),
+            version: label,
+            approval: a ? approvalWords(a) : null,
+            approvedOn: a ? zonedDate(a.created_at) : null,
+            releasedOn: version.release_finished_at ? zonedDate(version.release_finished_at) : null,
+            test: test ? "Yes: TEST files, never manufactured" : "No",
+            installer: known(intake?.cv["tags.installer"]) ?? "Not decided",
+            shipTo: rows[0].ship_to,
+            contact: known(intake?.cv["tags.contact"]),
+            size: rows[0].size,
+            material: rows[0].material,
+            mounting: rows[0].mounting,
+            generator: rows[0].generator,
+            artworkReadyOn: today,
+          },
+          rows
+        )
+      );
+      ctx.log(`tag order: ${orderFile}. Type the queue dates on HANDOFF as they happen (status reads them).`);
+    }
+  }
+  const verificationFile = path.join(checkDir(ctx), "pilot-verification.xlsx");
+  if (existsSync(verificationFile)) return;
+  const line8 = rows.length
+    ? { result: "Pass", evidence: `${rows.length} of ${rows.length} SVG and PNG files decode to their exact URL (${path.basename(dir)}\\${prefix}manifest.json)`, by: "tags command", on: today }
+    : { result: "Not applicable", evidence: "No new tags in this version", by: "tags command", on: today };
+  writeFileSync(
+    verificationFile,
+    await verificationXlsx({ company: version.company_name, batch: intakeRef(ctx), version: label, mode: test ? "SIMULATED" : "", prefill: { 8: line8 } })
+  );
+  ctx.log(`pilot verification sheet: ${verificationFile}${test ? " (SIMULATED: a local or staging batch never counts)" : ""}. Lines 9 and 10 need a named person at the machine.`);
 }

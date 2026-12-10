@@ -1,0 +1,12 @@
+#,Check,Source,Evidence to record,Result,Evidence,Checked by,Checked on
+1,The invited Administrator signed in,Owner console › Organizations › Users,Their status shows active,,,,
+2,Roles are right,"Owner console › Users, against the CALL SHEET",Each person's role matches,,,,
+3,Company contact is right,"Owner console › Settings, against the CALL SHEET",Support phone and email as agreed,,,,
+4,Notifications reach the mailbox,The customer's reply,They confirm the test report's email arrived (or say where it went),,,,
+5,One labelled test event,A damage report from one live page,"Titled TEST – Mulemark go-live check, no action needed; its id (left out of the baseline)",,,,
+6,Nothing sent from staging,"Staging's dry-run log line, if staging was used","The log line, or Not applicable",,,,
+7,Pages and manuals match the equipment,Release output and a phone,Version released as approved; 3 pages checked on a phone,,,,
+8,The exact QR files decode,The tags command (manifest),Every SVG and PNG decoded to its exact URL,,,,
+9,Where tags go is approved (needs a person),A named person at the customer,Their name and the date,,,,
+10,A sample physical tag scanned (needs a person),"A person at the machine, and the app's scan record","Who scanned it, the unit number and the time",,,,
+11,Remaining unknowns disclosed,The sent go-live email (04),"Machines not live, and why, are named",,,,

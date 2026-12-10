@@ -1,10 +1,12 @@
 /**
- * Engineering Phase E3 — the words of every kit document (kit 2.0), as structured blocks rendered to PDF
+ * Engineering Phase E3 — the words of every kit document (kit 2.1 since E5B), as structured blocks rendered to PDF
  * (render-html.mjs via Chromium) and Word (render-docx.mjs). One source, so the PDF and the DOCX carry the same text.
  *
- * The customer gets one picture-first page (WHAT_TO_EXPECT); everything else is Mulemark's: the scope reference for
- * the commercial review and the four email templates, which the onboard commands fill. Commercial and legal wording
- * carries a visible DRAFT mark until reviewed; set REVIEWED.* to true after that review and rebuild.
+ * The customer gets one-page, picture-first sheets, each only at its stage (CUSTOMER_SHEETS): what to expect (with the
+ * welcome email), photos and files (only when they offer some), staff scanning (with the go-live email) and putting
+ * the tags on (with the tags). Everything else is Mulemark's: the scope reference for the commercial review and the six
+ * email templates, which the tools fill (docs/ONBOARDING_OPERATIONS_RUNBOOK.md). Commercial and legal wording carries a
+ * visible DRAFT mark until reviewed; set REVIEWED.* to true after that review and rebuild.
  * Spelling follows the app (US: "color", "license").
  */
 import { KIT } from "./kit-config.mjs";
@@ -82,7 +84,7 @@ export const WHAT_TO_EXPECT = {
     {
       t: "bullets",
       items: [
-        `A preview about ${KIT.reviewReadyBusinessDays} business days after the call: a target, not a promise.`,
+        `A preview ${KIT.reviewReadyBusinessDays} business days after we have everything: a target, not a promise.`,
         "Serial numbers and unused columns are never shown to renters.",
         `We spend up to ${KIT.researchMinutesPerModel} minutes finding each manual. Photography isn't included.`,
         "Who puts the tags on is set in your agreement.",
@@ -91,6 +93,122 @@ export const WHAT_TO_EXPECT = {
     { t: "p", text: `**Questions?** ${KIT.contactEmail}` },
   ],
 };
+
+// ------------------------------------------------------------------------------------------------ stage sheets
+
+const DONT_SEND = {
+  t: "frames",
+  columns: 5,
+  small: true,
+  items: [
+    { art: "no-password", caption: "Passwords" },
+    { art: "no-card", caption: "Card or bank details" },
+    { art: "no-id", caption: "ID documents" },
+    { art: "no-renter", caption: "Renter details" },
+    { art: "no-contract", caption: "Rental contracts" },
+  ],
+};
+
+/** Sent only when the customer offers photos or manuals (kit 2.1). */
+export const PHOTOS_FILES = {
+  id: "photos-and-files",
+  file: "mulemark-photos-and-files",
+  title: "Sending photos and files",
+  footer: `Mulemark: photos and files · kit ${KIT.workbookVersion}`,
+  compact: true,
+  blocks: [
+    { t: "cover", title: "Sending photos and files", subtitle: "Optional, any time: your pages can go live without them" },
+    {
+      t: "steps",
+      items: [
+        { art: "photo-whole-machine", n: 1, title: "Whole machine", text: "One machine per photo, in daylight", who: "You" },
+        { art: "photo-name-code", n: 2, title: "Name it", text: "Its unit number, like 00412", who: "You" },
+        { art: "manual-pages-phone", n: 3, title: "Manuals", text: "A PDF, or photos of the pages", who: "You" },
+        { art: "share-link", n: 4, title: "Send", text: "By email, or a share link for big files", who: "You" },
+      ],
+    },
+    { t: "h2", text: "Good to know" },
+    {
+      t: "bullets",
+      items: [
+        "Your photos and files are used on your own pages only, never shared with other companies.",
+        "Your own instructions for renters are welcome: your pages show them as yours.",
+        "Unsure whether a manual fits a machine? Send it and say so: we check it before renters see it.",
+      ],
+    },
+    { t: "h2", text: "Please don't send" },
+    DONT_SEND,
+    { t: "p", text: `**Questions?** ${KIT.contactEmail}` },
+  ],
+};
+
+/** Sent with the go-live email (04): the staff side of a scan, in the app's own words. */
+export const STAFF_SCAN = {
+  id: "staff-scan",
+  file: "mulemark-staff-scan",
+  title: "Scanning a tag at the yard",
+  footer: `Mulemark: scanning a tag · kit ${KIT.workbookVersion}`,
+  compact: true,
+  blocks: [
+    { t: "cover", title: "Scanning a tag at the yard", subtitle: "For your staff, on their own phones" },
+    {
+      t: "steps",
+      items: [
+        { art: "scan-tag", n: 1, title: "Scan", text: "Point the phone camera at the tag", who: "Staff" },
+        { art: "page-opens", n: 2, title: "Page opens", text: "The machine's page, as renters see it", who: "Staff" },
+        { art: "staff-link", n: 3, title: "Staff", text: "Signed in? Tap Open staff workflow", who: "Staff" },
+        { art: "outbound-check", n: 4, title: "Going out", text: "Start outbound inspection", who: "Staff" },
+        { art: "return-check", n: 5, title: "Coming back", text: "Complete return checklist", who: "Staff" },
+      ],
+    },
+    { t: "h2", text: "Good to know" },
+    {
+      t: "bullets",
+      items: [
+        "Each person signs in with their own account. Sign-in links are personal: please don't forward them.",
+        "Renters see the same page, without the staff workflow.",
+        "Renter reports are listed under Submissions in the app. Email alerts can be delayed or filtered, so check Submissions every day.",
+        "A tag won't scan, or opens the wrong machine? Note the unit number and tell us.",
+      ],
+    },
+    { t: "p", text: `**Questions?** ${KIT.contactEmail}` },
+  ],
+};
+
+/** Sent with the tags, for whoever attaches them (who that is stays open commercially: tags.installer). */
+export const TAG_INSTALL = {
+  id: "tag-install",
+  file: "mulemark-tag-install",
+  title: "Putting the tags on",
+  footer: `Mulemark: putting the tags on · kit ${KIT.workbookVersion}`,
+  compact: true,
+  blocks: [
+    { t: "cover", title: "Putting the tags on", subtitle: "For whoever attaches them, one machine at a time" },
+    {
+      t: "steps",
+      items: [
+        { art: "tag-match", n: 1, title: "Match", text: "Find the machine on the tag list", who: "Installer" },
+        { art: "clean-spot", n: 2, title: "Clean", text: "A clean, dry spot at the agreed place", who: "Installer" },
+        { art: "place-tag", n: 3, title: "Attach", text: "As the tag's own instructions say", who: "Installer" },
+        { art: "scan-check", n: 4, title: "Scan", text: "The page must show this unit number", who: "Installer" },
+        { art: "tell-us", n: 5, title: "Tell us", text: "When they're all on, and who did it", who: "Installer" },
+      ],
+    },
+    { t: "h2", text: "Good to know" },
+    {
+      t: "bullets",
+      items: [
+        "The page shows a different machine, or none? Stop, keep that tag off, and tell us the unit number.",
+        "Put each tag where renters can see and reach it with a phone.",
+        "Scanning a new tag counts one scan in the app. That's expected.",
+      ],
+    },
+    { t: "p", text: `**Questions?** ${KIT.contactEmail}` },
+  ],
+};
+
+/** The customer's sheets, in the order they are sent. Each is one page, picture-first; the PDF is what is sent. */
+export const CUSTOMER_SHEETS = [WHAT_TO_EXPECT, PHOTOS_FILES, STAFF_SCAN, TAG_INSTALL];
 
 // ------------------------------------------------------------------------------------------------ scope sheet
 
@@ -108,12 +226,28 @@ export const SCOPE = {
       t: "bullets",
       items: [
         "A 30-minute setup call, and the customer's equipment list taken exactly as their software exports it.",
-        "Setting up the company, the team's first sign-in and the email alerts in Mulemark.",
+        "Setting up the company and the team's first sign-in in Mulemark. Their Administrator sets where email alerts go.",
         "Importing the equipment as private drafts.",
         "An equipment page for each machine, built from the customer's rules and the maker's manuals, using approved reusable templates where they exist.",
-        "One consolidated list of anything still missing.",
+        "One consolidated list of anything still missing, each item with the customer's choices.",
         "A preview of every page for the customer's approval.",
         "Tags for the approved equipment.",
+      ],
+    },
+    { t: "h2", text: "Who does what" },
+    {
+      t: "table",
+      head: ["Step", "The customer", "Mulemark"],
+      widths: [20, 40, 40],
+      rows: [
+        ["Equipment list", "Sends it as their software exports it.", "Reads it as it is; never retypes it."],
+        ["Call", "30 minutes of answers.", "Fills in the setup workbook."],
+        ["Missing facts", "Answers the one list, or leaves a machine out for now.", "Asks once. Never guesses safety facts."],
+        ["Pages", "Nothing.", "Finds manuals (capped), prepares and checks one page per model."],
+        ["Review", "Checks one page per model on a phone; an Administrator approves in the app.", "Sends the preview. Records an emailed approval only as given on the customer's instruction."],
+        ["Notifications", "Their Administrator sets where reports go (Settings › Notifications).", "Reminds them; the go-live email says what is set."],
+        ["Tags", "Receives them. Attaches them if the agreement says so.", "Makes the artwork, orders and ships the tags."],
+        ["After go-live", "Scans each tag once after it's on.", "Checks in at 7 and 30 days with what the app recorded."],
       ],
     },
     { t: "h2", text: "What the customer provides" },
@@ -143,17 +277,20 @@ export const SCOPE = {
     {
       t: "bullets",
       items: [
-        "A batch is the equipment set up together. It's complete when the list and the call answers are in.",
-        `The working target is a preview ready for review about ${KIT.reviewReadyBusinessDays} business days after a complete batch. It's a target, not a promise.`,
+        "A batch is the equipment set up together. It's complete (Day 0) when the list and the call answers are in, and every question is answered or the customer has chosen to leave that machine out for now.",
+        `The working target is a preview ready for review ${KIT.reviewReadyBusinessDays} business days after Day 0 (Pacific Time). It's a target, not a promise: if it moves, the customer hears the same day, with a new date. Time waiting for their answers pauses it.`,
+        "A large batch can start with a first set of models, if the customer agrees, with the rest in a second preview.",
         "Time waiting on the customer, tag manufacturing and Mulemark's hands-on time are recorded separately, to plan the work. What the customer pays is set by their agreement.",
         "Metal tags may take longer than the pages.",
         "Who puts the tags on is set in the agreement. It's still open for this review, and the customer's time estimate (about 1–2 hours at their desk) leaves it out.",
       ],
     },
+    { t: "h2", text: "Support" },
+    { t: "p", text: "Renters reach the customer's own support contact, shown on every page. Mulemark answers the customer on business days (Pacific Time) and is not an emergency service. Email alerts can be delayed or filtered: the app's Submissions page is the record." },
     { t: "h2", text: "Launching in parts" },
     { t: "p", text: "If some machines aren't ready, the complete ones can go live first, but only when the customer asks. The approval lists what's included and what's left out." },
     { t: "h2", text: "Approval" },
-    { t: "p", text: "An Administrator of the customer's company approves a specific content version for the listed machines in the app, typing their name and title under the approval wording. A reply of \"Approved\" to the preview email also works: Mulemark records it in the app as approved on the customer's instruction, never as the customer's own. Nothing goes live and no tag is made before that approval. The approval records who checked what and when. It isn't an electronic signature, a contract or a waiver, and it doesn't change either company's responsibilities." },
+    { t: "p", text: "An active Administrator of the customer's company approves a specific content version for the listed machines in the app, typing their name and title under the approval wording. A reply of \"Approved\" to the preview email also works: Mulemark records it in the app as approved on the customer's instruction, never as the customer's own. Nothing goes live and no tag is made before that approval. The approval records who checked what and when. It isn't an electronic signature, a contract or a waiver, and it doesn't change either company's responsibilities." },
     { t: "h2", text: "The customer's data" },
     {
       t: "bullets",
@@ -172,25 +309,34 @@ export const SCOPE = {
 
 // ------------------------------------------------------------------------------------------------ emails
 
-/** Every placeholder the email templates may use. The tests check the templates use no others. */
+/** Every placeholder the email templates may use. The tests check the templates use no others, and each is used. */
 export const PLACEHOLDERS = [
-  ["company_name", "The customer's company name (filled by the tools from the CALL SHEET)."],
+  ["company_name", "The customer's company name (filled by the tools)."],
   ["contact_first_name", "First name of the person you're writing to (filled from the CALL SHEET's first Administrator, else the approver)."],
   ["call_times", "Two or three times that suit you for the 30-minute call, or your booking link."],
-  ["sender_name", "Your name (filled once you've given it with --sender)."],
+  ["sender_name", "Your name (filled once you've given it with --sender, or --operator for launch and release)."],
   ["missing_count", "Number of questions (filled by onboard:check)."],
-  ["missing_items", "The numbered questions (filled by onboard:check)."],
+  ["missing_items", "The numbered questions, each machine question with the customer's choices (filled by onboard:check)."],
+  ["asset_count", "Number of machines: in the batch (02-received) or in this version (03) (filled by the tools)."],
+  ["model_count", "Number of models in the batch (filled by onboard:check)."],
+  ["target_date", "Day 0 plus 3 working days, Pacific Time (filled by onboard:check; check public holidays before sending)."],
+  ["scope_note", "The proposed first subset when the batch doesn't fit the target, else nothing (filled by onboard:check)."],
   ["approver_first_name", "The approver's first name (filled from the CALL SHEET)."],
   ["approver_title", "The approver's job title (filled from the CALL SHEET)."],
   ["preview_link", "Where the customer reviews and approves: the app's launch page (filled by launch)."],
-  ["content_version", "The launch version being approved, e.g. v2-1a2b3c4d (filled by launch)."],
-  ["asset_count", "Number of machines in this version (filled by onboard:check, then by launch)."],
-  ["included_codes_summary", "Their unit numbers, in short form (filled by onboard:check, then by launch)."],
-  ["excluded_note", "Machines not in this version, with the reason, if any (filled by onboard:check, then by launch; empty when none)."],
-  ["live_count", "Number of machines now live (filled by onboard:check; edit it for a partial launch)."],
-  ["not_live_note", "Machines not live yet, if any (filled by onboard:check; empty when none)."],
-  ["tag_status", "Where the tags are: in production, shipped or delivered."],
-  ["notification_email", "Where renter reports go (filled from the CALL SHEET)."],
+  ["content_version", "The launch version, e.g. v2-1a2b3c4d (filled by launch and release)."],
+  ["included_codes_summary", "The version's unit numbers, in short form (filled by launch)."],
+  ["excluded_note", "Machines not in this version, with the reason, if any (filled by launch; empty when none)."],
+  ["live_count", "Number of machines live from this version (filled by release; type it in a check-in)."],
+  ["live_codes_summary", "Their unit numbers, in short form (filled by release)."],
+  ["not_live_note", "Machines of this version not live, with the reason, if any (filled by release; empty when none)."],
+  ["notification_line", "Where renter reports are emailed, as stored in the app, or that none is set yet (filled by release)."],
+  ["tag_status", "Where the tags are: being made, shipped or delivered (from the tag order's dates; you fill it)."],
+  ["period", "week or month (you fill it)."],
+  ["scan_count", "Scans recorded since go-live (from the baseline queries; observed only)."],
+  ["scanned_machines", "Live machines scanned at least once (from the baseline queries)."],
+  ["report_count", "Renter reports (damage and support) since go-live (from the baseline queries)."],
+  ["return_count", "Return checklists since go-live (from the baseline queries)."],
 ];
 
 /**
@@ -212,36 +358,53 @@ export const EMAILS = [
     subject: "Getting {{company_name}} set up on Mulemark",
     body: [
       "Hi {{contact_first_name}},",
-      "Thanks for choosing Mulemark. Setting up takes about 1–2 hours of your time at your desk, in total; the attached page shows how it goes.",
       {
+        lead: "Thanks for choosing Mulemark. Getting set up takes about 1–2 hours of your time, in three steps:",
         list: [
-          "Pick a time for a 30-minute call: {{call_times}}",
-          "Before the call, email me the list of machines you want tags on (skip sold units and small tools), exactly as your rental software exports it. CSV or Excel is fine. If you open it to look, close it without saving: saving in Excel can drop the zeros from unit numbers like 00412. No rental software? Any list works, or the attached template.",
+          "Email me your equipment list: the machines you want tags on, exactly as your rental software exports it (CSV or Excel). Opened it in Excel? Close without saving: saving can drop the zeros from unit numbers like 00412. No rental software? Use the attached template.",
+          "A 30-minute call: {{call_times}}. We'll ask who approves your pages, who gets renter reports and where the tags go.",
+          "Later, 20–30 minutes on your phone to check your pages and approve them.",
         ],
         numbered: true,
       },
-      "That's all for now. Please don't send passwords, card numbers, ID documents or renter details.",
-      "To see what a finished equipment page looks like, visit getmulemark.com/demo on your phone.",
+      "Next: once we have your list and the call answers, we'll email you the date your preview should be ready.",
+      "Please don't send passwords, card numbers, ID documents or renter details.",
       "{{sender_name}}\nMulemark",
     ],
   },
   {
     file: "02-questions",
-    title: "Questions email",
-    when: "Only if something is still missing after the call. onboard:check writes it, filled in, as check\\questions-email.txt, and removes it again once nothing is left to ask.",
+    title: "Questions email (the one correction request)",
+    when: "Only if something is still missing after the call. onboard:check writes it, filled in, as check\\questions-email.txt (and a numbered copy each time it changes), and removes it once nothing is left to ask.",
     subject: "{{company_name}}: {{missing_count}} quick questions to finish your pages",
     body: [
       "Hi {{contact_first_name}},",
-      "Thanks for the call and your list. To finish your pages, we need the answers below. This is the complete list; we won't send another unless something changes.",
+      "Thanks for your list. To finish your pages, we need the answers below. This is the complete list; we won't send another unless something changes.",
       "{{missing_items}}",
-      "Just reply to this email. Don't know an answer for a machine? Say so: if you'd like, we'll launch the others first and add it later.",
+      "Just reply to this email, by number. For any machine, you can also say \"leave it out\": we'll launch the others first and add it later. We never guess manuals, fuel or fitted equipment.",
+      "We'll confirm your preview date once we have the answers.",
+      "{{sender_name}}\nMulemark",
+    ],
+  },
+  {
+    file: "02-received",
+    title: "Everything received (Day 0)",
+    when: "Day 0: nothing is left to ask the customer. onboard:check writes it as check\\received-email.txt with the target date and any first subset. Check public holidays before sending.",
+    review: "commercial",
+    subject: "{{company_name}}: we have everything we need",
+    body: [
+      "Hi {{contact_first_name}},",
+      "Thanks: we have everything we need for your {{asset_count}} machines ({{model_count}} models).",
+      "We aim to have your preview ready by {{target_date}} (3 business days, Pacific Time). It's a target, not a guarantee: if it moves, we'll tell you the same day, with a new date.",
+      "{{scope_note}}",
+      "There's nothing for you to do until then, and nothing goes live before you approve it.",
       "{{sender_name}}\nMulemark",
     ],
   },
   {
     file: "03-preview-ready",
     title: "Preview email (with the approval wording)",
-    when: "When a launch version is ready for the customer. The launch command writes it as check\\email-03-v<k>.txt with the version, the machines and the link filled in (onboard:check's email-3-preview-ready.txt is an early draft). The customer approves in the app. If they reply \"Approved\" instead, record it in the owner console as approved on their instruction.",
+    when: "When a launch version is ready for the customer. The launch command writes it as check\\email-03-v<k>.txt with the version, the machines and the link filled in. The customer approves in the app. If they reply \"Approved\" instead, record it in the owner console as approved on their instruction.",
     review: "approval",
     subject: "Your Mulemark pages are ready to check",
     body: [
@@ -253,6 +416,7 @@ export const EMAILS = [
         list: ["Names and models", "Your support phone and email", "The manual buttons", "Your rules"],
       },
       "Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply \"Approved\", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.",
+      "While you're signed in, please open Settings › Notifications and set where renter reports are emailed. Only an Administrator can.",
       "Approving confirms this:",
       ...APPROVAL_LINES,
       "{{sender_name}}\nMulemark",
@@ -261,22 +425,39 @@ export const EMAILS = [
   {
     file: "04-live",
     title: "Go-live email",
-    when: "When the pages are live. onboard:check writes it as email-4-live.txt with names and counts filled in; add the tag status.",
+    when: "When a version is released. The release command writes it as check\\email-04-v<k>.txt from what was actually released and what the app has stored. Fill in the tag status, attach the staff and tag sheets, then send.",
+    review: "commercial",
     subject: "{{company_name}} is live on Mulemark",
     body: [
       "Hi {{contact_first_name}},",
-      "Your equipment pages are live. Scanning a tag opens the page for that machine.",
+      "Your equipment pages are live: {{live_count}} machines ({{live_codes_summary}}), content version {{content_version}}. Scanning a tag opens the page for that machine.{{not_live_note}}",
       {
         list: [
-          "Live now: {{live_count}} machines",
           "Tags: {{tag_status}}",
-          "Your team: each person gets their own sign-in link, sent separately. Links are personal; please don't forward them.",
-          "Renter reports go to {{notification_email}}.",
-          "Photos: add one any time from your phone. Sign in, open the machine under Assets, choose Upload an image under Cover image, then Save changes.",
+          "Renter reports: {{notification_line}}",
+          "Email can be delayed or filtered, so the Submissions page in the app is the record: please check it every day.",
+          "Your team: each person signs in with their own account. Sign-in links are personal; please don't forward them.",
+          "Staff: the first attached page shows how to scan a tag and open the staff workflow.",
+          "Putting the tags on: the second attached page shows how, for whoever attaches them.",
         ],
       },
-      "{{not_live_note}}",
+      "Support: we answer on business days (Pacific Time). Mulemark is not an emergency service.",
       `If anything looks wrong, reply here or write to ${KIT.contactEmail}.`,
+      "{{sender_name}}\nMulemark",
+    ],
+  },
+  {
+    file: "05-check-in",
+    title: "Check-in (7 and 30 days)",
+    when: "7 days and 30 days after go-live. Fill in the numbers from the baseline queries (observed counts only, never estimates), then send.",
+    subject: "{{company_name}}: your first {{period}} on Mulemark",
+    body: [
+      "Hi {{contact_first_name}},",
+      {
+        lead: "A quick check-in, a {{period}} after go-live. What Mulemark recorded so far:",
+        list: ["Scans: {{scan_count}}, on {{scanned_machines}} of your {{live_count}} live machines", "Renter reports: {{report_count}}", "Return checklists: {{return_count}}"],
+      },
+      "Anything not working for you or your staff? Machines to add, pages to change, a tag that won't scan? Just reply.",
       "{{sender_name}}\nMulemark",
     ],
   },
@@ -285,5 +466,6 @@ export const EMAILS = [
 /** The DRAFT note an email carries until its wording is reviewed (shown in the template and on top of each draft). */
 export function emailReviewNote(email) {
   if (!email.review || REVIEWED[email.review]) return null;
+  if (email.review === "commercial") return `${DRAFT_COMMERCIAL}. Don't send this wording to a real customer until it's reviewed.`;
   return `${email.review === "legal" ? DRAFT_LEGAL : DRAFT_COMMERCIAL}. Don't send the approval wording to a customer until it's reviewed.`;
 }

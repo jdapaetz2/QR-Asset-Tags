@@ -1,5 +1,5 @@
 /**
- * Engineering Phase E3 — the versioned field mapping for the setup workbook (kit 2.0).
+ * Engineering Phase E3 — the versioned field mapping for the setup workbook (kit 2.1, mapping 1.2.0 since E5B).
  *
  * One definition drives the workbook's CALL SHEET and tables, the reader and the readiness rules, and it is published
  * as docs/phase-e/intake/internal/field-mapping-<version>.json for E4. Since kit 2.0 the workbook is Mulemark's own
@@ -8,7 +8,12 @@
  * Tiers: "start" = needed to import a private draft; "golive" = needed before the pages can go live (review-ready);
  * "optional". Targets name where a value lands: the current CSV import column (lib/onboarding/import.ts), the content
  * contract path (docs/phase-e/schema/equipment-content.schema.json 1.3.0), the app column, or "kit_only" with the
- * reason when the product has no home for it yet. Labels can change between versions; keys never do.
+ * reason when the product has no home for it yet. Labels can change between versions; keys never do: a key the tools
+ * no longer use is retired (RETIRED_KEYS) and simply ignored when an older workbook still carries it.
+ *
+ * `safety: true` marks the facts that page guidance depends on (manual, its applicability, the customer's own
+ * instructions, fuel or power, fitted options, differences). They are never guessed and never left out of a machine
+ * that goes live: the customer supplies them, or the machine waits for a later version (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §4).
  */
 import { KIT, LISTS } from "./kit-config.mjs";
 
@@ -19,6 +24,18 @@ export const TIER_LABEL = { start: "TO START", golive: "BEFORE GO-LIVE", optiona
 export const LAYOUT = { titleRow: 1, noteRow: 2, bandRow: 3, labelRow: 4, hintRow: 5, firstDataRow: 6 };
 
 const f = (key, label, tier, type, extra = {}) => ({ key, label, tier, type, ...extra });
+
+/**
+ * Keys of earlier versions the tools no longer read, with why. A 2.0 workbook that still has them reads as before;
+ * their values are ignored (the reader matches labels, and these labels are gone).
+ */
+export const RETIRED_KEYS = {
+  "company.support_hours": "Retired in 1.2.0: hours drafted into a page's Emergency section read as an emergency promise. The pages show the support phone and email only.",
+  "batch.preview_sent_on": "Retired in 1.2.0: the launch version's prepared time is recorded in the app (launch_reviews.created_at).",
+  "batch.approved_on": "Retired in 1.2.0: the approval is recorded in the app (launch_approvals.created_at).",
+  "batch.live_on": "Retired in 1.2.0: the release time is recorded in the app (launch_reviews.release_finished_at).",
+  "batch.hands_on_minutes": "Retired in 1.2.0: hands-on minutes are logged per activity with the batch tool's time command (check\\time-log.jsonl).",
+};
 
 // ------------------------------------------------------------------------------------------------ CALL SHEET
 
@@ -81,25 +98,21 @@ export const COMPANY_SECTIONS = [
   {
     title: "Ask on the call (in this order; people go in the table on the right)",
     fields: [
-      f("company.support_hours", "Support hours", "optional", "text", {
-        hint: "e.g. Mon–Fri 7 am–5 pm. Shown in each page's support section.",
-        targets: { contract: "organization.support.hours", app: "equipment_pages.emergency_notes (drafted by Mulemark; no hours column)" },
-      }),
       f("approver.name", "Who approves the pages: name", "golive", "text", {
-        hint: "Gets the preview email and replies Approved.",
-        targets: { contract: "organization.approver.name_ref (reference only; the name stays in private storage)", app: "approval record (E5A)" },
+        hint: "An Administrator of their company: invited as one, signs in and approves in the app (Launch).",
+        targets: { contract: "organization.approver.name_ref (reference only; the name stays in private storage)", app: "launch_approvals.typed_name (typed by the approver in the app)" },
       }),
       f("approver.title", "Approver's job title", "golive", "text", {
-        hint: "e.g. Operations manager",
-        targets: { contract: "organization.approver.role", app: "approval record (E5A)" },
+        hint: "e.g. Operations manager. The approver types it again in the app when approving.",
+        targets: { contract: "organization.approver.role", app: "launch_approvals.typed_title" },
       }),
       f("approver.email", "Approver's email", "golive", "email", {
-        hint: "The preview email goes here.",
+        hint: "Invited as Administrator (owner console › Users); the preview email goes here.",
         targets: { app: "profiles.email (invited as Administrator)", kit_only: "Manifests never hold real names or addresses." },
       }),
-      f("alerts.notification_email", "Where renter reports go (one email)", "golive", "email", {
-        hint: "Damage and support reports and the daily summary.",
-        targets: { contract: "organization.notifications.address_role", app: "organizations.notification_email" },
+      f("alerts.notification_email", "Where renter reports go (one email)", "optional", "email", {
+        hint: "Optional. Only their Administrator can set it, in Settings › Notifications; email 3 asks them to. Noted here to remind them.",
+        targets: { contract: "organization.notifications.address_role", app: "organizations.notification_email (set by the customer's Administrator)" },
       }),
       f("alerts.urgent_email", "Urgent reports also to (one email)", "optional", "email", {
         hint: "Reports marked unsafe to use or can't move also go here. Blank: no copy.",
@@ -112,6 +125,11 @@ export const COMPANY_SECTIONS = [
       f("tags.contact", "Tag delivery contact", "optional", "text", {
         hint: "Name and phone for the courier.",
         targets: { kit_only: "Tag requests have no delivery contact; used on the tag order." },
+      }),
+      f("tags.installer", "Who puts the tags on", "optional", "choice", {
+        list: "tagInstaller",
+        hint: "As their agreement sets: Customer, Mulemark or Not decided (blank). The tag order and the install sheet use it.",
+        targets: { kit_only: "Commercial term, still open (scope sheet); recorded on the tag order." },
       }),
     ],
   },
@@ -145,46 +163,30 @@ export const COMPANY_SECTIONS = [
       }),
       f("tags.mounting", "How tags attach", "optional", "choice", {
         list: "tagMounting",
-        hint: "Blank or Not sure: recommend one.",
-        targets: { app: "tag_requests.mounting_method", kit_only: "Not in the content contract." },
+        hint: "Blank or Not sure: recommend one. Goes on the launch version's tag order.",
+        targets: { app: "launch_reviews.tag_order.mounting (the tags command's tag order)", kit_only: "Not in the content contract." },
       }),
       f("tags.size", "Tag size", "optional", "choice", {
         list: "tagSize",
-        hint: "Blank or Not sure: as the agreement sets.",
-        targets: { app: "tag_requests.tag_size", kit_only: "Not in the content contract." },
+        hint: "Blank or Not sure: as the agreement sets. Goes on the launch version's tag order.",
+        targets: { app: "launch_reviews.tag_order.size (the tags command's tag order)", kit_only: "Not in the content contract." },
       }),
       f("tags.material", "Tag material", "optional", "choice", {
         list: "tagMaterial",
-        hint: "Blank or Not sure: as the agreement sets.",
-        targets: { app: "tag_requests.material", kit_only: "Not in the content contract." },
+        hint: "Blank or Not sure: as the agreement sets. Goes on the launch version's tag order.",
+        targets: { app: "launch_reviews.tag_order.material (the tags command's tag order)", kit_only: "Not in the content contract." },
       }),
     ],
   },
   {
-    title: "Dates and time (this batch)",
+    title: "Day 0 (this batch; the tools record the other dates and the minutes)",
     fields: [
       f("batch.complete_on", "Everything in (list and call answers)", "optional", "date", {
-        hint: "The day the batch was complete: the 3-business-day target starts here.",
+        hint: "Day 0: the list and call answers are in and every question is answered or decided. The 3-business-day target starts here.",
         targets: { contract: "batch.measurements.batch_complete_at" },
       }),
-      f("batch.preview_sent_on", "Preview sent", "optional", "date", {
-        hint: "The day the preview email went out (review-ready).",
-        targets: { contract: "batch.measurements.review_ready_at" },
-      }),
-      f("batch.approved_on", "Approved", "optional", "date", {
-        hint: "The day of their Approved reply; save the reply in the batch folder.",
-        targets: { kit_only: "The approval record itself is E5A's." },
-      }),
-      f("batch.live_on", "Live", "optional", "date", {
-        hint: "The day the pages went live.",
-        targets: { kit_only: "Recorded for the batch; not a contract field." },
-      }),
-      f("batch.hands_on_minutes", "Hands-on minutes (Mulemark)", "optional", "number", {
-        hint: "Total for this batch: call, research, pages, emails.",
-        targets: { contract: "batch.measurements.hands_on_minutes" },
-      }),
       f("batch.customer_wait_hours", "Hours waiting on the customer", "optional", "number", {
-        hint: "Optional: from a question to their answer.",
+        hint: "Optional: working hours the target paused for their answers.",
         targets: { contract: "batch.measurements.customer_wait_hours" },
       }),
     ],
@@ -252,11 +254,13 @@ const ASSET_DEFS = [
     targets: { contract: "assets[].photo", app: "assets.cover_image_url (uploaded by Mulemark)" },
   }),
   f("asset.fitted", "Fitted options on this unit", "optional", "text", {
+    safety: true,
     width: 22,
     hint: "e.g. Thumb, spare tire",
     targets: { contract: "assets[].fitted_options", app: "equipment_pages (drafted)" },
   }),
   f("asset.differences", "What's different about this unit?", "optional", "text", {
+    safety: true,
     width: 26,
     hint: "Anything that differs from the model",
     targets: { contract: "assets[].exceptions (your statement, reviewed before use)", app: "equipment_pages (drafted)" },
@@ -281,6 +285,12 @@ const ASSET_DEFS = [
     hint: "Never published",
     targets: { kit_only: "Read by Mulemark; never published." },
   }),
+  f("asset.scope", "This batch", "optional", "choice", {
+    list: "assetScope",
+    width: 18,
+    hint: "Blank: Include. Leave out for now: the customer chose to wait; it isn't drafted until this says Include",
+    targets: { kit_only: "Which machines this batch drafts. A machine left out for now isn't asked about, imported or drafted; run.json and the received email list it. Never published." },
+  }),
 ];
 
 export const ASSET_COLUMNS = inOrder(ASSET_DEFS, [
@@ -296,6 +306,7 @@ export const ASSET_COLUMNS = inOrder(ASSET_DEFS, [
   "asset.differences",
   "asset.unit_support",
   "asset.notes",
+  "asset.scope",
 ]);
 
 // ------------------------------------------------------------------------------------------------ MODELS
@@ -328,6 +339,7 @@ const MODEL_DEFS = [
     targets: { contract: "models[].category", app: "assets.category (when the asset row leaves it blank)" },
   }),
   f("model.manual", "Manual", "golive", "choice+text", {
+    safety: true,
     list: "manual",
     width: 30,
     hint: "Blank: search for the maker's manual first. Then its web link or a file they sent. Not found: Not sure (asked once). None: Not available",
@@ -340,12 +352,14 @@ const MODEL_DEFS = [
     targets: { contract: "sources[].rights.redistribution", app: "documents.visibility" },
   }),
   f("model.manual_depends", "Manual changes by year or serial?", "optional", "choice", {
+    safety: true,
     list: "yesNoNotSure",
     width: 16,
     hint: "Not sure: check the manual",
     targets: { contract: "models[].applicability.notes" },
   }),
   f("model.instructions", "Customer's instructions for renters", "optional", "text", {
+    safety: true,
     width: 26,
     hint: "File name of anything they already hand out, or None",
     targets: { contract: "sources[] (customer-file)", app: "equipment_pages (drafted, cited)" },
@@ -363,6 +377,7 @@ const MODEL_DEFS = [
     targets: { contract: "sources[].rights.status" },
   }),
   f("model.fuel", "Fuel or power", "optional", "choice+text", {
+    safety: true,
     list: "fuel",
     width: 16,
     hint: "e.g. Diesel, Battery, None",
@@ -502,7 +517,10 @@ export function mappingDocument() {
     mapping_version: KIT.mappingVersion,
     workbook_version: KIT.workbookVersion,
     description:
-      "Mulemark's setup workbook (kit 2.0): filled by Mulemark from a call with the customer and the customer's own equipment list. Stable keys, tiers and targets. Labels can change between versions; keys do not. Tiers: start = needed for a private draft import; golive = needed before go-live (review-ready); optional.",
+      "Mulemark's setup workbook (kit 2.1): filled by Mulemark from a call with the customer and the customer's own equipment list. Stable keys, tiers and targets. Labels can change between versions; keys do not (retired keys are listed). Tiers: start = needed for a private draft import; golive = needed before go-live (review-ready); optional. safety = a fact page guidance depends on: supplied by the customer or the machine waits, never guessed.",
+    retired_keys: RETIRED_KEYS,
+    safety_keys: allFields().filter((x) => x.safety).map((x) => x.key),
+    safety_rule: "A safety key is never guessed and never omitted for a machine that goes live: the customer supplies it (including that there is none, e.g. no manual exists), or the machine is left out of the launch version until it is supplied.",
     unknown_answers: LISTS.unknown,
     unknown_answer_meaning: {
       "Not available": "The fact or file does not exist or the customer cannot get it.",
@@ -518,6 +536,8 @@ export function mappingDocument() {
       "model.manual_share": "Blank or Not sure: renters get a link to the maker's official copy; a file the customer sent stays private. Showing a copy needs permission on record.",
       "model.manual_depends": "Models filled from the customer's list start as Not sure, so checking it is on Mulemark's to-do list.",
       "tags.ship_to": "Needed before tags are made: asked once if it's still blank.",
+      "tags.installer": "Blank means Not decided: the install sheet is written for whoever attaches the tags.",
+      "alerts.notification_email": "Not set by Mulemark: the customer's Administrator sets it in Settings › Notifications (email 3 asks them; the go-live email reports what is stored).",
       "alerts.*": "Blank keeps the app's own setting (damage Yes, support Yes, return emails Off, tag updates No, photo previews Yes).",
     },
     file_defaults: {

@@ -2,11 +2,12 @@
  * Engineering Phase E3 — readiness under the content contract's §3 rules: each rule gives its status, field and who
  * acts; customer items outrank Mulemark items, which outrank warnings; assets inherit their model's items; READY only
  * with nothing at all; no count ever clears a blocker. Kit 2.0 asks the customer only what only they know: manuals,
- * the workbook's bookkeeping and the inbox are Mulemark's; a blank tag means New tag; photos never block.
+ * the workbook's bookkeeping and the inbox are Mulemark's; a blank tag means New tag; photos never block. Kit 2.1: the
+ * notification address is the customer Administrator's to set in the app, so a bad one only warns.
  */
 import { describe, expect, it } from "vitest";
 
-import { assessIntake, statusOf } from "./readiness.mjs";
+import { allReasons, assessIntake, scopeOf, statusOf } from "./readiness.mjs";
 import { GOOD_ASSET, GOOD_COMPANY, GOOD_MODEL, GOOD_PEOPLE, GOOD_UPLOAD, PREPARED_CLEARED, intakeOf } from "./test-helpers.mjs";
 
 const base = (over = {}) =>
@@ -152,6 +153,47 @@ describe("asset rules", () => {
   });
 });
 
+describe("a machine the customer chose to leave out for now (E5B: ASSETS › This batch)", () => {
+  const leave = { "asset.scope": "Leave out for now" };
+  it("reads blank and Include as in, Leave out for now as out, and anything else as unclear", () => {
+    for (const v of [null, "", "Include", " include "]) expect(scopeOf(v), String(v)).toBe("include");
+    for (const v of ["Leave out for now", "leave  out for now"]) expect(scopeOf(v)).toBe("left-out");
+    for (const v of ["Leave out", "No", "later"]) expect(scopeOf(v), v).toBe("unclear");
+  });
+
+  it("is neither asked about, worked on nor drafted; what it needs waits with it", () => {
+    const r = assessIntake(base({ assets: [GOOD_ASSET, { ...GOOD_ASSET, "asset.code": "PC-07", "asset.model": "Not sure", "asset.unit_support": "call Dave", ...leave }] }), { upload: GOOD_UPLOAD, prepared: PREPARED_CLEARED });
+    const out = asset(r, "PC-07");
+    expect(out).toMatchObject({ status: "LEFT_OUT", leftOut: true, draftImport: false });
+    expect(codes(out.own)).toEqual(["left-out:warning"]);
+    expect(codes(out.deferred)).toEqual(["model-unknown:customer", "photo-folder-empty:mulemark", "unit-support-invalid:customer"]);
+    expect(allReasons(r).some((x) => x.severity === "blocker")).toBe(false);
+    expect(r.summary).toMatchObject({ total: 2, leftOut: 1, inBatch: 1, draftImportable: 1 });
+    expect(r.summary.assets.LEFT_OUT).toBe(1);
+    // The machine that stays is unaffected.
+    expect(asset(r).status).toBe("READY");
+  });
+
+  it("takes its model's work with it when every machine of the model is left out; a shared model keeps its work", () => {
+    const depends = { ...GOOD_MODEL, "model.manual_depends": "Yes" };
+    const all = assessIntake(base({ models: [depends], assets: [{ ...GOOD_ASSET, "asset.serial": null, "asset.year": null, ...leave }] }));
+    expect(all.models[0].status).toBe("LEFT_OUT");
+    expect(codes(all.models[0].reasons)).toEqual(["model-left-out:warning"]);
+    expect(codes(all.models[0].deferred)).toContain("content-to-prepare:mulemark");
+    expect(allReasons(all).some((x) => x.severity === "blocker")).toBe(false);
+    const shared = assessIntake(base({ assets: [GOOD_ASSET, { ...GOOD_ASSET, "asset.code": "00413", ...leave }] }));
+    expect(codes(shared.models[0].reasons)).toContain("content-to-prepare:mulemark");
+    expect(shared.models[0].assets).toEqual(["00412"]);
+    expect(shared.models[0].leftOut).toEqual(["00413"]);
+  });
+
+  it("holds a machine back, as Mulemark's item, when This batch says something else", () => {
+    const r = assessIntake(base({ assets: [{ ...GOOD_ASSET, "asset.scope": "Leave out" }] }), { upload: GOOD_UPLOAD, prepared: PREPARED_CLEARED });
+    expect(codes(r.assets[0].own)).toEqual(["scope-unclear:mulemark"]);
+    expect(r.assets[0].draftImport).toBe(false);
+  });
+});
+
 describe("company, people and inheritance", () => {
   it("passes the missing support contact to every asset without its own, but lists it once for the customer", () => {
     const r = assessIntake(base({ company: { "company.support_phone": null, "company.support_email": null }, assets: [GOOD_ASSET, { ...GOOD_ASSET, "asset.code": "B", "asset.unit_support": "unit@example.com" }] }), { upload: [...GOOD_UPLOAD, { path: "Photos/B/1.jpg", bytes: 1 }], prepared: PREPARED_CLEARED });
@@ -161,7 +203,7 @@ describe("company, people and inheritance", () => {
     expect(asset(r, "B").status).toBe("READY");
   });
 
-  it("checks the approver, notification email, brand color, logo and an Administrator", () => {
+  it("checks the approver, brand color, logo and an Administrator; a bad notification email only warns (kit 2.1)", () => {
     const r = assessIntake(
       base({
         company: { "approver.title": null, "alerts.notification_email": "not-an-email", "company.brand_color": "green", "company.logo_file": "logo.ai" },
@@ -171,18 +213,23 @@ describe("company, people and inheritance", () => {
     );
     // What only the customer knows is theirs (asked on the call); the workbook's own bookkeeping is Mulemark's.
     expect(codes(r.company.reasons)).toEqual(
-      expect.arrayContaining(["approver-missing:customer", "notification-email-invalid:customer", "brand-color:mulemark", "logo-missing:mulemark", "logo-convert:mulemark", "no-admin:customer", "person-email-duplicate:mulemark", "person-role:mulemark"]),
+      expect.arrayContaining(["approver-missing:customer", "notification-email-invalid:warning", "brand-color:mulemark", "logo-missing:mulemark", "logo-convert:mulemark", "no-admin:customer", "person-email-duplicate:mulemark", "person-role:mulemark"]),
     );
     expect(r.company.reasons.find((x) => x.code === "approver-missing").message).toBe("Who approves your pages before they go live? Their job title.");
+    // Only the customer's Administrator can set where reports go (Settings › Notifications); the go-live email says what's set.
+    expect(r.company.reasons.find((x) => x.code === "notification-email-invalid").message).toMatch(/Administrator enters the right one in Settings › Notifications/);
+    const blank = assessIntake(base({ company: { "alerts.notification_email": null } }), { prepared: PREPARED_CLEARED });
+    expect(blank.company.reasons.some((x) => x.code.startsWith("notification"))).toBe(false);
     const match = assessIntake(base({ company: { "company.brand_color": "Match our logo" } }), { prepared: PREPARED_CLEARED });
     expect(codes(match.company.reasons)).toContain("brand-color-from-logo:mulemark");
   });
 
-  it("keeps the CALL SHEET's dates and time as Mulemark's record: a bad value only warns", () => {
-    const ok = assessIntake(base({ company: { "batch.complete_on": "2026-11-26", "batch.hands_on_minutes": "95", "batch.customer_wait_hours": "6.5" } }), { prepared: PREPARED_CLEARED });
+  it("keeps Day 0 and the customer's wait on the CALL SHEET as Mulemark's record: a bad value only warns", () => {
+    // Kit 2.1: the other dates come from the database, the minutes from the batch tool's time log.
+    const ok = assessIntake(base({ company: { "batch.complete_on": "2026-11-26", "batch.customer_wait_hours": "6.5" } }), { prepared: PREPARED_CLEARED });
     expect(codes(ok.company.reasons)).toEqual([]);
-    const bad = assessIntake(base({ company: { "batch.complete_on": "26/11/2026", "batch.preview_sent_on": "2026-02-30", "batch.hands_on_minutes": "about 2 h" } }), { prepared: PREPARED_CLEARED });
-    expect(codes(bad.company.reasons)).toEqual(["batch-date:warning", "batch-date:warning", "batch-number:warning"]);
+    const bad = assessIntake(base({ company: { "batch.complete_on": "26/11/2026", "batch.customer_wait_hours": "about 2 h" } }), { prepared: PREPARED_CLEARED });
+    expect(codes(bad.company.reasons)).toEqual(["batch-date:warning", "batch-number:warning"]);
     expect(bad.company.status).toBe("READY_WITH_WARNINGS");
   });
 

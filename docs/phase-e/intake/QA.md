@@ -1,113 +1,105 @@
-# Onboarding kit QA (kit 2.0, 2026-11-24)
+# Onboarding kit QA (kit 2.1, 2026-12-09)
 
-Kit 2.0, field mapping 1.1.0. It replaced the 1.0 intake kit on 2026-11-24; the 1.0 QA record is in Git history at `cf38abc`.
+Kit 2.1, field mapping 1.2.0. It replaced kit 2.0 on 2026-12-09 (Phase E5B). The 2.0 QA record is in Git history at `9c35796`.
 
 Every result below was produced on this machine with:
 - Microsoft 365 Word and Excel (16.0);
-- Chromium, through Playwright, for the PDFs;
+- Chromium, through Playwright, for the kit's PDFs;
 - the Windows PDF renderer for page images.
 
-Page images stay in the gitignored `qa-artifacts/intake/v2/`. The operator's own Excel and Word windows were never touched; the QA scripts start and quit their own instances.
+Page images stay in the gitignored `qa-artifacts/intake/v2.1/`.
+
+**The operator's own Word and Excel were never touched.** Since E5B, every QA script goes through `qa/office-session.ps1`:
+- it notes the Word and Excel processes already running and leaves them alone;
+- it starts its own hidden copy and works only on copies of the files;
+- it never closes a document it didn't open, and changes no Office setting;
+- it quits only its own copy.
+
+During this QA the operator's Word stayed open the whole time and was left alone.
 
 ## Gates
 
 | Check | Result |
 |---|---|
-| `npm run lint` | Clean |
+| `npm run lint` | 0 errors. 1 warning, in a gitignored QA folder outside the kit (`qa-artifacts/focus-gap`) |
 | `npm run typecheck` | Clean |
-| `npm test` | 220 files, 2,594 tests pass. The kit's own: 7 files, 144 tests |
+| `npm test` | 252 files: 3,307 tests pass, 1 skipped. The kit's own: 12 files, 210 tests |
 | `npm run build` | Passes |
-| `npm.cmd run phase-e:intake:build -- --check` | A fresh rebuild matches all 31 committed files byte for byte |
+| `npm.cmd run phase-e:intake:build -- --check` | A fresh rebuild matches all 45 generated files byte for byte, and both archive hashes |
+| `npm.cmd run phase-e:intake:archives` | Writes both ZIPs; their SHA-256 hashes match `ARCHIVES.sha256` |
 
-Every result here comes from the final build, after the walkthrough fixes.
+Every result here comes from the final build, after the fixes below.
 
 ## Visual review
 
 Every page was rendered and looked at.
 
-| Document | Rendered by | Found and fixed |
+| Document | Pages | Found and fixed |
 |---|---|---|
-| What to expect, PDF (the customer's one page) | Windows PDF renderer | **First render:** 2 pages, because the two "Optional" drawings rendered half a page wide. **Fix:** small icons beside their captions, and a compact layout. **After the walkthrough:** "About 1–2 hours at your desk", "One page per model, on a phone", and "Who puts the tags on is set in your agreement". Still one Letter page: the five-step strip, what's needed, what Mulemark does, the optional items, the five "please don't send" pictures and the DRAFT "good to know" lines |
-| What to expect, Word copy (for reviewers) | Word's own page layout | **First render:** 2 pages (about 1.5 in over). **Fix:** Word's compact spacing now matches the PDF. Now one page with the same text and pictures |
-| Scope and assumptions (DRAFT), PDF | Windows PDF renderer | 2 pages, DRAFT callout on top; nothing to fix |
-| Setup workbook, EXAMPLE | Excel's own PDF export | **CALL SHEET:** prints on one landscape page, the form plus the people table. The print is small (about 55%); the sheet is meant to be filled on screen during the call, so that's accepted. **ASSETS:** bands, hints and the PC-07 flag print cleanly |
+| What to expect, PDF (the intake sheet) | 1 | Nothing to fix |
+| Photos and files, PDF (new) | 1 | **First render:** the do/don't photo frames were too small to read. **Fix:** bigger frames, and the "please don't send" row crossed out |
+| Staff scan, PDF (new) | 1 | Nothing to fix. Its steps use the app's own button names |
+| Tag install, PDF (new) | 1 | **First render:** the trailer hitch didn't read as a hitch. **Fix:** redrawn |
+| Scope and assumptions (DRAFT), PDF | 3 | **First render:** the heading "What the customer provides" was stranded at the foot of page 1. **Fix:** headings now stay with the text under them, in every PDF the kit prints |
+| Word copies of the five documents above | 1, 1, 1, 1, 3 | Same text and pictures as the PDFs. In the page images, the scope copy's footer reads "1 / 2" on its first page. Word's own PDF export of the same file reads "1 / 3", so the document is right: the page-image route doesn't refresh the page-count field |
+| The six email drafts, Word copies | 1 each | Nothing to fix |
+| Setup workbook, blank and EXAMPLE | 5 each (Excel's PDF export) | **LISTS tab:** the lists added in 2.1 had no title in their header cell. **Fix:** titles added, and a test checks every LISTS column has one. CALL SHEET prints on one landscape page |
+| Tag order (`tag-order-v2.1.xlsx`) | 2 | **First render:** the note under the title overlapped it. **Fix:** a title row tall enough for the 14 pt title, and the note top-aligned in a two-line row. Every cell in Arial |
+| Pilot verification sheet | 1 | **First render:** each line's number sat below its check, and the text wasn't Arial. **Fix:** every cell of a line top-aligned and in Arial |
+| Pilot baseline sheet | 1 | **First render:** the labels spilled into the next column, and the text wasn't Arial. **Fix:** the label column widened, and Arial throughout |
+| Readiness workbook (the example run's) | 3 | **First render:** ASSETS headings clipped and the rows in Calibri. **Fix:** wider columns and Arial. **Second render:** the longest SUMMARY labels and the CUSTOMER_INPUT_REQUIRED status were clipped. **Fix:** both columns widened, and a test checks they fit |
+| Equipment list template | 1 | Nothing to fix |
+
+**Render quirk, not a defect.** In the tag order's page images, one "0" looks like a serif digit. Excel reports the cell as Arial 10, so nothing in the file changes.
 
 ## Real Excel (always on copies)
 
 | Check | Result |
 |---|---|
-| Opens without repair | Setup workbook, EXAMPLE and list template: no repair logs |
+| Opens without repair | **No repair logs:** the setup workbook (blank and EXAMPLE), the list template, the example's readiness workbook, the tag order, the verification sheet and the baseline sheet |
 | Tab order | CALL SHEET, MODELS, ASSETS, FILES & NOTES, LISTS |
-| Dropdowns | **ASSETS:** model, photo, tag, category and year. **MODELS:** manual, sharing, "changes by year or serial" and fuel. **FILES & NOTES:** what it is, where it's from and who may see it. All as designed, fed from LISTS. The CALL SHEET's date cells carry a date rule with a warning |
-| CALL SHEET dates and time | **Typed into the protected sheet:** a date is stored as a real date and shows `2026-11-26`; minutes show `95`. **The EXAMPLE:** shows its stored date and minutes the same way |
-| Print setup | CALL SHEET print area `$A$1:$I$45`, 1 page wide by 1 tall, landscape |
+| Dropdowns | **ASSETS:** model, photo, tag, category, and the new "in this launch" choice. **MODELS:** manual, sharing, "changes by year or serial" and fuel. **FILES & NOTES:** what it is, where it's from and who may see it. All fed from LISTS. The CALL SHEET's "everything in" date carries a date rule with a warning |
+| CALL SHEET date and hours | **Typed into the protected sheet:** the date is stored as a real date and shows `2026-11-26`; the hours waiting on the customer show `6`. **The EXAMPLE:** shows its stored date and hours the same way |
+| Print setup | CALL SHEET print area `$A$1:$I$41`, 1 page wide by 1 tall, landscape |
 | EXAMPLE Check results | 46 OK and 1 "Model to confirm" (PC-07), as stored. MODELS shows "40 machines \| 1 machine \| 3 machines \| 2 machines". Zeros kept (`00101`, `00140`) |
 | Typed edge cases | **Kept:** `00412` stays `00412`. **Duplicates:** `ab-1` and `AB-1` both show "Duplicate code". **Numbers:** a code stored as the number 412 is flagged. **No wildcards:** `A*1` / `AB1` and `X?2` / `XY2` aren't treated as duplicates. Unprotect works with no password |
-| Paste from a fleet export | Opened the usual way, `00412` becomes `412`; imported as text, it survives. Pasted cells stay unlocked |
+| Paste from a fleet export | Opened the usual way, `00412` becomes `412`; imported as text, it survives (`00412`, `00413`, `07001`). Pasted cells stay unlocked |
 | List template | **Layout:** one unprotected sheet with the six headers. **Prompt** on the unit number: "Exactly as on the machine, e.g. 00412. Leading zeros are kept." **Typed:** `00412` stays `00412`, and the year shows `2022` |
-| Workbook open in Excel | With a batch's workbook open in a separate Excel instance, `onboard:check` stops before changing anything: "setup-workbook.xlsx is open in another program. Close it in Excel, then run this again." No backup and no write. After closing Excel, it fills normally |
 
 ## Real Word
 
 | Check | Result |
 |---|---|
-| Opens, pages | What to expect: 1 page. Scope: 2. Each email and each example draft: 1 |
-| Spelling (US English) | **Clean:** the one-pager, the scope sheet, the four emails, the example's to-do list and three drafts, and the list template's text. **Flagged, by design:** only the `{{placeholder}}` tokens, and in the workbook's 368 strings three data tokens (`ext` in a phone extension, `svg`, and a logo file name) |
+| Opens, pages | **The four sheets:** 1 page each. **Scope:** 3 pages. **Each of the six emails:** 1 page. **The example's to-do list:** 5 pages; its questions email: 1 |
+| Spelling (US English) | **Clean:** the four sheets and the example's to-do list. **Flagged, by design:** the `{{placeholder}}` tokens in the email drafts and the example's questions email, the command names in the drafts' notes (`onboard:start`, `onboard:check`), and "Mulemark's" |
 
-Word's PDF/XPS export still hangs in hidden sessions on this machine (Acrobat add-in, network printer), so Word pages come from `qa/word-render.ps1`. The kit's PDFs are printed by Chromium.
+Word counts words by its own rules (the what-to-expect copy: 228). The kit's word budgets are counted by `documents.test.mjs` on the visible text, and all are met.
 
-## Unit tests (7 files, 144 tests)
+Word's PDF export was used once, for the scope copy's page count, through the guard above. Every other Word page image comes from `qa/word-render.ps1`; the kit's PDFs are printed by Chromium.
+
+## Unit tests (12 files, 210 tests)
 
 | Test file | Proves |
 |---|---|
-| `mapping.test.mjs` | **Every field** maps once to a real import column, contract path (the batch's measurements included) or app column, or a stated reason. **1.1.0 keeps all 67 keys of 1.0.0** and adds only the six `batch.*` keys. The defaults are documented. **App mirrors** still match the app: import columns, production CSV headers, tag options, the dialable-phone rule, category aliases, the CSV parser and the formula guard |
-| `workbook.test.mjs` | **CALL SHEET:** in the order of the work, with date and number cells, printing on one landscape page. **Structure:** no START HERE; labels equal to the mapping; no "your" in any label; frozen panes, widths, dropdowns, password-free protection; no data in the blank; no macros, links, comments or hidden sheets. **Banners:** a list-filled workbook carries its banner on MODELS and ASSETS only. **Example and template:** the EXAMPLE stamp and its Check results ("40 machines"); the list template's six headers, text unit numbers and prompts. Reproducible bytes |
-| `reader.test.mjs` | **The example:** 47 machines, zeros kept, the CALL SHEET's date read as `2026-11-26` with no issue, blank tags read as blank. **Dates:** a date typed into a date cell is read; a date pasted anywhere else is flagged. **What gets typed or pasted:** unknown answers, a number code, a formula (never run), formula-like text and a card number (held back). **Encodings:** BOM, LF and Windows-1252 lists. **The list fill:** maps known headers and keeps everything already typed (CALL SHEET, people, files, notes, existing MODELS rows). The list template reads like any export |
-| `readiness.test.mjs` | **Customer:** asked only what only they know, including the ship-to and the plain-number unit numbers (while the fill's note is there). **Manuals:** never asked about until Mulemark's search found none (Not sure); Not available is a warning, not a blocker. **Mulemark:** the workbook's bookkeeping and the inbox, including unnamed model files, old Excel exports and Word files. **Defaults:** a blank tag means New tag; photos never block, and saved ones count with no typing; a manual file with no sharing answer is linked from the maker's copy. **Wording:** questions name the machine (and its make) and carry no workbook references. **Dates and time:** bad values only warn. **Statuses:** precedence, inheritance, READY only with nothing at all, and no count ever clears a blocker |
-| `outputs.test.mjs` | **Importer:** the derived CSV goes through the app's own importer with zero errors. **Manifest:** valid against schema 1.3.0; one model for the 40 trailers; blank tags become new tags; the call sheet's dates become `batch.measurements`; rights are conservative, and a manual file is hosted only when chosen; the batch number stays in the manifest id. **No names:** none in the manifest. **To-do list:** asking, own work and warnings, one line per kind of warning. **Emails:** plain text with no Markdown; the questions email carries customer items only, without references; the preview email includes only machines with nothing outstanding and names the rest with the reason; the live email names what isn't live yet. **Unit numbers:** shortened to ranges |
-| `documents.test.mjs` | **Emails:** exactly four; every placeholder documented and used; no upload link and no invented links; the approval wording inside the preview email. **Customer folder:** exactly the two sendable files. **One-pager:** one page, at most 220 visible words, and no upload, workbook or folder mentioned to the customer. **DRAFT and Word:** DRAFT marks, including the bracketed line on top of the preview draft; no signature lines; Word text equal to the PDF source. **Kit:** MANIFEST hashes, no secrets, the ZIP utilities and the private-storage guard |
-| `onboard.test.mjs` | **onboard:start:** the batch layout with the inbox folders; your name remembered and filled into every draft; no overwrite (a new batch needs `--batch`); a warning for a similar customer folder and for the DRAFT one-pager; refusal of the repository and of empty names. **Before the list arrives:** "No equipment list in inbox\ yet", the questions, and no drafts. **The list fill:** once, after a byte-identical backup, keeping the call sheet. It reads a list under a title line, refuses one with no unit-number column, says what to do with an `.xls`, flags plain-number unit numbers, merges model spellings and leaves out category codes. **Drafts:** the questions email is removed once nothing is left to ask, and the tag order is never overwritten. **Lists and batches:** several spreadsheets need `--list`; the latest batch by default; `prepared.json` picked up. **Files open in Excel:** the workbook, or a check output, stops the run with "close it in Excel", nothing changed |
+| `mapping.test.mjs` | **Every field** maps once to a real import column, contract path, app column, or a stated reason. **1.2.0 keeps the 1.1.0 keys but five**, each retired with its reason: the three call-sheet dates and the hands-on minutes (now recorded in the app, or by the batch tool's `time`), and support hours (they read as an emergency promise on a page). It adds who attaches the tags and "This batch". **Safety keys:** the facts page guidance depends on are marked, and never guessed. **The CSV copy** has one row per current and retired key. **App mirrors** still match the app |
+| `workbook.test.mjs` | **CALL SHEET:** in the order of the work, printing on one landscape page. **Structure:** labels equal to the mapping; frozen panes, widths, dropdowns, password-free protection; no macros, links, comments or hidden sheets. **Example and template:** the EXAMPLE stamp and its Check results; the list template's headers, text unit numbers and prompts. Reproducible bytes |
+| `reader.test.mjs` | **The example:** 47 machines, zeros kept. **What gets typed or pasted:** unknown answers, a number code, a formula (never run), formula-like text and a card number (held back). **2.0 workbooks still read.** **Encodings:** BOM, LF and Windows-1252 lists |
+| `readiness.test.mjs` | **Customer:** asked only what only they know. **Leave out for now** (ASSETS › This batch): such a machine is neither asked about, worked on nor drafted, and takes its model's work with it only when the whole model waits. **Company and people:** the approver, an Administrator and the brand are checked; a bad notification email only warns. **Day 0 and the customer's wait** stay on the CALL SHEET as Mulemark's record. **Statuses:** precedence, inheritance, READY only with nothing at all, and no count ever clears a blocker |
+| `outputs.test.mjs` | **Importer:** the derived CSV goes through the app's own importer with zero errors. **Manifest:** valid against the schema. **Questions email:** plain text, customer items only, each question with its choices: a company fact is supplied; for a safety fact or the machine's identity, supply it or leave the machine out. **Day 0:** the target is three working days later in Pacific Time, weekends skipped. A first subset is proposed only when the model groups don't fit the build days, taking the groups with the most machines. **A machine left out for now** stays out of the import, the manifest, the questions and the counts. **Readiness workbook:** formula-like text guarded; every heading and the longest values fit their columns; every cell in Arial |
+| `documents.test.mjs` | **Emails:** exactly six, one per moment of the service; every placeholder documented and used; no upload link and no invented link; no guarantee, emergency or round-the-clock promise, and email never called the record. **Customer folder:** exactly the four sheets and the list template. **Sheets:** one page each, picture-first, within the word budgets, in the app's own words. **DRAFT and Word:** DRAFT marks on commercial and legal wording; no signature lines; Word text equal to the PDF source. **Kit:** MANIFEST hashes, no secrets, and customer outputs never written inside the repository or OneDrive |
+| `trackers.test.mjs` | **Tag order:** the version's facts and one TAGS row per tag-manifest row, in the manifest's own columns; HANDOFF dates read back. **Verification sheet:** eleven lines; 9 and 10 need a person; the tool fills in only what it checked itself. **Baseline:** observed numbers only, no estimate, money or ROI column; its queries only read, one organization at a time, and leave the test event out. **Printing:** Arial, a title row that fits, the note top-aligned |
+| `archives.test.mjs` | **Both ZIPs** are byte-reproducible, also from a CRLF checkout. **The customer ZIP** holds only the customer's files and says it is never emailed. **The internal ZIP** holds the generated files and the manifest, never a local path |
+| `onboard.test.mjs` | **onboard:start:** the batch layout, your name remembered, no overwrite, refusals. **onboard:check:** before the list arrives; the list fill once, after a backup; the questions email numbered anew each time its questions change, then replaced by the received email (Day 0) once nothing is left to ask; a workbook open in Excel stops the run. **2.1:** the early preview and go-live drafts and the old tag order are no longer written, and old copies are removed |
+| `inbox.test.mjs`, `package.test.mjs`, `zip.test.mjs` | **Inbox:** unsafe names and links refused. **Package:** the frozen, read-only copy of a batch, and its tamper check. **ZIP:** a workbook is unpacked under size and count caps, and refused when its parts could escape, overlap or disguise themselves |
 
-## Commands end to end (outside the repository)
+## Commands end to end
 
-In a temporary private root:
-- **`onboard:start -- "Example Rentals"`:** created the batch (setup workbook, `inbox\`, the two files in `to-send\`, the welcome email). Run again, it refuses: "already exists. To continue it, run onboard:check. For a new batch, add --batch 2."
-- **`onboard:check` with the fleet fixture in `inbox\`:**
-  - filled 5 machines on 3 models from the list, keeping a backup, and named the columns left out ("Daily Rate, Location");
-  - wrote the to-do list, the questions email, the drafts, the tag order, the import CSV and a valid manifest.
-  - Run again, it doesn't fill a second time.
-- **Pointed at a folder inside the repository**, it refuses and writes nothing.
-- **After the walkthrough fixes, a messy 40-machine list:**
-  - **the list:** two title lines, codes 401–442 without zeros, "BIG TEX 30SA12" beside "Big Tex 30SA-12", class codes and a compactor with only a make;
-  - **the console:**
-    - "Skipped 2 lines above the header row";
-    - "Merged spellings into "Big Tex 30SA-12": BIG TEX 30SA12";
-    - the codes left out ("TRL-UTIL, EXC-MINI");
-    - the plain-number codes ("401–436, 441, 442") with the note to confirm them;
-    - "Ask the customer: 7 · Your work: 6 · Warnings: 47 (4 kinds)";
-  - **the plain-text questions email:**
-    - asks about the zeros once;
-    - asks "PC-4 (Plate compactor): which Wacker Neuson model is it?";
-    - ends with the remembered sender's name.
-
-## Walkthrough
-
-See [WALKTHROUGH.md](WALKTHROUGH.md): a second-person walkthrough of both sides, and the independent run by a separate agent.
-
-- **The run:** a separate agent played the customer, from the welcome email and the one-pager only, and the operator, from `internal/README.md` only, running the real commands on a messy 60-row export.
-- **Findings:** 34 points (5 blockers, 19 confusing, 10 minor). All are fixed except two left for the commercial review: who puts the tags on, and the approval wording's length.
-  - **The blockers:**
-    - a stale questions email could be sent;
-    - a re-saved list lost its zeros silently;
-    - the manual search came after the one email and had no "not found" end state;
-    - "about an hour" left out the tags and was too low for 60 machines;
-    - the pre-E4B screen share and Administrator invite weren't in the routine.
-- **QA after the fixes:** everything above was re-run on the final build.
+The real commands ran end to end in the rehearsal, from `onboard:start` to the tag files, at 25, 100 and 250 machines and in a messy run. See [E5B_REHEARSAL.md](../E5B_REHEARSAL.md).
 
 ## Not tested (stated, not papered over)
 
 - **Other spreadsheet apps:** Google Sheets, Apple Numbers and LibreOffice aren't available here. The list template is a plain sheet any of them can fill; the setup workbook is Mulemark's own and is used in Excel.
 - **Excel's warning dialogs:** automation can't click "Yes, keep my answer". The rule settings were verified instead.
-- **Word's PDF export:** not used (above).
-- **No database import:** E3 changes nothing in the app or Production. The derived CSV was parsed by the app's own importer code, and the manifest was validated against the contract. The owner-led import is E4B's.
+- **Paper:** nothing was printed on a printer, and no tag was attached to a machine. Verification lines 9 and 10 stay "Not yet — needs a person".
+- **Email:** no draft was sent. The ZIPs are never emailed, by design.
 - **No real customer data:** the example and the fixtures are fictional.

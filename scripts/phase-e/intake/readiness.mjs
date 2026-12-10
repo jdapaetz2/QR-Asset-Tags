@@ -7,6 +7,9 @@
  *   MULEMARK_REVIEW          otherwise any Mulemark blocker (manuals, authoring, bounded research, rights, review)
  *   READY_WITH_WARNINGS      otherwise any warning (accepted by the approver later)
  *   READY                    nothing at all
+ *   LEFT_OUT                 the customer chose to wait on this machine (ASSETS › This batch: Leave out for now): it
+ *                            isn't asked about, imported or drafted, and its reasons wait with it (`deferred`); a model
+ *                            whose every machine is left out waits too
  * Assets inherit their model's reasons (and the company's support blocker when they have no support contact of their
  * own), so an asset is never better than its model. No count or percentage ever clears a blocker.
  *
@@ -51,7 +54,15 @@ export function nonNegative(value) {
   return Number(s);
 }
 
-export const STATUSES = ["READY", "READY_WITH_WARNINGS", "CUSTOMER_INPUT_REQUIRED", "MULEMARK_REVIEW"];
+export const STATUSES = ["READY", "READY_WITH_WARNINGS", "CUSTOMER_INPUT_REQUIRED", "MULEMARK_REVIEW", "LEFT_OUT"];
+
+/** ASSETS › This batch: blank or Include → "include"; Leave out for now → "left-out"; anything else → "unclear". */
+export function scopeOf(value) {
+  const s = String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s || s === "include") return "include";
+  if (s === "leave out for now") return "left-out";
+  return "unclear";
+}
 
 /** Word-processor files: the app can't show them, but their text usually belongs on the CALL SHEET or MODELS. */
 const WORD_EXTENSIONS = [".doc", ".docx", ".rtf", ".odt", ".pages", ".txt"];
@@ -137,10 +148,11 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
   const approverMissing = ["approver.name", "approver.title", "approver.email"].filter((k) => !cv[k] || isUnknown(cv[k]));
   const APPROVER_WORD = { "approver.name": "name", "approver.title": "job title", "approver.email": "email" };
   if (approverMissing.length) add(companyReasons, { ...cRef(approverMissing[0]), who: "customer", severity: "blocker", code: "approver-missing", message: `Who approves your pages before they go live? Their ${approverMissing.map((k) => APPROVER_WORD[k]).join(", ")}.` });
-  if (cv["approver.email"] && !isUnknown(cv["approver.email"]) && !isEmail(cv["approver.email"])) add(companyReasons, { ...cRef("approver.email"), who: "customer", severity: "blocker", code: "approver-email-invalid", message: `The approver's email "${cv["approver.email"]}" doesn't look like an email address.` });
+  if (cv["approver.email"] && !isUnknown(cv["approver.email"]) && !isEmail(cv["approver.email"])) add(companyReasons, { ...cRef("approver.email"), who: "customer", severity: "blocker", code: "approver-email-invalid", message: `The approver's email "${cv["approver.email"]}" doesn't look like an email address. What's the right one?` });
+  // Kit 2.1 (E5B): only the customer's Administrator can set where renter reports go (Settings › Notifications), so a
+  // missing address never holds the batch; email 3 asks them to set it and the go-live email reports what is stored.
   const notif = cv["alerts.notification_email"];
-  if (!notif || isUnknown(notif)) add(companyReasons, { ...cRef("alerts.notification_email"), who: "customer", severity: "blocker", code: "notification-email", message: "Which one email address should get renter reports and the daily summary?" });
-  else if (!isEmail(notif)) add(companyReasons, { ...cRef("alerts.notification_email"), who: "customer", severity: "blocker", code: "notification-email-invalid", message: `The notification email "${notif}" doesn't look like an email address.` });
+  if (notif && !isUnknown(notif) && !isEmail(notif)) add(companyReasons, { ...cRef("alerts.notification_email"), severity: "warning", code: "notification-email-invalid", message: `The notification email "${notif}" doesn't look like an email address; their Administrator enters the right one in Settings › Notifications.` });
   const urgent = cv["alerts.urgent_email"];
   if (urgent && !isUnknown(urgent) && !isEmail(urgent)) add(companyReasons, { ...cRef("alerts.urgent_email"), who: "customer", severity: "blocker", code: "urgent-email-invalid", message: `The urgent email "${urgent}" doesn't look like one email address.` });
   const returnMode = cv["alerts.return_mode"];
@@ -181,12 +193,13 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     add(companyReasons, { level: "company", ref: "Company", tab: TABS.files, row: codesNote.row, cell: codesNote.cells["note.about"] ?? null, key: "note.about", who: "customer", severity: "blocker", code: "codes-confirm", message: `${which}. Are they exactly like that on your machines, or do they start with zeros (like 00401)?` });
   }
 
-  // Dates and time (CALL SHEET): Mulemark's own record, so only warnings, and only for values the manifest can't use.
-  for (const key of ["batch.complete_on", "batch.preview_sent_on", "batch.approved_on", "batch.live_on"]) {
+  // Day 0 (CALL SHEET): Mulemark's own record, so only warnings, and only for values the manifest can't use. The other
+  // dates and the minutes are recorded by the tools since kit 2.1 (RETIRED_KEYS in field-mapping.mjs).
+  for (const key of ["batch.complete_on"]) {
     const d = cv[key];
     if (d && !isoDate(d)) add(companyReasons, { ...cRef(key), severity: "warning", code: "batch-date", message: `${LABEL.get(key)}: "${d}" isn't a date like 2026-11-24, so it isn't recorded.` });
   }
-  for (const key of ["batch.hands_on_minutes", "batch.customer_wait_hours"]) {
+  for (const key of ["batch.customer_wait_hours"]) {
     const n = cv[key];
     if (n && nonNegative(n) === null) add(companyReasons, { ...cRef(key), severity: "warning", code: "batch-number", message: `${LABEL.get(key)}: "${n}" isn't a number, so it isn't recorded.` });
   }
@@ -286,6 +299,8 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     const v = a.values;
     const code = v["asset.code"];
     const ref = code ?? `ASSETS row ${a.row}`;
+    // The customer's choice for this machine in this batch (the questions email offers "Or: leave it out for now").
+    const scope = scopeOf(v["asset.scope"]);
     const own = [];
     // message = subject [(name)] sep text; the parts travel with the reason (outputs.mjs rebuilds the customer's line).
     const ar = (key, who, severity, rc, text, { subject = ref, name = null, sep = ": " } = {}) =>
@@ -313,7 +328,9 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     else if (!models.has(norm(modelValue))) ar("asset.model", "mulemark", "blocker", "model-unmatched", `"${modelValue}" isn't on MODELS. Add a row for it, or pick an existing model.`);
     else {
       model = models.get(norm(modelValue));
-      model.assets.push(ref);
+      // A machine left out for now is no work for its model in this batch (the first subset counts models' machines).
+      if (scope === "left-out") model.leftOut = [...(model.leftOut ?? []), ref];
+      else model.assets.push(ref);
     }
 
     const year = v["asset.year"];
@@ -354,16 +371,31 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     const differences = v["asset.differences"];
     if (differences) ar("asset.differences", "mulemark", "blocker", "difference-review", `review "${differences}" before it's used on the page.`);
 
+    if (scope === "unclear") ar("asset.scope", "mulemark", "blocker", "scope-unclear", `This batch says "${v["asset.scope"]}". Pick Include or Leave out for now (blank means Include); it isn't drafted until then.`);
+
     const inherited = [];
     if (supportMissing && !unitContact) inherited.push({ ...companyReasons.find((r) => r.code === "support-missing"), inherited: true });
     if (model) for (const r of model.reasons) inherited.push({ ...r, inherited: true });
-    const all = [...own, ...inherited];
-    const draftImport = Boolean(code) && dupRows.length === 1 && !lookalikes.length && Boolean(v["asset.name"]) && code.length <= 64 && !a.numeric["asset.code"];
+    // Left out for now: nothing about it is asked or worked on in this batch. Its reasons wait with it (deferred), for
+    // the day This batch says Include again.
+    const leftOut = scope === "left-out";
+    const deferred = leftOut ? own.splice(0) : [];
+    if (leftOut) own.push(reason({ level: "asset", ref, tab: TABS.assets, row: a.row, cell: a.cells["asset.scope"] ?? null, key: "asset.scope", severity: "warning", code: "left-out", message: `${ref}: left out for now, at the customer's request. It isn't drafted until This batch says Include.` }));
+    const all = leftOut ? [...own] : [...own, ...inherited];
+    const draftImport = scope === "include" && Boolean(code) && dupRows.length === 1 && !lookalikes.length && Boolean(v["asset.name"]) && code.length <= 64 && !a.numeric["asset.code"];
     // Its row in the customer's own list, when the fill wrote it into the notes (prefill.mjs): { row, sheet } or null.
     const listRow = listRowOf(v["asset.notes"]);
-    assets.push({ code: code ?? null, row: a.row, values: v, photo: photo ?? null, modelName: model?.name ?? null, modelKey: null, listRow, reasons: all, own, status: statusOf(all), draftImport });
+    assets.push({ code: code ?? null, row: a.row, values: v, photo: photo ?? null, modelName: model?.name ?? null, modelKey: null, listRow, reasons: all, own, deferred, leftOut, status: leftOut ? "LEFT_OUT" : statusOf(all), draftImport });
   }
-  for (const [, model] of models) if (model.assets.length === 0) model.reasons.push(reason({ level: "model", ref: model.name, tab: TABS.models, row: model.record.row, key: "model.name", severity: "warning", code: "model-unused", message: `${model.name}: no asset uses this model yet.` }));
+  for (const [, model] of models) {
+    if (model.assets.length > 0) continue;
+    const at = { level: "model", ref: model.name, tab: TABS.models, row: model.record.row, key: "model.name", severity: "warning" };
+    if (model.leftOut?.length) {
+      // Every machine of this model is left out for now: the model's own items wait with them.
+      model.deferred = model.reasons.splice(0);
+      model.reasons.push(reason({ ...at, code: "model-left-out", message: `${model.name}: every machine of this model is left out for now, so nothing about it is asked or prepared in this batch.` }));
+    } else model.reasons.push(reason({ ...at, code: "model-unused", message: `${model.name}: no asset uses this model yet.` }));
+  }
 
   // ---------------------------------------------------------------- files tab and upload
   const fileReasons = [];
@@ -431,8 +463,12 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     else general.push(reason({ ...r, severity: "warning", code: issue.kind, message: `${where ? `${where}: ` : ""}${issue.detail}` }));
   }
 
-  const modelList = [...models.values()].map((m) => ({ name: m.name, row: m.record.row, values: m.record.values, assets: m.assets, prepared: m.prepared, category: m.category, reasons: m.reasons, status: statusOf(m.reasons) }));
+  const modelList = [...models.values()].map((m) => {
+    const leftOut = m.assets.length === 0 && Boolean(m.leftOut?.length);
+    return { name: m.name, row: m.record.row, values: m.record.values, assets: m.assets, leftOut: m.leftOut ?? [], deferred: m.deferred ?? [], prepared: m.prepared, category: m.category, reasons: m.reasons, status: leftOut ? "LEFT_OUT" : statusOf(m.reasons) };
+  });
   const count = (list) => Object.fromEntries(STATUSES.map((s) => [s, list.filter((x) => x.status === s).length]));
+  const leftOut = assets.filter((a) => a.leftOut).length;
   return {
     company: { reasons: companyReasons, status: statusOf(companyReasons) },
     models: modelList,
@@ -440,7 +476,8 @@ export function assessIntake(intake, { upload = null, prepared = [] } = {}) {
     files: fileReasons,
     upload: { checked: Boolean(up), count: up?.items.length ?? 0, reasons: uploadReasons },
     general,
-    summary: { assets: count(assets), models: count(modelList), draftImportable: assets.filter((a) => a.draftImport).length, total: assets.length },
+    // total: every machine on ASSETS; inBatch: the ones this batch works on (not left out for now).
+    summary: { assets: count(assets), models: count(modelList), draftImportable: assets.filter((a) => a.draftImport).length, total: assets.length, leftOut, inBatch: assets.length - leftOut },
   };
 }
 

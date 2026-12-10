@@ -5,6 +5,8 @@
  * on ASSETS, the kit's own onboard:check on a clean package (every machine a draft, nothing to ask the customer), every
  * --dirty injection and the kit asking the customer about those only, the committed fixtures, and the output-folder
  * guard. The 250-machine size is only planned here, never written (it is measured by hand).
+ * E5B: --concierge injects the concierge rehearsal's problems, and the kit asks the customer exactly the ones that are
+ * theirs; the wrong manual and the dead link raise nothing (only the group review can see them), as the runbook says.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,7 +34,9 @@ import {
   FIXTURES,
   FIXTURES_DIR,
   LIST_HEADERS,
+  INVALID_LINK_HOST,
   MAX_ASSETS,
+  MIN_CONCIERGE_ASSETS,
   MIN_DIRTY_ASSETS,
   SHAPES,
   SUMMARY_FILE,
@@ -503,6 +507,62 @@ describe("a dirty package (--dirty: 25 machines, many, XLSX list)", () => {
     expect(run.summary).toMatchObject({ total: 25, draftImportable: 18 });
     expect(run.items.customer).toBeGreaterThan(0);
     expect(run.manifest).toMatchObject({ written: true, valid: true });
+  });
+});
+
+describe("a concierge package (--concierge: 25 machines, many, CSV list)", () => {
+  const CONCIERGE = { company: "Synthetic Concierge 25", assets: 25, shape: "many", seed: 25, list: "csv", concierge: true, compact: true };
+  const concierge = () => generated("concierge", CONCIERGE);
+
+  it("injects each problem once, names what should catch it, and never combines with --dirty", async () => {
+    const { summary } = await concierge();
+    expect(summary.concierge).toBe(true);
+    expect(summary.injected.map((x) => x.kind)).toEqual([
+      "wrong-manual",
+      "unavailable-link",
+      "applicability-unsure",
+      "serial-needed",
+      "missing-photo",
+      "ambiguous-model",
+      "duplicate-code",
+      "invalid-person-email",
+      "invalid-approver-email",
+      "invalid-unit-support",
+    ]);
+    expect(injected(summary, "unavailable-link").url).toMatch(new RegExp(`^https://${INVALID_LINK_HOST.replace(/\./g, "\.")}/`));
+    for (const kind of ["wrong-manual", "unavailable-link"]) expect(injected(summary, kind).caught_by, kind).toMatch(/group's review/);
+    expect(() => planBatch({ ...CONCIERGE, dirty: true })).toThrow(/pick one/);
+    expect(() => planBatch({ ...CONCIERGE, assets: MIN_CONCIERGE_ASSETS - 1 })).toThrow(/at least 12/);
+    // Without the flag, nothing changes: the same plan as a package that never heard of it.
+    const { concierge: _flag, ...plain } = CONCIERGE;
+    expect(JSON.stringify(planBatch(plain))).toBe(JSON.stringify(planBatch({ ...plain, concierge: false })));
+  });
+
+  it("draws the wrong manual as the other model's: its title page names that model", async () => {
+    const { batchDir, summary } = await concierge();
+    const wrong = injected(summary, "wrong-manual");
+    const doc = await PDFDocument.load(readFileSync(at(batchDir, `inbox/Model documents/${wrong.model}/${wrong.file}`)), { updateMetadata: false });
+    expect(doc.getTitle().startsWith(`${wrong.drawn_as} `), doc.getTitle()).toBe(true);
+  });
+
+  it("makes the kit ask the customer exactly their six questions, and raise nothing for the wrong manual or the dead link", async () => {
+    const { out, summary } = await concierge();
+    const root = tempDir("concierge-check");
+    cpSync(out, root, { recursive: true });
+    const { run } = await checkBatch(CONCIERGE.company, { root, checkedAt: CHECKED_AT });
+    expect(run.items.customer).toBe(6);
+    const todo = readFileSync(path.join(companyDir(CONCIERGE.company, root), "batch-1", "check", "to-do.md"), "utf8");
+    const ask = todo.slice(todo.indexOf("## Ask the customer"), todo.indexOf("## Your work"));
+    expect(ask).toContain(injected(summary, "invalid-approver-email").value);
+    expect(ask).toContain(injected(summary, "invalid-person-email").value);
+    expect(ask).toContain(`${injected(summary, "invalid-unit-support").code} (row`);
+    expect(ask).toContain(`${injected(summary, "serial-needed").code} (row`);
+    expect(ask).toContain(`(${injected(summary, "duplicate-code").code}, ${injected(summary, "duplicate-code").code};`);
+    expect(ask).toContain(`${injected(summary, "ambiguous-model").code} (`);
+    const work = todo.slice(todo.indexOf("## Your work"), todo.indexOf("## Warnings"));
+    expect(work).toContain(`${injected(summary, "applicability-unsure").model}: check whether the manual changes by year or serial.`);
+    expect(work).toContain(`${injected(summary, "missing-photo").code}: no photos in inbox\\Photos\\`);
+    expect(todo).not.toMatch(/example\.invalid/);
   });
 });
 

@@ -60,3 +60,7 @@ smoke-artifacts/
 
 # Engineering Phase E2C: the Supabase CA certificate used by the guarded database connections is never committed.
 *.crt
+
+# Engineering Phase E5B: the onboarding kit's two ZIPs (archive only, never emailed). Only their hashes are committed
+# (docs/phase-e/intake/ARCHIVES.sha256); rebuild them with npm run phase-e:intake:archives.
+/docs/phase-e/intake/archives/

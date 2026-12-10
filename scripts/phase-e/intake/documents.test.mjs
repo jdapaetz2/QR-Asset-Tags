@@ -1,7 +1,8 @@
 /**
- * Engineering Phase E3 — the kit's documents (2.0): placeholders, DRAFT marks, no signature lines, the one-pager's
- * word budget and single page, Word text equal to the PDF source text, the customer folder holding only what may be
- * sent, MANIFEST.json hashes, no secrets, the ZIP utilities and the private-storage guard (repository and OneDrive).
+ * Engineering Phase E3 — the kit's documents (2.1 since E5B): placeholders, DRAFT marks, no signature lines, no promise
+ * the service can't keep, each customer sheet's word budget and single page, Word text equal to the PDF source text,
+ * the customer folder holding only what may be sent, MANIFEST.json hashes, no secrets, the ZIP utilities and the
+ * private-storage guard (repository and OneDrive).
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
@@ -12,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { visibleWords } from "../packs/text-policy.mjs";
 import { assertPrivateOut } from "./check.mjs";
-import { APPROVAL_LINES, DRAFT_COMMERCIAL, EMAILS, PLACEHOLDERS, REVIEWED, SCOPE, WHAT_TO_EXPECT, emailReviewNote } from "./documents.mjs";
+import { APPROVAL_LINES, CUSTOMER_SHEETS, DRAFT_COMMERCIAL, EMAILS, PLACEHOLDERS, REVIEWED, SCOPE, WHAT_TO_EXPECT, emailReviewNote } from "./documents.mjs";
 import { KIT, PATHS, REPO } from "./kit-config.mjs";
 import { documentHtml } from "./render-html.mjs";
 import { emailDraftText, emailMarkdown } from "./render-docx.mjs";
@@ -57,13 +58,44 @@ describe("email templates and the approval wording", () => {
     expect([...all].sort()).toEqual([...placeholderKeys].sort());
   });
 
-  it("are four, and none asks for an upload link or invents a link", () => {
-    expect(EMAILS.map((e) => e.file)).toEqual(["01-welcome", "02-questions", "03-preview-ready", "04-live"]);
+  it("are six, one per moment of the service, and none asks for an upload link or invents a link", () => {
+    expect(EMAILS.map((e) => e.file)).toEqual(["01-welcome", "02-questions", "02-received", "03-preview-ready", "04-live", "05-check-in"]);
     for (const e of EMAILS) {
       expect(/https?:\/\//.test(emailMarkdown(e)), e.file).toBe(false);
-      // "Upload an image" is the app's own button (email 4); an upload link or folder is what's gone.
       expect(/upload (link|folder)|upload-only|\{\{upload_link\}\}/i.test(JSON.stringify(e.body)), e.file).toBe(false);
     }
+  });
+
+  it("keep the welcome short: the three things we need and the next milestone, in 140 words or fewer", () => {
+    const welcome = emailDraftText(EMAILS[0]);
+    expect(welcome.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(140);
+    expect(welcome).toMatch(/equipment list/);
+    expect(welcome).toMatch(/30-minute call/);
+    expect(welcome).toMatch(/Next: /);
+  });
+
+  it("promise nothing the service can't keep: no guarantee, no emergency or round-the-clock response, email never the record", () => {
+    const customerText = [...EMAILS.map((e) => `${e.subject}\n${JSON.stringify(e.body)}`), ...CUSTOMER_SHEETS.map((d) => JSON.stringify(d))].join("\n");
+    for (const banned of [/24\s*\/\s*7/, /around the clock|round[- ]the[- ]clock/i, /emergency (response|line|support|number)/i, /\bwe guarantee|guaranteed|\bpromise you\b/i, /within \d+ (minutes|hours)/i, /never miss/i])
+      expect(banned.test(customerText), String(banned)).toBe(false);
+    const received = emailDraftText(EMAILS.find((e) => e.file === "02-received"));
+    expect(received).toMatch(/target, not a guarantee/);
+    const live = emailDraftText(EMAILS.find((e) => e.file === "04-live"));
+    expect(live).toMatch(/not an emergency service/);
+    expect(live).toMatch(/delayed or filtered/);
+    expect(live).toMatch(/Submissions page in the app is the record/);
+    expect(live).toContain("{{notification_line}}");
+    expect(emailDraftText(EMAILS.find((e) => e.file === "03-preview-ready"))).toMatch(/Settings › Notifications/);
+  });
+
+  it("name the version and the machines in the preview and the go-live email, and keep the check-in to observed counts", () => {
+    const preview = emailMarkdown(EMAILS.find((e) => e.file === "03-preview-ready"));
+    for (const k of ["content_version", "included_codes_summary", "excluded_note"]) expect(preview).toContain(`{{${k}}}`);
+    const live = emailMarkdown(EMAILS.find((e) => e.file === "04-live"));
+    for (const k of ["content_version", "live_count", "live_codes_summary", "not_live_note", "tag_status"]) expect(live).toContain(`{{${k}}}`);
+    const checkIn = EMAILS.find((e) => e.file === "05-check-in");
+    expect(checkIn.when).toMatch(/observed counts only/);
+    expect(/saved|hours saved|ROI|\$\d/i.test(JSON.stringify(checkIn.body))).toBe(false);
   });
 
   it("carry the approval wording in the preview email: approve in the app, or reply \"Approved\" for the owner to record", () => {
@@ -77,24 +109,41 @@ describe("email templates and the approval wording", () => {
 describe("customer files", () => {
   const customerFiles = walk(PATHS.customer).map((f) => path.relative(PATHS.customer, f).split(path.sep).join("/")).sort();
 
-  it("are exactly what may be sent: the one-pager and the list template", () => {
-    expect(customerFiles).toEqual(["equipment-list-template.xlsx", "mulemark-what-to-expect.pdf"]);
+  it("are exactly what may be sent: the four one-page sheets and the list template", () => {
+    expect(customerFiles).toEqual(["equipment-list-template.xlsx", ...CUSTOMER_SHEETS.map((d) => `${d.file}.pdf`)].sort());
+    expect(CUSTOMER_SHEETS.map((d) => d.id)).toEqual(["what-to-expect", "photos-and-files", "staff-scan", "tag-install"]);
   });
 
   it("contain no placeholders", () => {
-    expect(used(documentHtml(WHAT_TO_EXPECT))).toEqual([]);
-    expect(used(docxText(path.join(PATHS.internal, `${WHAT_TO_EXPECT.file}.docx`)))).toEqual([]);
+    for (const d of CUSTOMER_SHEETS) {
+      expect(used(documentHtml(d)), d.id).toEqual([]);
+      expect(used(docxText(path.join(PATHS.internal, `${d.file}.docx`))), d.id).toEqual([]);
+    }
   });
 
-  it("keep the one-pager picture-first and on one page: at most 220 visible words", () => {
-    expect(visibleWords(documentHtml(WHAT_TO_EXPECT))).toBeLessThanOrEqual(220);
-    expect(pdfPages(path.join(PATHS.customer, `${WHAT_TO_EXPECT.file}.pdf`))).toBe(1);
+  it("keep every sheet picture-first and on one page: at most 220 visible words for what to expect, 140 for the others", () => {
+    for (const d of CUSTOMER_SHEETS) {
+      expect(visibleWords(documentHtml(d)), d.id).toBeLessThanOrEqual(d === WHAT_TO_EXPECT ? 220 : 140);
+      expect(pdfPages(path.join(PATHS.customer, `${d.file}.pdf`)), d.id).toBe(1);
+      const steps = d.blocks.filter((b) => b.t === "steps")[0].items;
+      expect(steps.length, d.id).toBeGreaterThanOrEqual(4);
+      for (const step of steps) expect(step.art, `${d.id} ${step.title}`).toBeTruthy();
+    }
     expect(WHAT_TO_EXPECT.blocks.filter((b) => b.t === "steps")[0].items).toHaveLength(5);
   });
 
-  it("never mention an upload, a workbook or folders to the customer", () => {
-    const words = JSON.stringify(WHAT_TO_EXPECT) + emailMarkdown(EMAILS[0]);
+  it("never mention an upload, a workbook or folders to the customer, nor a tag fixing method the kit can't know", () => {
+    const words = CUSTOMER_SHEETS.map((d) => JSON.stringify(d)).join(" ") + EMAILS.map((e) => `${e.subject} ${JSON.stringify(e.body)}`).join(" ");
     for (const banned of [/upload/i, /workbook/i, /folder/i, /START HERE/, /Not sure|Please review/]) expect(banned.test(words), String(banned)).toBe(false);
+    // Who attaches the tags, and how, is the agreement's and the tag's own: the sheet invents no method or measurement.
+    const install = JSON.stringify(CUSTOMER_SHEETS.find((d) => d.id === "tag-install"));
+    expect(install).toMatch(/As the tag's own instructions say/);
+    expect(/\b(rivet|screw|drill|adhesive|glue|epoxy|torque|cure|\d+\s*(in|mm|cm|°))\b/i.test(install)).toBe(false);
+  });
+
+  it("use the app's own words for the staff steps", () => {
+    const staff = JSON.stringify(CUSTOMER_SHEETS.find((d) => d.id === "staff-scan"));
+    for (const label of ["Open staff workflow", "Start outbound inspection", "Complete return checklist", "Submissions"]) expect(staff).toContain(label);
   });
 });
 
@@ -142,16 +191,22 @@ describe("drafts and signatures", () => {
     expect(emailReviewNote(preview)).toBeNull();
     expect(emailDraftText(preview).startsWith("Subject: ")).toBe(true);
     expect(emailReviewNote(EMAILS[0])).toBeNull();
+    // The received and go-live emails carry service wording (target, support): DRAFT until the commercial review.
+    for (const file of ["02-received", "04-live"]) {
+      const email = EMAILS.find((e) => e.file === file);
+      expect(email.review, file).toBe("commercial");
+      if (!REVIEWED.commercial) expect(emailDraftText(email).startsWith(`[${DRAFT_COMMERCIAL}`), file).toBe(true);
+    }
   });
 
   it("has no signature lines, in any document", () => {
-    const all = [WHAT_TO_EXPECT, SCOPE].map((d) => JSON.stringify(d)).join(" ") + EMAILS.map(emailMarkdown).join(" ");
+    const all = [...CUSTOMER_SHEETS, SCOPE].map((d) => JSON.stringify(d)).join(" ") + EMAILS.map(emailMarkdown).join(" ");
     expect(/sign here|signature:|_{5,}/i.test(all)).toBe(false);
   });
 
   it("gives the Word copies the same text as the PDFs", () => {
     for (const [doc, file] of [
-      [WHAT_TO_EXPECT, path.join(PATHS.internal, `${WHAT_TO_EXPECT.file}.docx`)],
+      ...CUSTOMER_SHEETS.map((d) => [d, path.join(PATHS.internal, `${d.file}.docx`)]),
       [SCOPE, path.join(PATHS.internal, readdirSync(PATHS.internal).find((n) => n.startsWith(SCOPE.file) && n.endsWith(".docx")))],
     ]) {
       const text = squash(docxText(file));
@@ -163,8 +218,10 @@ describe("drafts and signatures", () => {
 describe("kit integrity", () => {
   it("matches MANIFEST.json: every generated file present with its recorded SHA-256", () => {
     expect(manifest.workbook_version).toBe(KIT.workbookVersion);
-    // 31 in kit 2.0, plus the example's numbered questions email and its version record (E4B).
-    expect(manifest.files.length).toBe(33);
+    // Kit 2.1: 5 customer files, 30 internal (4 sheet Word copies, the scope PDF and Word, 2 workbooks, 6 emails as
+    // Markdown and Word plus PLACEHOLDERS.md, the tag order, the pilot verification and the baseline, each with its
+    // CSV or SQL, the mapping JSON and CSV, the intake schema) and the example run's 10.
+    expect(manifest.files.length).toBe(45);
     for (const f of manifest.files) {
       const data = readFileSync(path.join(KIT_DIR, f.file));
       expect(createHash("sha256").update(data).digest("hex"), f.file).toBe(f.sha256);

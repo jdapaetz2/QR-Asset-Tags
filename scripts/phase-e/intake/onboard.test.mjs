@@ -1,10 +1,11 @@
 /**
- * Engineering Phase E3 — the onboarding commands (kit 2.0), end to end in a temporary private root outside the repo:
- * onboard:start lays out the batch (inbox folders included), never overwrites one, warns about a near-duplicate
- * customer folder and remembers your name; onboard:check fills MODELS and ASSETS from the customer's list only while
- * ASSETS is empty (after a backup), keeps everything typed, checks, and writes the to-do list and plain-text drafts. It
- * removes a questions email that's no longer needed, never overwrites a tag order, refuses the repository, asks which
- * list to use, reads a list under a title line, says what to do with an old Excel export, flags plain-number unit
+ * Engineering Phase E3 — the onboarding commands (kit 2.1 since E5B), end to end in a temporary private root outside
+ * the repo: onboard:start lays out the batch (inbox folders included), never overwrites one, warns about a
+ * near-duplicate customer folder and remembers your name; onboard:check fills MODELS and ASSETS from the customer's list
+ * only while ASSETS is empty (after a backup), keeps everything typed, checks, and writes the to-do list and plain-text
+ * drafts. It removes a questions email that's no longer needed and writes the received email on Day 0 instead, removes
+ * kit 2.0's early preview and go-live drafts (launch and release write the real ones), refuses the repository, asks
+ * which list to use, reads a list under a title line, says what to do with an old Excel export, flags plain-number unit
  * numbers, and says to close Excel when it can't write the workbook.
  *
  * E4B: --list must be a file really inside inbox\; a linked inbox\ is refused before anything is read; questions name
@@ -103,7 +104,7 @@ describe("onboard:start", () => {
     expect(readFileSync(path.join(dir, "email-1-welcome.txt"), "utf8")).toMatch(/\nSam Example\nMulemark\n$/);
     copyFileSync(FLEET, path.join(batchDir(), "inbox", "fleet.csv"));
     await checkBatch("Example Rentals", { root });
-    expect(readFileSync(check("email-4-live.txt"), "utf8")).toMatch(/\nSam Example\nMulemark\n$/);
+    expect(readFileSync(check("questions-email.txt"), "utf8")).toMatch(/\nSam Example\nMulemark\n$/);
   });
 
   it("never overwrites a batch; a new one needs --batch", async () => {
@@ -137,7 +138,8 @@ describe("onboard:check", () => {
     expect(todo).toContain("**No machines yet.**");
     expect(todo).toContain("Which phone number or email should renters use to reach you?");
     expect(todo).toContain("Where should we ship the tags, and who will sign for them?");
-    for (const f of ["email-3-preview-ready.txt", "email-4-live.txt", "tag-order.xlsx"]) expect(existsSync(check(f)), f).toBe(false);
+    // The call's questions can go out before the list; nothing else is drafted until there are machines.
+    for (const f of ["received-email.txt", "email-3-preview-ready.txt", "email-4-live.txt", "tag-order.xlsx"]) expect(existsSync(check(f)), f).toBe(false);
   });
 
   it("fills MODELS and ASSETS from the list once, after a backup, keeping the call sheet; then only checks", async () => {
@@ -157,10 +159,9 @@ describe("onboard:check", () => {
     expect(JSON.parse(readFileSync(check("fleet-mapping.json"), "utf8")).unmapped_columns).toEqual(["Daily Rate", "Location"]);
     expect(first.run.manifest).toMatchObject({ written: true, valid: true, assets: 5 });
     expect(first.run.inbox).toEqual({ checked: true, files: 1 });
+    // Kit 2.1: no early preview or go-live draft and no tag order (launch, release and tags write those).
     expect(readdirSync(check()).sort()).toEqual([
       "current-import.csv",
-      "email-3-preview-ready.txt",
-      "email-4-live.txt",
       "fleet-mapping.json",
       "manifest.json",
       "questions-email-v1.txt",
@@ -168,7 +169,6 @@ describe("onboard:check", () => {
       "questions-email.txt",
       "readiness.xlsx",
       "run.json",
-      "tag-order.xlsx",
       "to-do.md",
     ]);
     // The question names the machine's row in the customer's own list.
@@ -180,20 +180,29 @@ describe("onboard:check", () => {
     expect(again.run.summary).toEqual(first.run.summary);
   });
 
-  it("removes the questions email once there's nothing left to ask, and never overwrites the tag order", async () => {
-    await startBatch("Example Rentals", { root });
+  it("removes the questions email once there's nothing left to ask, and writes the received email (Day 0) instead", async () => {
+    await startBatch("Example Rentals", { root, sender: "Sam Example" });
     writeFileSync(path.join(batchDir(), "inbox", "fleet.csv"), ONE_TRAILER);
-    await checkBatch("Example Rentals", { root });
+    const first = await checkBatch("Example Rentals", { root });
     expect(existsSync(check("questions-email.txt"))).toBe(true);
-    const order = readFileSync(check("tag-order.xlsx"));
+    expect(existsSync(check("received-email.txt"))).toBe(false);
+    expect(first.run).toMatchObject({ received_email: null, target_date: null });
+    // A kit 2.0 batch may still hold the early drafts: the check removes them.
+    for (const f of ["email-3-preview-ready.txt", "email-4-live.txt"]) writeFileSync(check(f), "old draft\n");
     // The call answers everything.
     await answerAll();
-    const { run } = await checkBatch("Example Rentals", { root });
+    const { run } = await checkBatch("Example Rentals", { root, checkedAt: "2026-12-09T18:00:00.000Z" });
     expect(run.items.customer).toBe(0);
     expect(run.questions_email).toMatch(/^not needed/);
     expect(existsSync(check("questions-email.txt"))).toBe(false);
-    // The tag order already existed (you may have started filling it), so the second check left it alone.
-    expect(Buffer.compare(readFileSync(check("tag-order.xlsx")), order)).toBe(0);
+    for (const f of ["email-3-preview-ready.txt", "email-4-live.txt", "tag-order.xlsx"]) expect(existsSync(check(f)), f).toBe(false);
+    // Day 0 is Wednesday 2026-12-09 (Pacific Time): the target is three working days later, Monday 2026-12-14.
+    expect(run).toMatchObject({ received_email: "received-email.txt", target_date: "2026-12-14" });
+    const received = readFileSync(check("received-email.txt"), "utf8");
+    expect(received).toContain("Monday, December 14");
+    expect(received).toMatch(/target, not a guarantee/);
+    expect(received).toMatch(/\nSam Example\nMulemark\n$/);
+    expect(received).not.toMatch(/\{\{(company_name|asset_count|model_count|target_date|scope_note|sender_name)\}\}/);
   });
 
   it("asks which list to use when inbox\\ has several, and takes --list", async () => {

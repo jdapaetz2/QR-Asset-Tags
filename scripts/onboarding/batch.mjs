@@ -5,7 +5,10 @@
  *   npm.cmd run onboard:<local|staging|production> -- <command> "Company" [--batch N] [--org=<uuid>] [flags]
  *
  * Commands: preflight · enrich · plan · apply · review · report · time · abort · rollback, and the launch (E5A):
- * launch · release · tags (lib/onboarding/batch/cli.ts, lib/onboarding/batch/launch.ts).
+ * launch · release · tags (lib/onboarding/batch/cli.ts, lib/onboarding/batch/launch.ts), and `status` (E5B): where
+ * the batch stands, who owns the next step and which draft to send (lib/onboarding/batch/status.ts; read-only, and it
+ * works on the batch folder alone before an organization is recorded). Every command appends one line to the batch's
+ * check\run-log.jsonl (scripts/lib/run-log.mjs): machine time and exit code, never secrets.
  *
  * This entry runs the target guard FIRST (scripts/lib/onboarding-target.mjs): the target, the organization (never the
  * Northridge showcase, never a demo organization, and during E4B only the tracked onboarding test organizations on a
@@ -18,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { connectTarget, gitState, onboardingRefusal } from "../lib/onboarding-target.mjs";
+import { appendRun } from "../lib/run-log.mjs";
 import { companyDir } from "../phase-e/intake/onboard.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -72,27 +76,51 @@ async function main() {
   const { command, company, flags } = parseArgs(argv.filter((a) => a !== targetArg));
   if (!target) throw new Error("--target=<local|staging|production> comes from the npm script");
   if (!command || !company) {
-    log('usage: npm.cmd run onboard:<target> -- <preflight|enrich|plan|apply|review|report|time|abort|rollback|launch|release|tags> "Company" [--org=<uuid>]');
+    log('usage: npm.cmd run onboard:<target> -- <status|preflight|enrich|plan|apply|review|report|time|abort|rollback|launch|release|tags> "Company" [--org=<uuid>]');
     return 1;
   }
   const batchDir = batchDirFor(company, flags);
-  const organizationId = organizationFor(batchDir, target, flags);
-
-  const { supabase, reviewBaseUrl, tagBaseUrl, storageOrigin } = connectTarget(target, { repoRoot: REPO });
-  const { data: organization, error } = await supabase
-    .from("organizations")
-    .select("id, name, slug, status, plan_key")
-    .eq("id", organizationId)
-    .maybeSingle();
-  if (error) throw new Error(`reading the organization failed (${error.message})`);
-  const refusal = onboardingRefusal({ target, organizationId, organization });
-  if (refusal) {
-    log(`REFUSED: ${refusal}`);
-    return 1;
-  }
-  log(`${target}: ${organization.name} (${organization.slug}) · ${path.basename(path.dirname(batchDir))}/${path.basename(batchDir)}`);
-
+  // E5B: every command leaves one line in check\run-log.jsonl (machine time, exit code, a few counts), refusals and
+  // errors included, so a batch's automated runtime is measured apart from hands-on minutes and customer wait.
+  const started = new Date();
   const git = gitState(REPO);
+  const facts = {};
+  let exit = 2;
+  try {
+    exit = await runBatch({ target, command, company, flags, batchDir, git, facts });
+    return exit;
+  } finally {
+    appendRun(batchDir, { tool: "batch", command, target, flags, started_at: started, ended_at: new Date(), exit, commit: git.commit, clean: git.clean, facts });
+  }
+}
+
+async function runBatch({ target, command, company, flags, batchDir, git, facts }) {
+  // `status` reads the batch folder alone until an organization is recorded (the first four stages need none).
+  let organizationId = null;
+  try {
+    organizationId = organizationFor(batchDir, target, flags);
+  } catch (err) {
+    if (command !== "status") throw err;
+  }
+
+  // With an organization, the target and the organization are guarded before any TypeScript is loaded.
+  let connection = { supabase: null, reviewBaseUrl: null, tagBaseUrl: null, storageOrigin: "" };
+  if (organizationId) {
+    connection = connectTarget(target, { repoRoot: REPO });
+    const { data: organization, error } = await connection.supabase
+      .from("organizations")
+      .select("id, name, slug, status, plan_key")
+      .eq("id", organizationId)
+      .maybeSingle();
+    if (error) throw new Error(`reading the organization failed (${error.message})`);
+    const refusal = onboardingRefusal({ target, organizationId, organization });
+    if (refusal) {
+      log(`REFUSED: ${refusal}`);
+      return 1;
+    }
+    log(`${target}: ${organization.name} (${organization.slug}) · ${path.basename(path.dirname(batchDir))}/${path.basename(batchDir)}`);
+  }
+
   const { createJiti } = await import("jiti");
   const jiti = createJiti(import.meta.url, { alias: { "@": REPO }, interopDefault: true });
   const cli = await jiti.import(pathToFileURL(path.join(REPO, "lib/onboarding/batch/cli.ts")).href);
@@ -104,13 +132,14 @@ async function main() {
       company,
       batchDir,
       organizationId,
-      supabase,
+      supabase: connection.supabase,
       git,
       flags,
-      reviewBaseUrl,
-      tagBaseUrl,
-      storageOrigin,
+      reviewBaseUrl: connection.reviewBaseUrl,
+      tagBaseUrl: connection.tagBaseUrl,
+      storageOrigin: connection.storageOrigin,
       log,
+      facts,
     });
   } catch (err) {
     if (err?.name === "BatchRefusal" || err?.constructor?.name === "BatchRefusal") {

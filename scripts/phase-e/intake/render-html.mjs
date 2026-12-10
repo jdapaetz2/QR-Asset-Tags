@@ -21,7 +21,7 @@ body { margin: 0; font-family: ${PDF_FONT_STACK}; color: #1A1917; font-size: 10.
 .cover .title { font-size: 22pt; font-weight: 700; margin: 14px 0 2px; letter-spacing: -0.01em; }
 .cover .subtitle { color: #57534B; font-size: 12pt; }
 h1 { font-size: 18pt; margin: 0 0 10px; }
-h2 { font-size: 12.5pt; margin: 14px 0 6px; }
+h2 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; page-break-after: avoid; }
 p { margin: 6px 0 8px; }
 ul, ol { margin: 4px 0 8px 20px; padding: 0; }
 li { margin: 2px 0; }
@@ -92,7 +92,7 @@ function block(b, lockupSvg) {
     case "bullets":
       return `<ul>${b.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul>`;
     case "steps":
-      return `<div class="steps">${b.items
+      return `<div class="steps" style="grid-template-columns:repeat(${b.items.length},1fr)">${b.items
         .map((s) => `<div class="step">${artSvg(s.art)}<div class="title"><span class="n">${s.n}</span>${esc(s.title)}</div><div class="text">${esc(s.text)}</div><div class="who">${esc(s.who)}</div></div>`)
         .join("")}</div>`;
     case "figure":
@@ -123,7 +123,7 @@ function block(b, lockupSvg) {
   }
 }
 
-/** A complete HTML document for one kit document (WHAT_TO_EXPECT, SCOPE). */
+/** A complete HTML document for one kit document (the customer's sheets, SCOPE). */
 export function documentHtml(doc) {
   const lockup = readFileSync(PATHS.lockupSvg, "utf8").replace(/<\?xml[^>]*>/, "").trim();
   for (const b of doc.blocks) for (const item of [b, ...(b.items ?? [])]) if (item.art && !ART[item.art]) throw new Error(`Unknown drawing ${item.art}`);
