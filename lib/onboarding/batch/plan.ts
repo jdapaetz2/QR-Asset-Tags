@@ -114,7 +114,19 @@ export type PlanInputs = {
 };
 
 const INVITABLE_ROLES = new Set(["customer_admin", "customer_staff", "admin", "staff", "administrator"]);
-const UPDATABLE_FIELDS = new Set(["asset_name", "category", "make", "model", "serial_number", "year", "support_phone_override", "support_email_override"]);
+/** The machine fields a batch updates on a machine it drafted earlier (`--update=<code>.<field>`); nothing else. */
+export const UPDATABLE_FIELDS = new Set(["asset_name", "category", "make", "model", "serial_number", "year", "support_phone_override", "support_email_override"]);
+
+/**
+ * E5B cold read: the `--update` values a batch can't apply (not `<code>.<field>`, or a field it doesn't update), so the
+ * command refuses them up front instead of planning a blocker that only `launch` would show.
+ */
+export function updateProblems(updates: readonly string[]): string[] {
+  return updates.filter((u) => {
+    const dot = u.lastIndexOf(".");
+    return dot <= 0 || !UPDATABLE_FIELDS.has(u.slice(dot + 1));
+  });
+}
 
 const posix = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 const basename = (p: string) => posix(p).split("/").pop() ?? p;

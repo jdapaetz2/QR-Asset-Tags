@@ -141,7 +141,7 @@ export type ReportInput = {
   minutes?: { activity: string; minutes: number }[];
   enrichmentNote?: string | null;
   /** E5B: the batch's dates as the records hold them, and the machine time per command (check\run-log.jsonl). */
-  timeline?: { dates: { label: string; at: string | null; source: string }[]; runs: { command: string; runs: number; ms: number }[] };
+  timeline?: { dates: { label: string; at: string | null; source: string }[]; runs: { command: string; runs: number; ms: number }[]; wait_hours?: number | null };
 };
 
 const seconds = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${(ms / 60_000).toFixed(1)} min`);
@@ -203,7 +203,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px
 ${blockers.length ? `<h2>Stops the whole batch</h2>${reasonList(blockers)}` : ""}
 ${plan.organization_reasons.filter((r) => r.severity === "warning").length ? `<h2>Organization warnings</h2>${reasonList(plan.organization_reasons.filter((r) => r.severity === "warning"))}` : ""}
 <h2>Tags</h2>
-<p>${plan.tags.requested} machine${plan.tags.requested === 1 ? "" : "s"} need a new tag. Plan coverage: ${plan.tags.limit === null ? "no limit" : `${plan.tags.covered} of ${plan.tags.limit} used, ${plan.tags.remaining} left`}${plan.tags.shortfall ? ` · <b class="error">${plan.tags.shortfall} short</b>` : ""}. Codes are created at release (E5A), never by this batch.</p>
+<p>${plan.tags.requested} machine${plan.tags.requested === 1 ? "" : "s"} need a new tag. Plan coverage: ${plan.tags.limit === null ? "no limit" : `${plan.tags.covered} of ${plan.tags.limit} used, ${plan.tags.remaining} left`}${plan.tags.shortfall ? ` · <b class="error">${plan.tags.shortfall} short</b>` : ""}. Codes are created at release, never by this batch.</p>
 ${plan.new_categories.length ? `<h2>Categories new to this organization</h2><p>${plan.new_categories.map(esc).join(", ")}</p>` : ""}
 ${
   input.people?.length
@@ -243,6 +243,10 @@ ${
     ? `<h2>Time and dates (observed)</h2>${
         input.timeline?.dates.length
           ? `<table><tr><th>Date</th><th>When (Pacific)</th><th>From</th></tr>${input.timeline.dates.map((d) => `<tr><td>${esc(d.label)}</td><td>${esc(d.at ?? "—")}</td><td>${esc(d.source)}</td></tr>`).join("")}</table>`
+          : ""
+      }${
+        input.timeline
+          ? `<p>Hours waiting on the customer (CALL SHEET): ${typeof input.timeline.wait_hours === "number" ? `${input.timeline.wait_hours}, which pause the target` : "none typed"}.</p>`
           : ""
       }<p>Hands-on minutes (the time command): ${
         input.minutes?.length ? `${input.minutes.map((m) => `${esc(m.activity)} ${m.minutes}`).join(" · ")} · total ${input.minutes.reduce((n, m) => n + m.minutes, 0)} min` : "none logged yet"

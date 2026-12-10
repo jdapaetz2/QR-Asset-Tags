@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runCommand, workingDaysBetween, type StatusContext } from "@/lib/onboarding/batch/cli";
+import { planFileVersion, runCommand, workingDaysBetween, type StatusContext } from "@/lib/onboarding/batch/cli";
 import { targetDate } from "@/scripts/phase-e/intake/outputs.mjs";
 
 // Engineering Phase E5B — the report's "Time and dates" section counts working days from Day 0 (Monday to Friday;
@@ -64,5 +64,14 @@ describe("time, before an organization is recorded", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// E5B cold read: report.html named "package v0" after `report`; it names the plan file's own package version.
+describe("the package version of a plan file", () => {
+  it("comes from the plan-v<k>.json name that plan writes, else is unknown", () => {
+    expect(planFileVersion(path.join("C:", "batch-1", "check", "plan-v4.json"))).toBe(4);
+    expect(planFileVersion("plan-v12.json")).toBe(12);
+    expect(planFileVersion("my-plan.json")).toBeNull();
   });
 });

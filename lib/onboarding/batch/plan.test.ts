@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { assetIdFor, pageIdFor, uuidV5 } from "@/lib/onboarding/batch/ids";
-import { buildPlan, pageTemplateForCategory, type ContractManifest, type PlanInputs } from "@/lib/onboarding/batch/plan";
+import { buildPlan, pageTemplateForCategory, UPDATABLE_FIELDS, updateProblems, type ContractManifest, type PlanInputs } from "@/lib/onboarding/batch/plan";
 import { machineChecks } from "@/lib/onboarding/batch/report";
 import type { OrgSnapshot, SnapshotAsset } from "@/lib/onboarding/batch/snapshot";
 import { IMPORT_COLUMNS } from "@/lib/onboarding/import";
@@ -305,6 +305,14 @@ describe("a first subset goes live, then the rest of the batch is applied (E5B)"
     // Public without a launch releasing it (no released hold): still a failed check.
     const published = snapshot({ ...drafted, assets: drafts.map((a) => (a.asset_code === "00102" ? { ...a, public_status: "public" } : a)) });
     expect(machineChecks(approved, published, done).find((c) => c.code === "00102" && c.check === "machine is a private draft")?.ok).toBe(false);
+  });
+});
+
+describe("--update values a batch can't apply (E5B cold read)", () => {
+  it("names each value that isn't <code>.<field> with a field a batch updates; codes may hold dots", () => {
+    expect([...UPDATABLE_FIELDS].sort()).toEqual(["asset_name", "category", "make", "model", "serial_number", "support_email_override", "support_phone_override", "year"]);
+    expect(updateProblems(["00101.asset_name", "C301.5-01.year", "TG 5761.serial_number"])).toEqual([]);
+    expect(updateProblems(["GN-020.manual_share", "00101", ".year", "00102.page_text"])).toEqual(["GN-020.manual_share", "00101", ".year", "00102.page_text"]);
   });
 });
 

@@ -327,6 +327,7 @@ export const PLACEHOLDERS = [
   ["content_version", "The launch version, e.g. v2-1a2b3c4d (filled by launch and release)."],
   ["included_codes_summary", "The version's unit numbers, in short form (filled by launch)."],
   ["excluded_note", "Machines not in this version, with the reason, if any (filled by launch; empty when none)."],
+  ["changes_note", "For a version that replaces another: which machines changed, are new or are no longer in it (filled by launch; empty for the first version)."],
   ["live_count", "Number of machines live from this version (filled by release; type it in a check-in)."],
   ["live_codes_summary", "Their unit numbers, in short form (filled by release)."],
   ["not_live_note", "Machines of this version not live, with the reason, if any (filled by release; empty when none)."],
@@ -410,13 +411,14 @@ export const EMAILS = [
     body: [
       "Hi {{approver_first_name}},",
       "Your pages are ready to check: {{preview_link}}",
+      "{{changes_note}}",
       "First time signing in? Use the personal link we sent you to choose your password.",
       {
         lead: "Please check them on your phone. Machines of the same model share the same page content, so one page per model is enough, plus the list of names:",
         list: ["Names and models", "Your support phone and email", "The manual buttons", "Your rules"],
       },
       "Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply \"Approved\", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.",
-      "While you're signed in, please open Settings › Notifications and set where renter reports are emailed. Only an Administrator can.",
+      "If it isn't set yet, please open Settings › Notifications while you're signed in and set where renter reports are emailed. Only an Administrator can.",
       "Approving confirms this:",
       ...APPROVAL_LINES,
       "{{sender_name}}\nMulemark",

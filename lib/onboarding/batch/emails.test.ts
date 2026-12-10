@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { contactFirstName, launchEmail, liveCodes, liveEmail, notificationLine, notLiveNote, type NotificationSettings } from "@/lib/onboarding/batch/emails";
+import { changesNote, contactFirstName, launchEmail, liveCodes, liveEmail, notificationLine, notLiveNote, type NotificationSettings } from "@/lib/onboarding/batch/emails";
 import type { LaunchVersionDraft, ReleaseOutcome } from "@/lib/onboarding/batch/launch";
 import { DRAFT_COMMERCIAL, REVIEWED } from "@/scripts/phase-e/intake/documents.mjs";
 
@@ -33,6 +33,28 @@ describe("email 03 (launch)", () => {
     expect(text).toContain("http://localhost:3000/dashboard/launch");
     expect(text).toContain("Settings › Notifications");
     expect(placeholders(text)).toEqual([]);
+    // The first version says nothing about changes and leaves no gap where the note would be.
+    expect(text).not.toContain("This version replaces");
+    expect(text).not.toMatch(/\n{3,}/);
+  });
+
+  it("E5B cold read: a version that replaces another says what's different", () => {
+    expect(changesNote(null, [])).toBe("");
+    expect(changesNote("v1-290c7280", [])).toBe("This version replaces v1-290c7280. Its machines and pages are the same as before.");
+    expect(
+      changesNote("v1-290c7280", [
+        { asset_id: "a", asset_code: "GN-020", change: "changed", fields: ["Documents"] },
+        { asset_id: "b", asset_code: "GN-021", change: "changed", fields: ["Documents"] },
+        { asset_id: "c", asset_code: "TE-024", change: "added" },
+        { asset_id: "d", asset_code: "00102", change: "removed" },
+      ])
+    ).toBe("This version replaces v1-290c7280. What's different: changed: GN-020, GN-021; new: TE-024; no longer in it: 00102. The review page shows each change.");
+    const draft = { items: [{}], included_codes_summary: "GN-020", excluded_note: "" } as unknown as LaunchVersionDraft;
+    const note = changesNote("v1-290c7280", [{ asset_id: "a", asset_code: "GN-020", change: "changed", fields: ["Documents"] }]);
+    const text = launchEmail({ cv: { "approver.name": "Dana Ortiz" }, company: "Northridge Rentals", label: "v2-11111111", draft, reviewUrl: "http://localhost:3000/dashboard/launch", sender: "Sam Example", changesNote: note });
+    expect(text).toContain("Your pages are ready to check: http://localhost:3000/dashboard/launch\n\nThis version replaces v1-290c7280. What's different: changed: GN-020.");
+    // Notifications may already be set by now: the ask says so.
+    expect(text).toContain("If it isn't set yet, please open Settings › Notifications");
   });
 });
 

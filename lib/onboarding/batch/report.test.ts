@@ -54,8 +54,8 @@ function plan(): BatchPlan {
   };
 }
 
-const html = (items?: Map<string, LedgerItem>) =>
-  reportHtml({ plan: plan(), planSha: "a".repeat(64), company: "Synthetic Rentals", packageVersion: 1, generatedAt: "2026-12-09T18:00:00Z", reviewBaseUrl: null, items });
+const html = (items?: Map<string, LedgerItem>, extra: Partial<Parameters<typeof reportHtml>[0]> = {}) =>
+  reportHtml({ plan: plan(), planSha: "a".repeat(64), company: "Synthetic Rentals", packageVersion: 1, generatedAt: "2026-12-09T18:00:00Z", reviewBaseUrl: null, items, ...extra });
 
 describe("the batch report", () => {
   it("shows the template-text item as a blocker until the group is reviewed, then as accepted at the review", () => {
@@ -69,6 +69,14 @@ describe("the batch report", () => {
     expect(after).toContain('<li class="done"><b>Accepted at the group review</b> (Josh): 00101: the page text is a category template (draft text only).</li>');
     expect(after).not.toContain("<b>Blocker</b>");
     expect(after).toContain("Reviewed by Josh on 2026-12-04");
+  });
+
+  it("names the plan's package version, no phase names, and the customer's waiting hours from the CALL SHEET", () => {
+    const page = html(undefined, { packageVersion: 4, timeline: { dates: [], runs: [], wait_hours: 1.5 } });
+    expect(page).toContain("package v4 ");
+    expect(page).not.toMatch(/\(E\d[A-Z]?\)/);
+    expect(page).toContain("Hours waiting on the customer (CALL SHEET): 1.5, which pause the target.");
+    expect(html(undefined, { timeline: { dates: [], runs: [], wait_hours: null } })).toContain("Hours waiting on the customer (CALL SHEET): none typed.");
   });
 
   it("dates in Pacific Time; a date-only value stays, anything else is shown as given", () => {

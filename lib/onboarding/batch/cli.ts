@@ -47,7 +47,7 @@ import { scopeOf } from "@/scripts/phase-e/intake/readiness.mjs";
 import { tagOrderXlsx, verificationXlsx } from "@/scripts/phase-e/intake/trackers.mjs";
 
 import { abortBatch, applyPlan, batchForPlan, BatchRefusal, reviewModel, rollbackBatch, type LedgerSummary } from "./apply";
-import { contactFirstName, known, launchEmail, liveCodes, liveEmail, type NotificationSettings } from "./emails";
+import { changesNote, contactFirstName, known, launchEmail, liveCodes, liveEmail, type NotificationSettings } from "./emails";
 import { findManuals, type SourceMap } from "./enrich";
 import {
   buildLaunchVersion,
@@ -59,8 +59,8 @@ import {
   type TagOrder,
 } from "./launch";
 import { convertCoverPhoto } from "./photos";
-import { buildPlan, type ContractManifest, type PackageFile, type Person } from "./plan";
-import { machineChecks, reportHtml, type LedgerItem, type ReportInput } from "./report";
+import { buildPlan, UPDATABLE_FIELDS, updateProblems, type ContractManifest, type PackageFile, type Person } from "./plan";
+import { machineChecks, pacificDay, reportHtml, type LedgerItem, type ReportInput } from "./report";
 import { loadOrgSnapshot } from "./snapshot";
 import { deriveStage, loadStageEvidence, statusLines } from "./status";
 import type { BatchPlan } from "./types";
@@ -134,10 +134,16 @@ function withAcceptedSources(manifest: ContractManifest, batchDir: string): Cont
   return { ...manifest, sources, models };
 }
 
-type Prepared = { plan: BatchPlan; planSha: string; packageVersion: number; packageDir: string; people: Person[]; liveSincePlan?: number };
+type Prepared = { plan: BatchPlan; planSha: string; packageVersion: number | null; packageDir: string; people: Person[]; liveSincePlan?: number };
 
 /** Freeze the package, read the kit's outputs, snapshot the organization, and build the plan. Reads only. */
 async function prepare(ctx: CliContext, { runKitCheck, asOfPlan }: { runKitCheck: boolean; asOfPlan?: string }): Promise<Prepared> {
+  const badUpdates = updateProblems(list(ctx, "update"));
+  if (badUpdates.length) {
+    throw new BatchRefusal(
+      `--update=${badUpdates.join(",")}: a batch updates only ${[...UPDATABLE_FIELDS].join(", ")}, as --update=<code>.<field>. Page text, photos and documents are changed in the app by the customer's Administrator (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §5).`
+    );
+  }
   if (runKitCheck) {
     await checkBatch(ctx.company, { batch: Number(path.basename(ctx.batchDir).slice(6)), root: path.dirname(path.dirname(ctx.batchDir)) } as never);
   }
@@ -236,8 +242,13 @@ export function workingDaysBetween(from: string, to: string): number {
 async function timeline(ctx: CliContext, plan: BatchPlan): Promise<ReportInput["timeline"]> {
   const dates: NonNullable<ReportInput["timeline"]>["dates"] = [];
   let day0: string | null = null;
+  let waitHours: number | null = null;
   try {
-    day0 = known((await packageIntake(ctx, plan)).cv["batch.complete_on"]);
+    const { cv } = await packageIntake(ctx, plan);
+    day0 = known(cv["batch.complete_on"]);
+    const raw = cv["batch.customer_wait_hours"];
+    const wait = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : Number.NaN;
+    waitHours = Number.isFinite(wait) && wait >= 0 ? wait : null;
   } catch {
     day0 = null;
   }
@@ -256,7 +267,7 @@ async function timeline(ctx: CliContext, plan: BatchPlan): Promise<ReportInput["
     if (approval) dates.push({ label: `${r.label} approved`, at: zonedDate((approval as { created_at: string }).created_at) as string, source: (approval as { approver_kind: string }).approver_kind === "customer" ? "in the app, by the customer" : "recorded on the customer's instruction" });
     if (r.release_finished_at) dates.push({ label: `${r.label} live (${r.status.replace("_", " ")})`, at: zonedDate(r.release_finished_at) as string, source: "release finished" });
   }
-  return { dates, runs: runTotals(readRuns(ctx.batchDir)) as { command: string; runs: number; ms: number }[] };
+  return { dates, runs: runTotals(readRuns(ctx.batchDir)) as { command: string; runs: number; ms: number }[], wait_hours: waitHours };
 }
 
 function timeTotals(ctx: CliContext): { activity: string; minutes: number }[] {
@@ -283,16 +294,24 @@ function summarize(ctx: CliContext, p: Prepared) {
  * The batch plan that review, report, abort, rollback and enrich work on: --plan=<file>, or the newest plan-v<k>.json.
  * Never --approved-plan, which for rollback names the rollback plan.
  */
-function readPlanFile(ctx: CliContext): BatchPlan {
+/** The plan file a command reads: --plan=<file>, else the newest check\plan-v<k>.json. */
+function planFilePath(ctx: CliContext): string {
   const explicit = flag(ctx, "plan");
-  let file = explicit ? path.resolve(explicit) : null;
-  if (!file) {
-    const dir = path.join(ctx.batchDir, "check");
-    const plans = existsSync(dir) ? readdirSync(dir).filter((f) => /^plan-v\d+\.json$/.test(f)).sort((a, b) => Number(a.slice(6, -5)) - Number(b.slice(6, -5))) : [];
-    if (!plans.length) throw new BatchRefusal("no plan yet: run `plan` first");
-    file = path.join(dir, plans.at(-1)!);
-  }
-  return JSON.parse(readFileSync(file, "utf8")) as BatchPlan;
+  if (explicit) return path.resolve(explicit);
+  const dir = path.join(ctx.batchDir, "check");
+  const plans = existsSync(dir) ? readdirSync(dir).filter((f) => /^plan-v\d+\.json$/.test(f)).sort((a, b) => Number(a.slice(6, -5)) - Number(b.slice(6, -5))) : [];
+  if (!plans.length) throw new BatchRefusal("no plan yet: run `plan` first");
+  return path.join(dir, plans.at(-1)!);
+}
+
+function readPlanFile(ctx: CliContext): BatchPlan {
+  return JSON.parse(readFileSync(planFilePath(ctx), "utf8")) as BatchPlan;
+}
+
+/** The package version a plan file was written from (`plan` names it plan-v<k>.json), or null for another name. */
+export function planFileVersion(file: string): number | null {
+  const m = /^plan-v(\d+)\.json$/.exec(path.basename(file));
+  return m ? Number(m[1]) : null;
 }
 
 async function ledger(ctx: CliContext, planSha: string): Promise<{ summary: LedgerSummary | null; items: Map<string, LedgerItem> }> {
@@ -514,7 +533,15 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       const sha = planHash(plan);
       const modelKey = flag(ctx, "model");
       if (!modelKey) {
-        for (const m of plan.models) ctx.log(`${m.model_key}: ${m.asset_codes.length} machines · manual ${m.manual.kind} · ${m.review_state}`);
+        // Which groups this plan's batch has a recorded review for (a new plan starts with none).
+        const { items } = await ledger(ctx, sha);
+        let done = 0;
+        for (const m of plan.models) {
+          const r = items.get(m.item_key)?.result?.review as { reviewer?: string; at?: string } | undefined;
+          if (r) done += 1;
+          ctx.log(`${m.model_key}: ${m.asset_codes.length} machine${m.asset_codes.length === 1 ? "" : "s"} · manual ${m.manual.kind} · ${r ? `reviewed by ${r.reviewer ?? "?"} on ${pacificDay(r.at)}` : "not reviewed yet"}`);
+        }
+        ctx.log(`${done} of ${plan.models.length} groups reviewed for this plan (a new plan needs every group reviewed again).`);
         ctx.log("Review one group with: review --model=<key>; record it with --approve --reviewer=\"Your Name\"");
         return 0;
       }
@@ -535,12 +562,13 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       return 0;
     }
     case "report": {
-      const plan = readPlanFile(ctx);
+      const planFile = planFilePath(ctx);
+      const plan = JSON.parse(readFileSync(planFile, "utf8")) as BatchPlan;
       const sha = planHash(plan);
       const { summary, items } = await ledger(ctx, sha);
       const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
       const checks = machineChecks(plan, after, items);
-      const p: Prepared = { plan, planSha: sha, packageVersion: 0, packageDir: "", people: [] };
+      const p: Prepared = { plan, planSha: sha, packageVersion: planFileVersion(planFile), packageDir: "", people: [] };
       const file = await writeReport(ctx, p, { items, checks });
       Object.assign(facts, { batch_status: summary?.status ?? null, checks: checks.length, checks_failed: checks.filter((c) => !c.ok).length });
       ctx.log(`batch ${summary ? `v${summary.version} ${summary.status}` : "not applied yet"}`);
@@ -659,7 +687,7 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
         launchReportHtml({ company, target: ctx.target, label: prepared.label, previousLabel, draft, diff, generatedAt: new Date().toISOString(), reviewUrl, consoleUrl, appNotes })
       );
       const emailFile = path.join(checkDir(ctx), `email-03-v${prepared.version}.txt`);
-      writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator }));
+      writeFileSync(emailFile, launchEmail({ cv, company, label: prepared.label, draft, reviewUrl, sender: operator, changesNote: changesNote(previousLabel, diff) }));
       Object.assign(facts, { label: prepared.label, included: draft.items.length, excluded: draft.excluded.length, new_tags: draft.tag_order.new_tags, replaces: previousLabel });
       ctx.log(`${prepared.label}: ${draft.items.length} machines for review · ${draft.excluded.length} left out · ${draft.tag_order.new_tags} new tags${previousLabel ? ` · replaces ${previousLabel} (${prepared.previous_status?.replace("_", " ")}) · ${diff.length} machines changed` : ""}`);
       if (draft.already_live.length) ctx.log(`already live (not in this version): ${draft.already_live.join(", ")}`);

@@ -169,6 +169,20 @@ describe("the twelve stages", () => {
     // E5B cold read: page content is the customer's Administrator's to edit in the app; facts go through the workbook.
     expect(asked.next).toContain("page content: their Administrator, in the app");
     expect(asked.next).toContain("review the groups again");
+    // Once a new plan is written after the request, the stage follows that work and the request stays as a note.
+    const request = version({ status: "changes_requested", status_changed_at: "2026-12-11T17:00:00.000Z", change_request: "Make the XP-2000 manual staff only." });
+    const replanned = deriveStage(ev({ plan: { ...PLAN, version: 4, at: "2026-12-11T18:00:00.000Z" }, versions: [request] }));
+    expect(replanned).toMatchObject({ stage: 5, next: expect.stringMatching(/^Plan v4 is written/) });
+    expect(replanned.notes).toContain('The customer asked for changes to v1-0a1b2c3d: "Make the XP-2000 manual staff only.". In progress: once the new plan is applied and its groups reviewed, launch a new version.');
+    const applied = { version: 2, status: "applied", open_items: 0, documents_waiting: 0, updated_at: "2026-12-11T18:30:00.000Z" };
+    expect(deriveStage(ev({ plan: { ...PLAN, version: 4, at: "2026-12-11T18:00:00.000Z" }, batch: applied, groups: { total: 10, reviewed: 3 }, versions: [request] }))).toMatchObject({
+      stage: 6,
+      next: expect.stringMatching(/^Review the model groups \(3 of 10 done\)/),
+    });
+    // An open version with a newer plan behind it: still the customer's turn, with a note.
+    const open = deriveStage(ev({ plan: { ...PLAN, version: 4, at: "2026-12-11T18:00:00.000Z" }, versions: [version()] }));
+    expect(open).toMatchObject({ stage: 7, owner: "customer" });
+    expect(open.notes).toContain("Plan v4 was written after v1-0a1b2c3d was prepared. If it replaces v1-0a1b2c3d: apply it, review its groups again, then launch a new version.");
     expect(deriveStage(ev({ plan: PLAN, versions: [version({ status: "withdrawn" })] }))).toMatchObject({ stage: 6, next: expect.stringContaining("was withdrawn") });
     // A draft that isn't on disk is never offered.
     expect(deriveStage(ev({ plan: PLAN, versions: [version()], drafts: [] })).message).toBeNull();

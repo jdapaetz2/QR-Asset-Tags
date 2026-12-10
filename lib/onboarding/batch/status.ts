@@ -114,6 +114,8 @@ const day = (iso: string | null | undefined): string | null => {
   }
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Whether instant a is after instant b (ISO strings in any offset; false when either is missing). */
+const later = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && Date.parse(a) > Date.parse(b));
 const RELEASED = ["released", "partly_released"];
 const IN_PLAY = ["open", "changes_requested", "approved", "releasing"];
 
@@ -196,10 +198,21 @@ export function deriveStage(e: StageEvidence): StageStatus {
   // 8 and 7: the version in play.
   if (inPlay?.status === "releasing") return out(8, inPlay.status_changed_at, "mulemark", `Run release again to finish ${inPlay.label}: released machines are skipped and no second code is made.`);
   if (inPlay?.status === "approved") return out(8, inPlay.status_changed_at, "mulemark", `${inPlay.label} is approved: run release --operator="Your Name".`);
-  if (inPlay?.status === "open") return out(7, inPlay.created_at, "customer", `The customer checks one page per model on a phone and approves ${inPlay.label} in the app (${plural(inPlay.included_count, "machine")}).`, `check\\email-03-v${inPlay.version}.txt`);
+  if (inPlay?.status === "open") {
+    // E5B cold read: a plan written after this version was prepared may be meant to replace it.
+    if (e.plan && later(e.plan.at, inPlay.created_at)) notes.push(`Plan v${e.plan.version} was written after ${inPlay.label} was prepared. If it replaces ${inPlay.label}: apply it, review its groups again, then launch a new version.`);
+    return out(7, inPlay.created_at, "customer", `The customer checks one page per model on a phone and approves ${inPlay.label} in the app (${plural(inPlay.included_count, "machine")}).`, `check\\email-03-v${inPlay.version}.txt`);
+  }
 
-  // 6 and 5: drafting and internal QA (a change request or a withdrawn version comes back here).
-  if (latest?.status === "changes_requested") return out(5, latest.status_changed_at, "mulemark", `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups again; page content: their Administrator, in the app), then launch a new version.`);
+  // 6 and 5: drafting and internal QA (a change request or a withdrawn version comes back here). Once a new plan is
+  // written after the request, the stage follows that work and the request stays as a note.
+  if (latest?.status === "changes_requested") {
+    const asked = `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}`;
+    if (!(e.plan && later(e.plan.at, latest.status_changed_at))) {
+      return out(5, latest.status_changed_at, "mulemark", `${asked}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups again; page content: their Administrator, in the app), then launch a new version.`);
+    }
+    notes.push(`${asked}. In progress: once the new plan is applied and its groups reviewed, launch a new version.`);
+  }
   if (latest?.status === "withdrawn") return out(6, latest.status_changed_at, "mulemark", `${latest.label} was withdrawn: correct what's needed, then launch a new version.`);
   const b = e.batch;
   if (b && b.status !== "rolled_back" && b.status !== "superseded") {

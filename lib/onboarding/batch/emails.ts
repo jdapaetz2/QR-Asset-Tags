@@ -14,6 +14,8 @@ import { fillTemplate } from "@/scripts/phase-e/intake/outputs.mjs";
 import { isUnknown } from "@/scripts/phase-e/intake/read.mjs";
 import { emailDraftText, plainText } from "@/scripts/phase-e/intake/render-docx.mjs";
 
+import type { MachineDiff } from "@/lib/launch/diff";
+
 import type { LaunchVersionDraft, ReleaseOutcome } from "./launch";
 import type { Person } from "./plan";
 
@@ -33,8 +35,25 @@ export function contactFirstName(cv: Record<string, unknown>, people: Person[]):
   return first(admin?.name) ?? first(cv["approver.name"]);
 }
 
+/**
+ * E5B cold read: what a version that replaces another changes, in the customer's words (empty for the first version).
+ * The app's review page shows each change in full.
+ */
+export function changesNote(previousLabel: string | null, diff: readonly MachineDiff[]): string {
+  if (!previousLabel) return "";
+  const codes = (change: MachineDiff["change"]) => diff.filter((d) => d.change === change).map((d) => d.asset_code);
+  const parts = [
+    codes("changed").length ? `changed: ${codeSummary(codes("changed"))}` : null,
+    codes("added").length ? `new: ${codeSummary(codes("added"))}` : null,
+    codes("removed").length ? `no longer in it: ${codeSummary(codes("removed"))}` : null,
+  ].filter((p): p is string => Boolean(p));
+  return parts.length
+    ? `This version replaces ${previousLabel}. What's different: ${parts.join("; ")}. The review page shows each change.`
+    : `This version replaces ${previousLabel}. Its machines and pages are the same as before.`;
+}
+
 /** Email 03 for a launch version (the kit's template, filled). */
-export function launchEmail(input: { cv: Record<string, unknown>; company: string; label: string; draft: LaunchVersionDraft; reviewUrl: string | null; sender: string }): string {
+export function launchEmail(input: { cv: Record<string, unknown>; company: string; label: string; draft: LaunchVersionDraft; reviewUrl: string | null; sender: string; changesNote?: string }): string {
   return plainText(
     fillTemplate(template("03-preview-ready"), {
       company_name: input.company,
@@ -44,6 +63,7 @@ export function launchEmail(input: { cv: Record<string, unknown>; company: strin
       asset_count: input.draft.items.length,
       included_codes_summary: input.draft.included_codes_summary,
       excluded_note: input.draft.excluded_note,
+      changes_note: input.changesNote ?? "",
       preview_link: input.reviewUrl,
       sender_name: input.sender,
     })

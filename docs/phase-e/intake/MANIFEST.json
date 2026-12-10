@@ -121,13 +121,13 @@
     },
     {
       "file": "internal/emails/03-preview-ready.docx",
-      "bytes": 11752,
-      "sha256": "9051eb5f54c88a4e5fbeace44b0c7a4ea0bdc4b65f22074a554973d734200146"
+      "bytes": 11771,
+      "sha256": "0f103a610acf6ebd7a0b4102c9a5793576ee97be234bcf09064cc8594ea91383"
     },
     {
       "file": "internal/emails/03-preview-ready.md",
-      "bytes": 2255,
-      "sha256": "2e8f0fe2f208bb1eb405a8c56f0cb2e1e587e0af178257793412f746674ff989"
+      "bytes": 2293,
+      "sha256": "c79a493c2b524d7f4ad5e57e9f609c26a1d28bca9100cdf5b31ca3f06e874701"
     },
     {
       "file": "internal/emails/04-live.docx",
@@ -151,8 +151,8 @@
     },
     {
       "file": "internal/emails/PLACEHOLDERS.md",
-      "bytes": 2924,
-      "sha256": "c6e3ff682986d7c66c2611dbb4b4d08bbe23298f4ca85bf227068a5374788ece"
+      "bytes": 3090,
+      "sha256": "752d43a518475f3852355b606f24bd3284f2fd912558b988234740caa427d780"
     },
     {
       "file": "internal/field-mapping-1.2.0.csv",

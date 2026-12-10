@@ -10,6 +10,8 @@ Hi {{approver_first_name}},
 
 Your pages are ready to check: {{preview_link}}
 
+{{changes_note}}
+
 First time signing in? Use the personal link we sent you to choose your password.
 
 Please check them on your phone. Machines of the same model share the same page content, so one page per model is enough, plus the list of names:
@@ -21,7 +23,7 @@ Please check them on your phone. Machines of the same model share the same page 
 
 Everything right? Choose Approve on that page and type your name and title. Want changes? Choose Ask for changes, and we'll send a new version. You can also reply "Approved", or reply with your changes. Only an Administrator of your company can approve: if someone else approves, please forward this email to them.
 
-While you're signed in, please open Settings › Notifications and set where renter reports are emailed. Only an Administrator can.
+If it isn't set yet, please open Settings › Notifications while you're signed in and set where renter reports are emailed. Only an Administrator can.
 
 Approving confirms this:
 
