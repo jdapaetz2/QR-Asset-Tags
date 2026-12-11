@@ -47,6 +47,18 @@ export const EQUIPMENT_TEXT_FIELDS = [
   "emergency_notes",
 ] as const;
 
+/** The page editor's form as plain strings: the seven text sections and the published box. */
+export function readEquipmentForm(formData: FormData): RawEquipmentForm {
+  const raw: RawEquipmentForm = {};
+  for (const field of EQUIPMENT_TEXT_FIELDS) {
+    const value = formData.get(field);
+    raw[field] = typeof value === "string" ? value : undefined;
+  }
+  const published = formData.get("is_published");
+  raw.is_published = typeof published === "string" ? published : undefined;
+  return raw;
+}
+
 function clean(value: string | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();

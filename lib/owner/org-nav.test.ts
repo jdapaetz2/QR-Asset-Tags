@@ -6,14 +6,15 @@ describe("ownerOrgTabs", () => {
   const orgId = "org-123";
   const tabs = ownerOrgTabs(orgId);
 
-  it("returns the approved org tabs, in order (E5A added Launch)", () => {
-    expect(tabs.map((t) => t.key)).toEqual(["overview", "launch", "qr", "users", "export", "settings"]);
-    expect(OWNER_ORG_TABS).toEqual(["overview", "launch", "qr", "users", "export", "settings"]);
+  it("returns the approved org tabs, in order (E5A added Launch; after E5B, Machines)", () => {
+    expect(tabs.map((t) => t.key)).toEqual(["overview", "machines", "launch", "qr", "users", "export", "settings"]);
+    expect(OWNER_ORG_TABS).toEqual(["overview", "machines", "launch", "qr", "users", "export", "settings"]);
   });
 
   it("routes every tab under the organization id", () => {
     const base = `/owner/organizations/${orgId}`;
     expect(tabs.find((t) => t.key === "overview")!.href).toBe(base);
+    expect(tabs.find((t) => t.key === "machines")!.href).toBe(`${base}/machines`);
     expect(tabs.find((t) => t.key === "launch")!.href).toBe(`${base}/launch`);
     expect(tabs.find((t) => t.key === "qr")!.href).toBe(`${base}/qr`);
     expect(tabs.find((t) => t.key === "users")!.href).toBe(`${base}/users`);

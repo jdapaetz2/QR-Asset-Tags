@@ -24,13 +24,14 @@ export type OrgTemplateRecord = {
 const COLUMNS =
   "id, family_key, version, status, name, description, source_system_template_key, definition_json, created_at, updated_at, published_at";
 
-/** All of the caller organization's inspection templates (every version), newest activity first. */
-export async function getOrgTemplates(supabase: SupabaseClient): Promise<OrgTemplateRecord[]> {
-  const { data } = await supabase
-    .from("inspection_templates")
-    .select(COLUMNS)
-    .order("name", { ascending: true })
-    .order("version", { ascending: false });
+/**
+ * All of the caller organization's inspection templates (every version), newest activity first. The platform owner
+ * reads every organization's, so the owner's pages pass the organization (`organizationId`).
+ */
+export async function getOrgTemplates(supabase: SupabaseClient, organizationId?: string): Promise<OrgTemplateRecord[]> {
+  let query = supabase.from("inspection_templates").select(COLUMNS);
+  if (organizationId) query = query.eq("organization_id", organizationId);
+  const { data } = await query.order("name", { ascending: true }).order("version", { ascending: false });
   return (data ?? []) as OrgTemplateRecord[];
 }
 
@@ -74,9 +75,9 @@ export function latestPublishedPerFamily(
     .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
 }
 
-/** Convenience: fetch + reduce to the assignable published templates. */
-export async function getAssignableOrgTemplates(supabase: SupabaseClient) {
-  return latestPublishedPerFamily(await getOrgTemplates(supabase));
+/** Convenience: fetch + reduce to the assignable published templates (of `organizationId`, for the owner). */
+export async function getAssignableOrgTemplates(supabase: SupabaseClient, organizationId?: string) {
+  return latestPublishedPerFamily(await getOrgTemplates(supabase, organizationId));
 }
 
 export type AssetReturnTemplate = {

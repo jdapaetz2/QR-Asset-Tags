@@ -88,6 +88,8 @@ export function AssetForm({
   submitLabel,
   cancelHref = "/dashboard/assets",
   returnTo,
+  mode = "full",
+  children,
 }: {
   action: AssetFormAction;
   /**
@@ -109,7 +111,15 @@ export function AssetForm({
   cancelHref?: string;
   /** Validated `returnTo` posted with the save so the action can redirect back to the filtered list. */
   returnTo?: string;
+  /**
+   * "photo": only the return checklist and the cover image (Mulemark's page editor, lib/owner/page-edit-actions.ts).
+   * The checklist is posted as changed only when it is changed here, so a save never assigns one by suggestion.
+   */
+  mode?: "full" | "photo";
+  /** Photo mode: the instruction fields, shown above the save button. */
+  children?: React.ReactNode;
 }) {
+  const photoOnly = mode === "photo";
   const [state, formAction, pending] = useActionState<AssetFormState, FormData>(
     action,
     {}
@@ -147,6 +157,7 @@ export function AssetForm({
       : "";
   const [assignment, setAssignment] = useState(initialAssignment);
   const [assignmentTouched, setAssignmentTouched] = useState(Boolean(initialAssignment));
+  const [checklistChanged, setChecklistChanged] = useState(false);
 
   // Suggestion precedence (untouched): org category default (custom id or system key) → system alias →
   // generic. An explicit selection is never overwritten.
@@ -207,6 +218,54 @@ export function AssetForm({
     startTransition(() => directFormAction(formData));
   }
 
+  const templatePicker = (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">Return inspection template</span>
+      <select
+        id="return_inspection_template"
+        value={effectiveAssignment}
+        onChange={(e) => {
+          setAssignment(e.target.value);
+          setAssignmentTouched(true);
+          setChecklistChanged(true);
+        }}
+        className={inputClass}
+      >
+        <optgroup label="System templates">
+          {RETURN_TEMPLATE_PICKER.map((t) => (
+            <option key={t.key} value={`system:${t.key}`}>
+              {t.name}
+            </option>
+          ))}
+        </optgroup>
+        {orgTemplates.length > 0 ? (
+          <optgroup label={photoOnly ? "The customer's published templates" : "Your published templates"}>
+            {orgTemplates.map((t) => (
+              <option key={t.id} value={`custom:${t.id}`}>
+                {t.name} · v{t.version}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+      </select>
+      {/* Exactly one of these is non-empty; the server stores it (custom id wins over system key). */}
+      <input type="hidden" name="return_inspection_template_key" value={effectiveTemplateKey} />
+      <input type="hidden" name="return_inspection_template_id" value={effectiveTemplateId} />
+      <span className="text-xs text-muted-foreground">
+        {isCustom ? (photoOnly ? "The customer's custom template." : "Your organization's custom template.") : systemDescription}
+      </span>
+      <span
+        className={
+          sourceLabel.includes("Generic")
+            ? "text-xs text-warning"
+            : "text-xs text-muted-foreground"
+        }
+      >
+        {sourceLabel}
+      </span>
+    </label>
+  );
+
   return (
     <form
       action={formAction}
@@ -235,6 +294,12 @@ export function AssetForm({
         </p>
       ) : null}
 
+      {photoOnly ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {templatePicker}
+          <input type="hidden" name="checklist_changed" value={checklistChanged ? "1" : ""} />
+        </div>
+      ) : (
       <div className="grid gap-4 sm:grid-cols-2">
         <Field name="asset_code" label="Asset code" defaultValue={asset?.asset_code} required />
         <Field name="asset_name" label="Asset name" defaultValue={asset?.asset_name} required />
@@ -257,50 +322,7 @@ export function AssetForm({
           </span>
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">Return inspection template</span>
-          <select
-            id="return_inspection_template"
-            value={effectiveAssignment}
-            onChange={(e) => {
-              setAssignment(e.target.value);
-              setAssignmentTouched(true);
-            }}
-            className={inputClass}
-          >
-            <optgroup label="System templates">
-              {RETURN_TEMPLATE_PICKER.map((t) => (
-                <option key={t.key} value={`system:${t.key}`}>
-                  {t.name}
-                </option>
-              ))}
-            </optgroup>
-            {orgTemplates.length > 0 ? (
-              <optgroup label="Your published templates">
-                {orgTemplates.map((t) => (
-                  <option key={t.id} value={`custom:${t.id}`}>
-                    {t.name} · v{t.version}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-          </select>
-          {/* Exactly one of these is non-empty; the server stores it (custom id wins over system key). */}
-          <input type="hidden" name="return_inspection_template_key" value={effectiveTemplateKey} />
-          <input type="hidden" name="return_inspection_template_id" value={effectiveTemplateId} />
-          <span className="text-xs text-muted-foreground">
-            {isCustom ? "Your organization's custom template." : systemDescription}
-          </span>
-          <span
-            className={
-              sourceLabel.includes("Generic")
-                ? "text-xs text-warning"
-                : "text-xs text-muted-foreground"
-            }
-          >
-            {sourceLabel}
-          </span>
-        </label>
+        {templatePicker}
 
         <Field name="make" label="Make" defaultValue={asset?.make} />
         <Field name="model" label="Model" defaultValue={asset?.model} />
@@ -318,6 +340,7 @@ export function AssetForm({
           defaultValue={asset?.support_email_override}
         />
       </div>
+      )}
 
       {/* Cover image — one unified section: upload a file or paste a URL/path. */}
       <fieldset className="flex flex-col gap-3 rounded-lg border p-4">
@@ -390,12 +413,16 @@ export function AssetForm({
         ) : null}
       </fieldset>
 
-      <Field
-        name="internal_notes"
-        label="Internal notes (private)"
-        defaultValue={asset?.internal_notes}
-        textarea
-      />
+      {photoOnly ? null : (
+        <Field
+          name="internal_notes"
+          label="Internal notes (private)"
+          defaultValue={asset?.internal_notes}
+          textarea
+        />
+      )}
+
+      {children}
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={busy}>

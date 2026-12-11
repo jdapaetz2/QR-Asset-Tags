@@ -131,7 +131,11 @@ export const channelLabel = (channel: string | null | undefined) =>
 
 export type Instruction = { channel?: string | null; at?: string | null; reference?: string | null; person?: string | null; title?: string | null };
 
-const day = (at: string | null | undefined, timeZone?: string) => formatAbsolute(at, { dateStyle: "medium", timeZone });
+/** A date-only value (an instruction's "YYYY-MM-DD") is that calendar day wherever it is shown. */
+const day = (at: string | null | undefined, timeZone?: string) =>
+  at && /^\d{4}-\d{2}-\d{2}$/.test(at)
+    ? formatAbsolute(`${at}T12:00:00Z`, { dateStyle: "medium", timeZone: "UTC" })
+    : formatAbsolute(at, { dateStyle: "medium", timeZone });
 
 /** "by email on Dec 4, 2026 (ref. Re: launch)" */
 function instructionTail(i: Instruction, timeZone?: string): string {
@@ -141,6 +145,11 @@ function instructionTail(i: Instruction, timeZone?: string): string {
 
 const whoAndTitle = (person: string | null | undefined, title: string | null | undefined) =>
   [person, title].filter((x) => x && x.trim()).join(", ") || "the customer";
+
+/** "Dana Smith, Owner, by email on Dec 11, 2026 (Re: the photo)": who at the customer asked, and how. */
+export function instructionLine(i: Instruction, timeZone?: string): string {
+  return `${whoAndTitle(i.person, i.title)}, ${instructionTail(i, timeZone)}`;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // History

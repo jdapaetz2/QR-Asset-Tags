@@ -60,6 +60,8 @@ export function EquipmentPageForm({
   assetId,
   returnTemplateName,
   held = false,
+  mode = "customer",
+  children,
 }: {
   action: EquipmentFormAction;
   page?: PageDefaults;
@@ -74,7 +76,15 @@ export function EquipmentPageForm({
   returnTemplateName?: string;
   /** E5A: the machine waits for its launch approval, so the page can't be published here (the database refuses). */
   held?: boolean;
+  /**
+   * "owner": Mulemark edits on the customer's instruction (lib/owner/page-edit-actions.ts). No publish switch (the
+   * published setting stays as it is) and no link to the public page (opening it would count a scan).
+   */
+  mode?: "customer" | "owner";
+  /** Owner mode: the instruction fields, shown above the save button. */
+  children?: React.ReactNode;
 }) {
+  const owner = mode === "owner";
   const [state, formAction, pending] = useActionState<EquipmentFormState, FormData>(
     action,
     {}
@@ -102,8 +112,9 @@ export function EquipmentPageForm({
       {/* Editor */}
       <form action={formAction} className="flex flex-col gap-4">
         <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-muted-foreground">
-          You are responsible for verifying all equipment instructions before
-          publishing. {PRODUCT_NAME} does not generate or validate safety information.
+          {owner
+            ? `Change only what the customer asked for, in their words. ${PRODUCT_NAME} does not write or check operating or safety information.`
+            : `You are responsible for verifying all equipment instructions before publishing. ${PRODUCT_NAME} does not generate or validate safety information.`}
         </p>
 
         {state.error ? (
@@ -150,7 +161,9 @@ export function EquipmentPageForm({
           </p>
         ) : null}
 
-        {held ? (
+        {owner ? (
+          <p className="text-sm text-muted-foreground">Saving keeps the page&apos;s published setting as it is.</p>
+        ) : held ? (
           <p className="text-sm text-muted-foreground">
             This machine goes live when its launch approval is released. You can still edit the page text.
           </p>
@@ -170,9 +183,11 @@ export function EquipmentPageForm({
           </label>
         )}
 
+        {children}
+
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : "Save equipment page"}
+            {pending ? "Saving…" : owner ? "Save page text" : "Save equipment page"}
           </Button>
           <Link
             href={cancelHref}
@@ -192,7 +207,7 @@ export function EquipmentPageForm({
               {isPublished ? "Published" : "Draft"}
             </Badge>
           </div>
-          {readiness.ready && shortCode ? (
+          {readiness.ready && shortCode && !owner ? (
             <a
               href={`/t/${shortCode}`}
               target="_blank"

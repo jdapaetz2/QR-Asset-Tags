@@ -9,7 +9,7 @@ import { ROLES } from "@/lib/auth/roles";
 import { isUuid } from "@/lib/storage/direct-upload";
 
 import { launchErrorMessage } from "./errors";
-import { INSTRUCTION_CHANNELS } from "./view";
+import { readInstruction } from "./instruction";
 
 /**
  * Engineering Phase E5A: the launch review's actions (migration 0044, docs/phase-e/LAUNCH_APPROVAL.md).
@@ -39,24 +39,8 @@ const NOT_FOUND = "This version was not found. Reload the page.";
 const failed = (error: { code?: string | null; message?: string | null }) =>
   launchErrorMessage(error) ?? "That didn't go through. Reload the page and try again.";
 
-/** How the customer instructed the owner: channel, date and reference, plus who and their title when asked for. */
-function instruction(fd: FormData, withPerson: boolean): { value: Record<string, string> } | { error: string } {
-  const channel = field(fd, "channel");
-  if (!(INSTRUCTION_CHANNELS as readonly string[]).includes(channel)) return { error: "Choose how the customer gave the instruction." };
-  const at = field(fd, "at");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(at)) return { error: "Enter the date the customer gave the instruction." };
-  const value: Record<string, string> = { channel, at };
-  const reference = field(fd, "reference");
-  if (reference) value.reference = reference;
-  if (withPerson) {
-    const person = field(fd, "person");
-    const title = field(fd, "person_title");
-    if (!person || !title) return { error: "Enter who at the customer gave the instruction, and their title." };
-    value.person = person;
-    value.title = title;
-  }
-  return { value };
-}
+/** How the customer instructed the owner (lib/launch/instruction.ts). */
+const instruction = readInstruction;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The customer's Administrator

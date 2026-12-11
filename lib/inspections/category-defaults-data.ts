@@ -20,16 +20,21 @@ export type CategoryDefaultRecord = {
   updated_at: string;
 };
 
-/** All category-default rows for the caller's organization (RLS-scoped). */
+/**
+ * All category-default rows for the caller's organization (RLS-scoped). The platform owner reads every organization's,
+ * so the owner's pages pass the organization (`organizationId`).
+ */
 export async function getOrgCategoryDefaults(
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  organizationId?: string
 ): Promise<CategoryDefaultRecord[]> {
-  const { data } = await supabase
+  let query = supabase
     .from("inspection_category_defaults")
     .select(
       "id, category_value, normalized_category_value, return_template_key, return_template_id, updated_at"
-    )
-    .order("category_value", { ascending: true });
+    );
+  if (organizationId) query = query.eq("organization_id", organizationId);
+  const { data } = await query.order("category_value", { ascending: true });
   return (data ?? []) as CategoryDefaultRecord[];
 }
 

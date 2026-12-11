@@ -30,7 +30,7 @@ export default async function OwnerAssetPreviewPage({
 
   const { data: org } = await supabase
     .from("organizations")
-    .select("name, logo_url, primary_color, support_phone, support_email, powered_by_label")
+    .select("name, plan_key, logo_url, primary_color, support_phone, support_email, powered_by_label")
     .eq("id", organizationId)
     .maybeSingle();
   if (!org) notFound();
@@ -82,7 +82,7 @@ export default async function OwnerAssetPreviewPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <OwnerOrgSubnav orgId={organizationId} orgName={org.name} active="overview" />
+      <OwnerOrgSubnav orgId={organizationId} orgName={org.name} active="machines" />
       <PageHeader
         title="Draft page preview"
         description={
@@ -98,7 +98,21 @@ export default async function OwnerAssetPreviewPage({
       <p className="max-w-prose text-sm text-muted-foreground">
         What renters will see on a phone once this machine is released. Check the photo, the manual, the page text and
         the support contact against the review checklist in the batch report. Automation cannot certify operating or
-        safety information. <Link className="underline underline-offset-4" href={`/owner/organizations/${organizationId}`}>Back to the organization</Link>
+        safety information.{" "}
+        {org.plan_key === "demo" ? null : (
+          <>
+            <Link
+              className="underline underline-offset-4"
+              href={`/owner/organizations/${organizationId}/assets/${assetId}/edit`}
+            >
+              Change this page
+            </Link>{" "}
+            (on the customer&apos;s instruction).{" "}
+          </>
+        )}
+        <Link className="underline underline-offset-4" href={`/owner/organizations/${organizationId}/machines`}>
+          Back to the machines
+        </Link>
       </p>
       <EquipmentPagePreview
         org={{

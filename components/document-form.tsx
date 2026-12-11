@@ -67,6 +67,7 @@ export function DocumentForm({
   showFile,
   showLinkStatus,
   cancelHref,
+  children,
 }: {
   action: DocumentFormAction;
   /** Required for `showFile` uploads with JavaScript. */
@@ -77,6 +78,8 @@ export function DocumentForm({
   showFile: boolean;
   showLinkStatus: boolean;
   cancelHref: string;
+  /** Extra fields shown above the save button (Mulemark's page editor: the customer's instruction). */
+  children?: React.ReactNode;
 }) {
   const [state, formAction, pending] = useActionState<DocumentFormState, FormData>(
     action,
@@ -221,6 +224,8 @@ export function DocumentForm({
           </span>
         </label>
       ) : null}
+
+      {children}
 
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={busy}>

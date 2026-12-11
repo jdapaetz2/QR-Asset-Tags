@@ -1,6 +1,5 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -13,27 +12,9 @@ import {
   buildCategoryDefaultTargetLookup,
   categoryDefaultTargetForCategory,
 } from "@/lib/inspections/category-defaults";
-import {
-  COVER_BUCKET,
-  COVER_CLAIM_FIELD,
-  coverObjectName,
-  coverPathPrefix,
-  coverUrlForSave,
-  isCoverClaim,
-  managedCoverObjectPath,
-  validateCoverFile,
-} from "@/lib/assets/cover";
-import { COVER_OBJECT_RULES, coverStorage } from "@/lib/assets/cover-storage";
-import { verifyClaimedObject } from "@/lib/storage/verify-object";
-import { isStoredImage } from "@/lib/media/classify";
-import {
-  FILE_CHECK_FAILED_MESSAGE,
-  FILE_VERIFY_FAILED_MESSAGE,
-  isUuid,
-  readDeclaredUpload,
-  type DeclaredUpload,
-  type PreparedSingleUpload,
-} from "@/lib/storage/direct-upload";
+import { COVER_CLAIM_FIELD, coverUrlForSave, validateCoverFile } from "@/lib/assets/cover";
+import { discardStoredCover, removeReplacedCover, signCoverUpload, storeCover } from "@/lib/assets/cover-core";
+import type { DeclaredUpload, PreparedSingleUpload } from "@/lib/storage/direct-upload";
 import { withReturnTo } from "@/lib/nav/return-to";
 
 export type AssetFormState = { error?: string };
@@ -153,22 +134,8 @@ export async function prepareCoverUpload(
   if (!profile.organization_id) {
     return { ok: false, error: "Your account is not attached to an organization." };
   }
-  const file = readDeclaredUpload(declared);
-  if (!file) return { ok: false, error: "Choose an image to upload." };
-  const fileError = validateCoverFile(file);
-  if (fileError) return { ok: false, error: fileError };
-  if (!isUuid(assetId)) return { ok: false, error: "Asset not found." };
-
-  const supabase = await createClient();
-  // RLS-scoped: another org's asset isn't returned → no URL for a cross-org path.
-  const { data: asset } = await supabase.from("assets").select("id").eq("id", assetId).maybeSingle();
-  if (!asset) return { ok: false, error: "Asset not found." };
-
-  const prefix = coverPathPrefix(profile.organization_id, assetId);
-  const path = `${prefix}/${coverObjectName(randomUUID(), file.type)}`;
-  const signedUrl = await coverStorage(supabase.storage.from(COVER_BUCKET), prefix).signUpload(path);
-  if (!signedUrl) return { ok: false, error: "Could not start the upload. Please try again." };
-  return { ok: true, path, signedUrl };
+  // The shared core (lib/assets/cover-core.ts), for the caller's own organization.
+  return signCoverUpload(createClient, profile.organization_id, assetId, declared);
 }
 
 /**
@@ -221,44 +188,17 @@ export async function updateAsset(
     .maybeSingle();
   if (!existing) return { error: "Asset not found." };
 
-  // Resolve the final cover image: an uploaded file wins; otherwise the URL field.
+  // Resolve the final cover image: an uploaded file wins; otherwise the URL field. The shared core
+  // (lib/assets/cover-core.ts) verifies or stores the image for the caller's own organization.
   let coverImageUrl = result.value.cover_image_url;
   let uploadedPath: string | null = null;
-  if (claim && profile.organization_id) {
-    // Verify the stored object — this organization and asset's cover folder, JPEG/PNG/WebP by stored type,
-    // extension and leading bytes, ≤ 5 MB — before the asset references it.
-    if (!isCoverClaim(claim, profile.organization_id, assetId)) return { error: FILE_VERIFY_FAILED_MESSAGE };
-    const bucket = coverStorage(
-      supabase.storage.from(COVER_BUCKET),
-      coverPathPrefix(profile.organization_id, assetId)
-    );
-    const verified = await verifyClaimedObject(bucket, claim, COVER_OBJECT_RULES);
-    if (!verified.ok) {
-      return { error: verified.reason === "storage" ? FILE_CHECK_FAILED_MESSAGE : FILE_VERIFY_FAILED_MESSAGE };
+  if ((claim || file) && profile.organization_id) {
+    const cover = await storeCover(supabase, profile.organization_id, assetId, { file, claim });
+    if ("error" in cover) return { error: cover.error };
+    if (cover.stored) {
+      uploadedPath = cover.stored.path;
+      coverImageUrl = cover.stored.url;
     }
-    uploadedPath = claim;
-    // Stable public URL (public bucket) — never a signed/expiring URL.
-    coverImageUrl = supabase.storage.from(COVER_BUCKET).getPublicUrl(claim).data.publicUrl;
-  } else if (file && profile.organization_id) {
-    uploadedPath = `${coverPathPrefix(
-      profile.organization_id,
-      assetId
-    )}/${coverObjectName(randomUUID(), file.type)}`;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    // Without JavaScript nothing converts the image first: store only a web-safe image of the declared type.
-    if (!isStoredImage(bytes, file.type)) {
-      return { error: "The image must be a JPG, PNG or WebP up to 40 megapixels." };
-    }
-    const { error: uploadError } = await supabase.storage
-      .from(COVER_BUCKET)
-      .upload(uploadedPath, bytes, { contentType: file.type, upsert: false });
-    if (uploadError) {
-      return { error: "Could not upload the image. Please try again." };
-    }
-    // Stable public URL (public bucket) — never a signed/expiring URL.
-    coverImageUrl = supabase.storage
-      .from(COVER_BUCKET)
-      .getPublicUrl(uploadedPath).data.publicUrl;
   }
 
   // public_status is intentionally not updated here (publishing is its own action).
@@ -271,9 +211,7 @@ export async function updateAsset(
 
   if (error || !data) {
     // Roll back a just-uploaded object so we don't orphan it.
-    if (uploadedPath) {
-      await supabase.storage.from(COVER_BUCKET).remove([uploadedPath]);
-    }
+    await discardStoredCover(supabase, uploadedPath);
     if (error?.code === "23505") {
       return { error: "An asset with that code already exists." };
     }
@@ -282,11 +220,13 @@ export async function updateAsset(
   }
 
   // Best-effort: remove the previous app-managed object (never external URLs).
-  const orgId = profile.organization_id ?? existing.organization_id;
-  const oldPath = managedCoverObjectPath(existing.cover_image_url, orgId, assetId);
-  if (oldPath && oldPath !== uploadedPath) {
-    await supabase.storage.from(COVER_BUCKET).remove([oldPath]);
-  }
+  await removeReplacedCover(
+    supabase,
+    profile.organization_id ?? existing.organization_id,
+    assetId,
+    existing.cover_image_url,
+    uploadedPath
+  );
 
   // Stay on the detail but keep the originating list context so its "← Assets" still works (Wave 3N.2).
   redirect(withReturnTo(`/dashboard/assets/${assetId}`, formData.get("returnTo")));
