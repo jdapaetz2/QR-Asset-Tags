@@ -75,6 +75,12 @@ const STATUS: Record<LaunchReviewStatus, { label: string; tone: BadgeTone }> = {
 export const reviewStatusLabel = (status: string) => STATUS[status as LaunchReviewStatus]?.label ?? status;
 export const reviewStatusTone = (status: string): BadgeTone => STATUS[status as LaunchReviewStatus]?.tone ?? "neutral";
 
+/** The review page's line for the machines an earlier version put live, which the new version leaves out (they stay live). */
+export function stayLiveLine(count: number, previousVersion: number): string {
+  const one = count === 1;
+  return `${one ? "1 machine" : `${count} machines`} that version ${previousVersion} put live ${one ? "stays" : "stay"} live. This version doesn't change ${one ? "it" : "them"}.`;
+}
+
 /** One sentence for the top of the page: what the version is waiting for. */
 export function reviewNextStep(status: string, audience: "customer" | "owner"): string {
   const you = audience === "customer";

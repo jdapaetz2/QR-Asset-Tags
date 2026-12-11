@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { AssetCodeChip } from "@/components/ui/asset-code-chip";
 import { RelativeTime } from "@/components/relative-time";
 import { EquipmentPagePreview } from "@/components/public/equipment-page-preview";
-import type { MachineDiff } from "@/lib/launch/diff";
+import { splitLive, type MachineDiff } from "@/lib/launch/diff";
 import type { LaunchItem, LaunchReview } from "@/lib/launch/queries";
 import {
   snapshotPreviewDocuments,
@@ -19,6 +19,7 @@ import {
   exclusionReason,
   reviewStatusLabel,
   reviewStatusTone,
+  stayLiveLine,
   tagChoice,
   type LaunchApproval,
   type LaunchEvent,
@@ -198,20 +199,30 @@ export function VersionSummary({ review, audience }: { review: LaunchReview; aud
   );
 }
 
-/** What changed since the previous version, per machine. */
-export function DiffList({ diff }: { diff: MachineDiff[] }) {
-  if (!diff.length) return <p className="text-sm text-muted-foreground">Nothing a renter sees changed.</p>;
+/**
+ * What changed since the previous version, per machine. The machines that version put live, which this one leaves out,
+ * stay live: one line for them, never "Removed" (E5B finding 9).
+ */
+export function DiffList({ diff, previousVersion }: { diff: MachineDiff[]; previousVersion: number }) {
+  const { changes, live } = splitLive(diff);
   return (
-    <ul className="flex flex-col gap-1 text-sm">
-      {diff.map((d) => (
-        <li key={`${d.change}-${d.asset_id}`} className="flex flex-wrap items-center gap-2">
-          <AssetCodeChip code={d.asset_code} />
-          <span className="text-muted-foreground">
-            {d.change === "added" ? "Added" : d.change === "removed" ? "Removed" : `Changed: ${d.fields.join(", ")}`}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-2 text-sm">
+      {live.length ? <p data-testid="diff-stay-live">{stayLiveLine(live.length, previousVersion)}</p> : null}
+      {changes.length ? (
+        <ul className="flex flex-col gap-1">
+          {changes.map((d) => (
+            <li key={`${d.change}-${d.asset_id}`} className="flex flex-wrap items-center gap-2">
+              <AssetCodeChip code={d.asset_code} />
+              <span className="text-muted-foreground">
+                {d.change === "changed" ? `Changed: ${d.fields.join(", ")}` : d.change === "added" ? "Added" : "Removed"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground">Nothing a renter sees changed.</p>
+      )}
+    </div>
   );
 }
 

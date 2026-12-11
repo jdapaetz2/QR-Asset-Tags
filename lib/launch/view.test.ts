@@ -10,6 +10,7 @@ import {
   reviewNextStep,
   reviewStatusLabel,
   reviewStatusTone,
+  stayLiveLine,
   tagChoice,
   tagOrderComplete,
   type LaunchApproval,
@@ -66,6 +67,11 @@ describe("status words", () => {
     expect(reviewStatusLabel("released")).toBe("Live");
     expect(reviewStatusLabel("mystery")).toBe("mystery");
     expect(reviewStatusTone("mystery")).toBe("neutral");
+  });
+
+  it("machines an earlier version put live stay live, in plain words (E5B finding 9)", () => {
+    expect(stayLiveLine(23, 1)).toBe("23 machines that version 1 put live stay live. This version doesn't change them.");
+    expect(stayLiveLine(1, 2)).toBe("1 machine that version 2 put live stays live. This version doesn't change it.");
   });
 
   it("the customer is told what to do; the owner which command comes next", () => {

@@ -10,7 +10,9 @@ import {
   prepareVersion,
   readApproval,
   readReviewStatus,
+  releaseVersion,
   removeLaunchOrg,
+  setHeadline,
   signInAs,
   type LaunchGroupSpec,
   type LaunchMachine,
@@ -176,6 +178,33 @@ test("the launch pages are for signed-in Administrators only", async ({ browser 
     const page = await context.newPage();
     await page.goto("/dashboard/launch");
     await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("after a partly released version, the next one shows the machines already live as staying live, never removed", async ({ browser }) => {
+  // v1 is approved (the owner recorded it above). One machine changes after the approval, so the release holds it back
+  // and v1 ends partly released; v2 is prepared for that machine alone, as the batch's launch does.
+  const changed = machines[machines.length - 1];
+  await setHeadline(changed.assetId, `${changed.name}: corrected after approval`);
+  expect((await releaseVersion(v1.reviewId)).status).toBe("partly_released");
+  await prepareVersion(
+    org,
+    [changed],
+    GROUPS.filter((g) => g.key === changed.group).map((g) => ({ ...g, count: 1 }))
+  );
+
+  const { context, page } = await signInAs(browser, admin);
+  try {
+    await page.goto("/dashboard/launch");
+    await expect(page.getByText("What changed since version 1")).toBeVisible();
+    const live = machines.length - 1;
+    await expect(page.getByTestId("diff-stay-live")).toHaveText(
+      `${live} machines that version 1 put live stay live. This version doesn't change them.`
+    );
+    await expect(page.getByText(/^Changed: Headline/)).toBeVisible();
+    await expect(page.getByText("Removed", { exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }

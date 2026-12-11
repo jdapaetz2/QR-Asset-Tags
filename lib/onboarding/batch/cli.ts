@@ -678,7 +678,7 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       const currentItems = await versionItems(ctx, prepared.review_id);
       const previousItems = prepared.previous_review_id ? await versionItems(ctx, prepared.previous_review_id) : [];
       // After a released version, the machines it put live stay live: they aren't this version's changes (E5B).
-      const { changes: diff, keptLive } = versionChanges(prepared.previous_review_id ? diffVersions(previousItems, currentItems) : [], previousItems);
+      const { changes: diff, keptLive } = versionChanges(prepared.previous_review_id ? diffVersions(previousItems, currentItems) : []);
       const follows = followsRelease(prepared.previous_status);
       // What the customer's review page shows beside each machine, in the app's own words (for example "No photo yet.").
       const appNotes = new Map(

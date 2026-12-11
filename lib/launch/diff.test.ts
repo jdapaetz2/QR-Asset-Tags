@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changedFields, diffVersions, fieldLabel, type DiffItem } from "./diff";
+import { changedFields, diffVersions, fieldLabel, splitLive, type DiffItem } from "./diff";
 import type { LaunchSnapshot } from "./snapshot";
 
 function snap(over: { machine?: Partial<LaunchSnapshot["machine"]>; page?: LaunchSnapshot["page"]; rest?: Partial<LaunchSnapshot> } = {}): LaunchSnapshot {
@@ -83,6 +83,22 @@ describe("diffVersions", () => {
       { asset_id: "a4", asset_code: "00104", change: "added" },
       { asset_id: "a3", asset_code: "00103", change: "removed" },
     ]);
+  });
+
+  it("a machine the previous version put live stays live: never 'removed' (E5B finding 9)", () => {
+    const released = (asset_id: string, code: string, status: string | null): DiffItem => ({ ...item(asset_id, code, snap(), `h-${code}`), release_status: status });
+    // v1 released 00101, held 00102 back as changed since approval, and never reached 00103 (stopped).
+    const previous = [released("a1", "00101", "released"), released("a2", "00102", "skipped_changed"), released("a3", "00103", "stopped")];
+    const next = [item("a2", "00102", snap({ machine: { asset_name: "Trailer 102 (blue)" } }), "h-00102b")];
+    previous[1].snapshot = snap();
+    expect(diffVersions(previous, next)).toEqual([
+      { asset_id: "a2", asset_code: "00102", change: "changed", fields: ["Name"] },
+      { asset_id: "a1", asset_code: "00101", change: "live" },
+      { asset_id: "a3", asset_code: "00103", change: "removed" },
+    ]);
+    const { changes, live } = splitLive(diffVersions(previous, next));
+    expect(live.map((d) => d.asset_code)).toEqual(["00101"]);
+    expect(changes.map((d) => d.change)).toEqual(["changed", "removed"]);
   });
 
   it("a hash that moved with no visible field (a stored file replaced) says so", () => {

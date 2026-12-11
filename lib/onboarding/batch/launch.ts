@@ -20,7 +20,7 @@ import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 
-import type { MachineDiff } from "@/lib/launch/diff";
+import { splitLive, type MachineDiff } from "@/lib/launch/diff";
 import { tagChoice, tagOrderComplete, type LaunchExclusion, type LaunchGroup, type TagOrder } from "@/lib/launch/view";
 import type { LaunchSnapshot } from "@/lib/launch/snapshot";
 import { QUIET_ZONE } from "@/lib/qr/constants";
@@ -246,17 +246,13 @@ const REASON_LABEL: Record<LaunchExclusion["reason"], string> = {
 export const followsRelease = (previousStatus: string | null | undefined): boolean => previousStatus === "released" || previousStatus === "partly_released";
 
 /**
- * E5B: the changes a new version owns. A machine the previous version put live (its release_status "released") stays
- * live: the next version doesn't remove it, even though the app's review page lists it as removed. Returns the other
- * changes, and how many live machines were set aside.
+ * E5B: the changes a new version owns. A machine the previous version put live stays live: the diff reports it as
+ * `live` (lib/launch/diff.ts), the same rule the app's review page uses. Returns the other changes, and how many live
+ * machines were set aside.
  */
-export function versionChanges(
-  diff: readonly MachineDiff[],
-  previous: readonly { asset_id: string; release_status?: string | null }[]
-): { changes: MachineDiff[]; keptLive: number } {
-  const live = new Set(previous.filter((i) => i.release_status === "released").map((i) => i.asset_id));
-  const changes = diff.filter((d) => !(d.change === "removed" && live.has(d.asset_id)));
-  return { changes, keptLive: diff.length - changes.length };
+export function versionChanges(diff: readonly MachineDiff[]): { changes: MachineDiff[]; keptLive: number } {
+  const { changes, live } = splitLive(diff);
+  return { changes, keptLive: live.length };
 }
 
 export type LaunchReportInput = {
@@ -313,7 +309,7 @@ export function launchReportHtml(input: LaunchReportInput): string {
           input.diff.map((d) => row([d.asset_code, d.change, d.change === "changed" ? d.fields.join(", ") : ""]))
         ) +
         (input.keptLive
-          ? `<p>${input.keptLive === 1 ? "1 machine" : `${input.keptLive} machines`} put live by ${esc(input.previousLabel)} stay live. The customer's review page lists ${input.keptLive === 1 ? "it" : "them"} as removed from this version, and email 03 says ${input.keptLive === 1 ? "it stays" : "they stay"} live.</p>`
+          ? `<p>${input.keptLive === 1 ? "1 machine" : `${input.keptLive} machines`} put live by ${esc(input.previousLabel)} ${input.keptLive === 1 ? "stays" : "stay"} live; the customer's review page and email 03 both say so.</p>`
           : "")
       : "<p>This is the first version.</p>",
     draft.adopted.length ? `<h2>Adopted (already the customer's; not part of a launch)</h2><p>${esc(codeSummary(draft.adopted))}</p>` : "",

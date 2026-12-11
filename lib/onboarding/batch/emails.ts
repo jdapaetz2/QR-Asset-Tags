@@ -38,8 +38,8 @@ export function contactFirstName(cv: Record<string, unknown>, people: Person[]):
 /**
  * E5B cold read: what a version changes since the one before it, in the customer's words (empty for the first version).
  * The app's review page shows each change in full. After a released version (`follows`), the new one adds to what is
- * live: `diff` leaves out the machines that version put live (`keptLive`, launch.ts versionChanges), which stay live
- * even though the review page lists them as removed from this version.
+ * live: `diff` leaves out the machines that version put live (`keptLive`, launch.ts versionChanges), which stay live,
+ * as the review page also says (E5B finding 9).
  */
 export function changesNote(previousLabel: string | null, diff: readonly MachineDiff[], after: { follows?: boolean; keptLive?: number } = {}): string {
   if (!previousLabel) return "";
@@ -53,7 +53,7 @@ export function changesNote(previousLabel: string | null, diff: readonly Machine
   if (after.follows) {
     const n = after.keptLive ?? 0;
     const live = n
-      ? ` The ${n === 1 ? "machine" : `${n} machines`} it put live ${n === 1 ? "stays" : "stay"} live, though the review page lists ${n === 1 ? "it" : "them"} as removed from this version.`
+      ? ` The ${n === 1 ? "machine" : `${n} machines`} it put live ${n === 1 ? "stays" : "stay"} live.`
       : "";
     return `This version follows ${previousLabel}.${live}${different}`;
   }

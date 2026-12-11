@@ -664,7 +664,9 @@ describe("the messy concierge batch: 25 machines, every correction rehearsed", (
     expect((await items(v2.id)).map((i) => i.asset_code)).toEqual([m.corrected_after_approval]);
     // Email 03 for v2 follows v1: the 23 machines v1 put live stay live, and only the corrected machine changed.
     const email3v2 = checkFile(batchDir, "email-03-v2.txt");
-    expect(email3v2).toMatch(/This version follows v1-[0-9a-f]{8}\. The 23 machines it put live stay live, though the review page lists them as removed from this version\./);
+    // The review page and the email agree: the machines v1 put live stay live (E5B finding 9, fixed after E5B).
+    expect(email3v2).toMatch(/This version follows v1-[0-9a-f]{8}\. The 23 machines it put live stay live\. What's different:/);
+    expect(email3v2).not.toContain("removed");
     expect(email3v2).toContain(`What's different: changed: ${String(m.corrected_after_approval)}.`);
     expect(email3v2).not.toContain("no longer in it");
     const s = await stageAfter(m, company, "launch v2");

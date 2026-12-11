@@ -4,12 +4,26 @@
  */
 import { LAUNCH_MACHINE_FIELDS, LAUNCH_PAGE_FIELDS, type LaunchSnapshot } from "./snapshot";
 
-/** One machine of a version. The snapshot is needed only for machines whose hash moved (the app loads just those). */
-export type DiffItem = { asset_id: string; asset_code: string; snapshot?: LaunchSnapshot; snapshot_sha256: string };
+/**
+ * One machine of a version. The snapshot is needed only for machines whose hash moved (the app loads just those).
+ * `release_status` matters for the previous version only: "released" means that version put the machine live.
+ */
+export type DiffItem = {
+  asset_id: string;
+  asset_code: string;
+  snapshot?: LaunchSnapshot;
+  snapshot_sha256: string;
+  release_status?: string | null;
+};
 
+/**
+ * `live`: the previous version put the machine live and the new one leaves it out. It stays live: a version after a
+ * released (or partly released) one adds to what is live, so the machine is never "removed" (E5B finding 9).
+ */
 export type MachineDiff =
   | { asset_id: string; asset_code: string; change: "added" }
   | { asset_id: string; asset_code: string; change: "removed" }
+  | { asset_id: string; asset_code: string; change: "live" }
   | { asset_id: string; asset_code: string; change: "changed"; fields: string[] };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -65,7 +79,10 @@ export function changedFields(before: LaunchSnapshot, after: LaunchSnapshot): st
   return out;
 }
 
-/** Per machine: added, removed, or changed (with the fields). Unchanged machines are left out. */
+/**
+ * Per machine: added, removed, changed (with the fields), or live (put live by the previous version, which the new one
+ * leaves out: it stays live). Unchanged machines are left out.
+ */
 export function diffVersions(previous: DiffItem[], next: DiffItem[]): MachineDiff[] {
   const before = new Map(previous.map((i) => [i.asset_id, i]));
   const after = new Map(next.map((i) => [i.asset_id, i]));
@@ -78,6 +95,14 @@ export function diffVersions(previous: DiffItem[], next: DiffItem[]): MachineDif
       out.push({ asset_id: item.asset_id, asset_code: item.asset_code, change: "changed", fields: fields.length ? fields : ["Stored files"] });
     }
   }
-  for (const item of previous) if (!after.has(item.asset_id)) out.push({ asset_id: item.asset_id, asset_code: item.asset_code, change: "removed" });
+  for (const item of previous) {
+    if (after.has(item.asset_id)) continue;
+    out.push({ asset_id: item.asset_id, asset_code: item.asset_code, change: item.release_status === "released" ? "live" : "removed" });
+  }
   return out;
+}
+
+/** The machines that stay live from the previous version, apart from the changes this version owns. */
+export function splitLive(diff: readonly MachineDiff[]): { changes: MachineDiff[]; live: MachineDiff[] } {
+  return { changes: diff.filter((d) => d.change !== "live"), live: diff.filter((d) => d.change === "live") };
 }

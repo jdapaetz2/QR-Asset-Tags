@@ -278,22 +278,19 @@ describe("launchReportHtml", () => {
   });
 
   it("E5B: after a released version, the machines it put live stay live and aren't the new version's changes", () => {
+    // The shared diff (lib/launch/diff.ts) reports 00102, which went live with the previous version, as `live`;
+    // 00103 never went live, so it really is no longer in it.
     const diff = [
       { asset_id: "id-00101", asset_code: "00101", change: "changed" as const, fields: ["Quick start"] },
-      { asset_id: "id-00102", asset_code: "00102", change: "removed" as const },
+      { asset_id: "id-00102", asset_code: "00102", change: "live" as const },
       { asset_id: "id-00103", asset_code: "00103", change: "removed" as const },
       { asset_id: "id-00104", asset_code: "00104", change: "added" as const },
     ];
-    const previous = [
-      { asset_id: "id-00101", release_status: "skipped_changed" },
-      { asset_id: "id-00102", release_status: "released" },
-      { asset_id: "id-00103", release_status: null },
-    ];
-    // 00102 went live with the previous version; 00103 never did, so it really is no longer in it.
-    const { changes, keptLive } = versionChanges(diff, previous);
+    const { changes, keptLive } = versionChanges(diff);
     expect(changes.map((d) => d.asset_code)).toEqual(["00101", "00103", "00104"]);
     expect(keptLive).toBe(1);
-    expect(versionChanges(diff, [])).toEqual({ changes: diff, keptLive: 0 });
+    const withoutLive = diff.filter((d) => d.change !== "live");
+    expect(versionChanges(withoutLive)).toEqual({ changes: withoutLive, keptLive: 0 });
 
     expect(["released", "partly_released"].map(followsRelease)).toEqual([true, true]);
     expect(["open", "changes_requested", "withdrawn", null, undefined].map(followsRelease)).toEqual([false, false, false, false, false]);
@@ -304,9 +301,9 @@ describe("launchReportHtml", () => {
     expect(html).not.toContain("replaces v1-abcdef12");
     expect(html).not.toContain("<td>00102</td><td>removed</td>");
     expect(html).toContain("<td>00103</td><td>removed</td>");
-    expect(html).toContain("<p>23 machines put live by v1-abcdef12 stay live. The customer's review page lists them as removed from this version, and email 03 says they stay live.</p>");
+    expect(html).toContain("<p>23 machines put live by v1-abcdef12 stay live; the customer's review page and email 03 both say so.</p>");
     expect(launchReportHtml({ ...base, previousStatus: "released", keptLive: 1, diff: [] })).toContain(
-      "<p>None.</p><p>1 machine put live by v1-abcdef12 stay live. The customer's review page lists it as removed from this version, and email 03 says it stays live.</p>"
+      "<p>None.</p><p>1 machine put live by v1-abcdef12 stays live; the customer's review page and email 03 both say so.</p>"
     );
     // A version replacing an open one says nothing about live machines.
     expect(launchReportHtml({ ...base, previousStatus: "open", diff: changes })).not.toContain("stay live");

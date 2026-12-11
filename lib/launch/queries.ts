@@ -218,7 +218,8 @@ export async function launchDiff(supabase: SupabaseClient, previousId: string, n
   const load = async (reviewId: string): Promise<DiffItem[]> => {
     const { data, error } = await supabase
       .from("launch_review_items")
-      .select("asset_id, asset_code, snapshot_sha256")
+      // release_status: a machine the previous version put live stays live (lib/launch/diff.ts, `live`).
+      .select("asset_id, asset_code, snapshot_sha256, release_status")
       .eq("review_id", reviewId)
       .order("ordinal", { ascending: true });
     if (error) failed("the previous version", error);

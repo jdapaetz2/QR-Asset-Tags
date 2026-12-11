@@ -5,6 +5,7 @@ import { Client } from "pg";
 
 import { getStackConfig } from "../../security/setup/stack";
 import { serviceClient } from "../../security/setup/fixtures";
+import { SHORT_CODE_LENGTH, shortCodeFromBytes } from "../../../lib/qr/short-code";
 import { E2E_BASE_URL } from "./roles";
 
 /**
@@ -149,6 +150,33 @@ export async function prepareVersion(org: LaunchOrg, machines: LaunchMachine[], 
   return { reviewId: result.review_id, version: result.version, label: result.label, contentSha: result.content_sha256 };
 }
 
+/**
+ * The operator's release of an approved version: the same database calls, in the same order, as the batch's `release`
+ * (lib/onboarding/batch/launch.ts releaseLaunch). A machine changed since the approval is held back ("skipped_changed").
+ */
+export async function releaseVersion(reviewId: string): Promise<{ status: string }> {
+  const s = service();
+  const holder = "Launch E2E";
+  const start = await s.rpc("launch_start_release", { p_review_id: reviewId, p_holder: holder, p_seconds: 600 });
+  if (start.error) throw new Error(`launch_start_release: ${start.error.message}`);
+  const items = (start.data as { items: { asset_id: string; tag_kind: string; release_status: string | null }[] }).items;
+  for (const item of items) {
+    if (item.release_status) continue;
+    const code = item.tag_kind === "new" ? shortCodeFromBytes(randomBytes(SHORT_CODE_LENGTH)) : null;
+    const released = await s.rpc("launch_release_asset", {
+      p_review_id: reviewId,
+      p_asset_id: item.asset_id,
+      p_holder: holder,
+      p_short_code: code,
+      p_public_url: code ? `${E2E_BASE_URL.replace(/\/+$/, "")}/t/${code}` : null,
+    });
+    if (released.error) throw new Error(`launch_release_asset: ${released.error.message}`);
+  }
+  const finish = await s.rpc("launch_finish_release", { p_review_id: reviewId, p_holder: holder });
+  if (finish.error) throw new Error(`launch_finish_release: ${finish.error.message}`);
+  return { status: (finish.data as { status: string }).status };
+}
+
 /** A correction the operator makes to a held draft (its page stays unpublished). */
 export async function setHeadline(assetId: string, headline: string): Promise<void> {
   const { error } = await service().from("equipment_pages").update({ headline }).eq("asset_id", assetId);
@@ -201,8 +229,9 @@ export async function removeLaunchOrg(org: LaunchOrg): Promise<void> {
     const { rows } = await db.query<{ auth_user_id: string }>("select auth_user_id from public.profiles where organization_id = $1", [org.id]);
     authUserIds = rows.map((r) => r.auth_user_id);
     await db.query("begin");
-    await db.query("delete from public.launch_reviews where organization_id = $1", [org.id]);
+    // Holds first: a released hold names the version that released it (launch_holds_review_fkey).
     await db.query("delete from public.launch_holds where organization_id = $1", [org.id]);
+    await db.query("delete from public.launch_reviews where organization_id = $1", [org.id]);
     await db.query("delete from public.organizations where id = $1", [org.id]);
     await db.query("commit");
   } catch (error) {

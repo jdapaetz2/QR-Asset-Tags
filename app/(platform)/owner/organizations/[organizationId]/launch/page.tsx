@@ -186,7 +186,7 @@ export default async function OwnerLaunchPage({
 
       {previous && diff ? (
         <SectionCard title={`What changed since version ${previous.version}`}>
-          <DiffList diff={diff} />
+          <DiffList diff={diff} previousVersion={previous.version} />
         </SectionCard>
       ) : null}
 
