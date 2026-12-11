@@ -6,7 +6,7 @@
 - checking one page per model on a phone;
 - approving in the app (or an "Approved" reply, which you record for them).
 
-Putting the tags on isn't in that time, and who does it is still a commercial decision.
+Putting the tags on isn't in that time: the customer does it, unless their agreement says Mulemark does.
 
 **Your part** is everything else. The day-by-day routine, the twelve stages, the scope rules, the tag handoff, the verification checklist and the follow-up are in **[ONBOARDING_OPERATIONS_RUNBOOK.md](../../../ONBOARDING_OPERATIONS_RUNBOOK.md)**. The commands, in order, are in **[BATCH_QUICK_GUIDE.md](BATCH_QUICK_GUIDE.md)**.
 

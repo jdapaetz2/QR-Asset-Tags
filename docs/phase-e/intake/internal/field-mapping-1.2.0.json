@@ -36,7 +36,7 @@
     "model.manual_share": "Blank or Not sure: renters get a link to the maker's official copy; a file the customer sent stays private. Showing a copy needs permission on record.",
     "model.manual_depends": "Models filled from the customer's list start as Not sure, so checking it is on Mulemark's to-do list.",
     "tags.ship_to": "Needed before tags are made: asked once if it's still blank.",
-    "tags.installer": "Blank means Not decided: the install sheet is written for whoever attaches the tags.",
+    "tags.installer": "Blank means Customer: the customer puts the tags on unless their agreement says Mulemark does. An older workbook's Not decided reads as Customer.",
     "alerts.notification_email": "Not set by Mulemark: the customer's Administrator sets it in Settings › Notifications (email 3 asks them; the go-live email reports what is stored).",
     "alerts.*": "Blank keeps the app's own setting (damage Yes, support Yes, return emails Off, tag updates No, photo previews Yes)."
   },
@@ -191,8 +191,7 @@
     ],
     "tagInstaller": [
       "Customer",
-      "Mulemark",
-      "Not decided"
+      "Mulemark"
     ],
     "brandColor": [
       "Match our logo"
@@ -413,7 +412,7 @@
               "tier": "optional",
               "type": "choice",
               "list": "tagInstaller",
-              "hint": "As their agreement sets: Customer, Mulemark or Not decided (blank). The tag order and the install sheet use it.",
+              "hint": "Customer (also when blank), or Mulemark when their agreement says so. The tag order and the batch status use it.",
               "targets": {
                 "kit_only": "Commercial term, still open (scope sheet); recorded on the tag order."
               }

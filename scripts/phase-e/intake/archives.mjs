@@ -42,7 +42,7 @@ const CUSTOMER_USE = {
   "equipment-list-template.xlsx": "With the welcome email, only for a customer without rental software.",
   "mulemark-photos-and-files.pdf": "Only when the customer offers photos or manuals.",
   "mulemark-staff-scan.pdf": "With the go-live email (release copies it into to-send\\).",
-  "mulemark-tag-install.pdf": "With the go-live email, and printed for whoever attaches the tags.",
+  "mulemark-tag-install.pdf": "With the go-live email, and printed for the customer's person who puts the tags on.",
 };
 
 function contentsText(kind, names) {

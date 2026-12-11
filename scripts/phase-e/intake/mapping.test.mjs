@@ -101,7 +101,7 @@ describe("field mapping", () => {
     // asset.scope (the customer's "leave it out for now", recorded on ASSETS as This batch).
     expect(keys.size).toBe(73 - 5 + 2);
     expect(fields.find((f) => f.key === "tags.installer")).toMatchObject({ tier: "optional", type: "choice", list: "tagInstaller" });
-    expect(LISTS.tagInstaller).toEqual(["Customer", "Mulemark", "Not decided"]);
+    expect(LISTS.tagInstaller).toEqual(["Customer", "Mulemark"]);
     expect(fields.find((f) => f.key === "asset.scope")).toMatchObject({ label: "This batch", tier: "optional", type: "choice", list: "assetScope" });
     expect(LISTS.assetScope).toEqual(["Include", "Leave out for now"]);
     // The last ASSETS column, so every other column keeps its place.

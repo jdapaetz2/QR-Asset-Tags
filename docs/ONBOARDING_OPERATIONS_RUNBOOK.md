@@ -23,7 +23,7 @@ How Mulemark onboards a rental company as a done-for-you service, from the welco
 3. check one page per model on a phone;
 4. approve in the app.
 
-Putting the tags on is extra, and who does it is still open (§6).
+Putting the tags on is extra: the customer does it, with a one-page guide, unless their agreement says Mulemark does (§6).
 
 **Mulemark does everything else:**
 - fill the setup workbook from the call and the list;
@@ -75,7 +75,7 @@ It only reads. Stages 1–4 work from the batch folder alone, before an organiza
 | 7 | Customer review | Customer | A version is open | Send `check\email-03-v<k>.txt` |
 | 8 | Approved | Mulemark | The version is approved, or its release is unfinished | Run `release` (again) |
 | 9 | Software published | Mulemark | Released, or partly released | Run `tags`. Then fill in the tag status in `check\email-04-v<k>.txt` (from the tag order `tags` writes), attach the two sheets `release` put in `to-send\` (`mulemark-staff-scan.pdf`, `mulemark-tag-install.pdf`) and send it |
-| 10 | Tags in production | Mulemark, then whoever attaches the tags | Tag files for the newest released version; the dates typed on its tag order | Proof → printed proof scanned → ordered → shipped → delivered; then attach and scan one, with `mulemark-tag-install.pdf` printed (§6) |
+| 10 | Tags in production | Mulemark, then the customer (Mulemark if the agreement says so) | Tag files for the newest released version; the dates typed on its tag order | Proof → printed proof scanned → ordered → shipped → delivered; then attach and scan one, with `mulemark-tag-install.pdf` printed (§6) |
 | 11 | Installed and verified | Mulemark | A REAL verification sheet with lines 9 and 10 passed by a named person | Finish the other lines (§8) |
 | 12 | Pilot active | Mulemark | Every line of the REAL sheet passed or not applicable | Check in at day 7 and day 30 (§9) |
 
@@ -109,7 +109,7 @@ A screenshot never moves a batch to 11 or 12: only a named person at the machine
    - Check the names, model spellings and categories it filled in. Names are what renters see: keep them as the customer wrote them, and ask before changing more than an obvious typo.
 4. **The call** (30–45 minutes): go down the CALL SHEET in order. Ask the to-do's "Ask the customer" items too. Confirm:
    - who approves: an Administrator, in the app;
-   - where the tags go, and who attaches them;
+   - where the tags go, and that their team puts them on (unless the agreement says Mulemark does);
    - who needs a sign-in.
 5. **After the call:**
    - If they offered photos or manuals, send `mulemark-photos-and-files.pdf` (the kit's `customer\` folder). It shows what helps and what not to send.
@@ -331,9 +331,9 @@ It also writes the batch's verification sheet (§8) once.
 
 Mulemark's tools send no order, payment or message. Each step is yours.
 
-**Who attaches the tags** is still open: the customer, Mulemark, or not decided. It's recorded on the CALL SHEET and printed on the tag order.
+**Who attaches the tags:** the customer, unless their agreement says Mulemark does (decided 2026-12-11; most batches are the customer's). The CALL SHEET records it (blank means the customer) and the tag order prints it. When Mulemark attaches them by agreement, change the "Putting the tags on" line in `check\email-04-v<k>.txt` before you send it.
 
-**Attaching them.** Whoever does it follows `mulemark-tag-install.pdf`:
+**Attaching them.** The person who puts them on follows `mulemark-tag-install.pdf`:
 1. Clean the spot.
 2. Place the tag where it was approved.
 3. Press it on.
@@ -343,7 +343,7 @@ Mulemark's tools send no order, payment or message. Each step is yours.
 
 Before the first real batch:
 - [ ] **The commercial and legal review is done.** It covers the DRAFT wording (the scope sheet, the received and go-live emails, the sheets' DRAFT marks) and the approval wording. Then set `REVIEWED` and rebuild the kit.
-- [ ] **Who attaches the tags is decided,** and written in the agreement.
+- [ ] **The agreement says the customer attaches the tags,** or names Mulemark when you've agreed to do it.
 - [ ] **The tag maker and the tag specification are chosen:** size, material, mounting.
 - [ ] **The customer's organization exists in Production** with the right plan and tag limit. It's added deliberately to the batch tool's onboarding list.
 - [ ] **You expressly authorize a real batch.** Until then, every batch is synthetic.

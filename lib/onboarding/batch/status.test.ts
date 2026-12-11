@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { deriveStage, loadStageEvidence, STAGES, statusLines, type StageEvidence, type VerificationLine, type VersionEvidence } from "@/lib/onboarding/batch/status";
+import { deriveStage, loadStageEvidence, STAGES, statusLines, tagInstaller, type StageEvidence, type VerificationLine, type VersionEvidence } from "@/lib/onboarding/batch/status";
 import { editWorkbook } from "@/scripts/phase-e/intake/test-helpers.mjs";
 import { QUEUE_DATES, readTagOrder, readVerification, tagOrderXlsx, VERIFICATION_LINES, verificationXlsx } from "@/scripts/phase-e/intake/trackers.mjs";
 
@@ -215,7 +215,13 @@ describe("the twelve stages", () => {
     const delivered = deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, delivered: "2026-12-21", installer: "Customer" } }));
     expect(delivered).toMatchObject({ stage: 10, owner: "installer", owner_words: "the customer" });
     expect(delivered.next).toMatch(/mulemark-tag-install\.pdf/);
-    expect(deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, delivered: "2026-12-21", installer: "Not decided" } })).owner_words).toBe("whoever attaches the tags");
+    // The customer puts the tags on unless the order says Mulemark (D5, 2026-12-11); an older "Not decided" and a blank
+    // mean the customer, and a name typed on the order is shown as typed.
+    const words = (installer: string | null) => deriveStage(ev({ ...base, tagOrder: { ...NO_ORDER, delivered: "2026-12-21", installer } })).owner_words;
+    expect(words("Not decided")).toBe("the customer");
+    expect(words(null)).toBe("the customer");
+    expect(words("Mulemark")).toBe("Mulemark");
+    expect(words("Pat at the yard")).toBe("Pat at the yard");
     // A version that needed no new tag reaches 10 without tag files.
     expect(deriveStage(ev({ versions: [{ ...RELEASED, new_tags: 0 }] }))).toMatchObject({ stage: 10, owner: "installer" });
     // Tag files of an older version don't count for the newest released one.
@@ -298,5 +304,16 @@ describe("the evidence, from the batch folder alone", () => {
     expect(e.verification).toMatchObject({ mode: "SIMULATED" });
     expect(e.database).toBe(false);
     expect(e.versions).toEqual([]);
+  });
+});
+
+describe("who puts the tags on (D5, decided 2026-12-11)", () => {
+  it("is the customer unless the workbook says Mulemark; a blank and an older Not decided read as Customer", () => {
+    expect(tagInstaller("Mulemark")).toBe("Mulemark");
+    expect(tagInstaller("Customer")).toBe("Customer");
+    expect(tagInstaller("Not decided")).toBe("Customer");
+    expect(tagInstaller("")).toBe("Customer");
+    expect(tagInstaller(null)).toBe("Customer");
+    expect(tagInstaller(undefined)).toBe("Customer");
   });
 });

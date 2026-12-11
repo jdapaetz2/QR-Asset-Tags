@@ -35,7 +35,7 @@ export const WHAT_TO_EXPECT = {
   /** One Letter page: tighter spacing and small drawings (render-html.mjs, render-docx.mjs). */
   compact: true,
   blocks: [
-    { t: "cover", title: "Getting set up on Mulemark", subtitle: "About 1–2 hours at your desk, start to finish" },
+    { t: "cover", title: "Getting set up on Mulemark", subtitle: "About 1–2 hours at your desk, plus putting tags on" },
     {
       t: "steps",
       items: [
@@ -85,9 +85,9 @@ export const WHAT_TO_EXPECT = {
       t: "bullets",
       items: [
         `A preview ${KIT.reviewReadyBusinessDays} business days after we have everything: a target, not a promise.`,
-        "Serial numbers and unused columns are never shown to renters.",
+        "Renters never see serial numbers or unused columns.",
         `We spend up to ${KIT.researchMinutesPerModel} minutes finding each manual. Photography isn't included.`,
-        "Who puts the tags on is set in your agreement.",
+        "You put the tags on, with our guide, unless agreed otherwise.",
       ],
     },
     { t: "p", text: `**Questions?** ${KIT.contactEmail}` },
@@ -175,7 +175,7 @@ export const STAFF_SCAN = {
   ],
 };
 
-/** Sent with the tags, for whoever attaches them (who that is stays open commercially: tags.installer). */
+/** Sent with the tags, for the customer's team (D5: the customer puts them on unless their agreement says Mulemark does). */
 export const TAG_INSTALL = {
   id: "tag-install",
   file: "mulemark-tag-install",
@@ -183,15 +183,15 @@ export const TAG_INSTALL = {
   footer: `Mulemark: putting the tags on · kit ${KIT.workbookVersion}`,
   compact: true,
   blocks: [
-    { t: "cover", title: "Putting the tags on", subtitle: "For whoever attaches them, one machine at a time" },
+    { t: "cover", title: "Putting the tags on", subtitle: "For your team, one machine at a time" },
     {
       t: "steps",
       items: [
-        { art: "tag-match", n: 1, title: "Match", text: "Find the machine on the tag list", who: "Installer" },
-        { art: "clean-spot", n: 2, title: "Clean", text: "A clean, dry spot at the agreed place", who: "Installer" },
-        { art: "place-tag", n: 3, title: "Attach", text: "As the tag's own instructions say", who: "Installer" },
-        { art: "scan-check", n: 4, title: "Scan", text: "The page must show this unit number", who: "Installer" },
-        { art: "tell-us", n: 5, title: "Tell us", text: "When they're all on, and who did it", who: "Installer" },
+        { art: "tag-match", n: 1, title: "Match", text: "Find the machine on the tag list", who: "Your team" },
+        { art: "clean-spot", n: 2, title: "Clean", text: "A clean, dry spot at the agreed place", who: "Your team" },
+        { art: "place-tag", n: 3, title: "Attach", text: "As the tag's own instructions say", who: "Your team" },
+        { art: "scan-check", n: 4, title: "Scan", text: "The page must show this unit number", who: "Your team" },
+        { art: "tell-us", n: 5, title: "Tell us", text: "When they're all on, and who did it", who: "Your team" },
       ],
     },
     { t: "h2", text: "Good to know" },
@@ -246,7 +246,7 @@ export const SCOPE = {
         ["Pages", "Nothing.", "Finds manuals (capped), prepares and checks one page per model."],
         ["Review", "Checks one page per model on a phone; an Administrator approves in the app.", "Sends the preview. Records an emailed approval only as given on the customer's instruction."],
         ["Notifications", "Their Administrator sets where reports go (Settings › Notifications).", "Reminds them; the go-live email says what is set."],
-        ["Tags", "Receives them. Attaches them if the agreement says so.", "Makes the artwork, orders and ships the tags."],
+        ["Tags", "Receives them and puts them on, with the one-page guide.", "Makes the artwork, orders and ships the tags. Puts them on only if the agreement says so."],
         ["After go-live", "Scans each tag once after it's on.", "Checks in at 7 and 30 days with what the app recorded."],
       ],
     },
@@ -282,7 +282,7 @@ export const SCOPE = {
         "A large batch can start with a first set of models, if the customer agrees, with the rest in a second preview.",
         "Time waiting on the customer, tag manufacturing and Mulemark's hands-on time are recorded separately, to plan the work. What the customer pays is set by their agreement.",
         "Metal tags may take longer than the pages.",
-        "Who puts the tags on is set in the agreement. It's still open for this review, and the customer's time estimate (about 1–2 hours at their desk) leaves it out.",
+        "The customer puts the tags on, unless the agreement says Mulemark does. It's on top of the customer's time estimate (about 1–2 hours at their desk).",
       ],
     },
     { t: "h2", text: "Support" },
@@ -440,7 +440,7 @@ export const EMAILS = [
           "Email can be delayed or filtered, so the Submissions page in the app is the record: please check it every day.",
           "Your team: each person signs in with their own account. Sign-in links are personal; please don't forward them.",
           "Staff: the first attached page shows how to scan a tag and open the staff workflow.",
-          "Putting the tags on: the second attached page shows how, for whoever attaches them.",
+          "Putting the tags on: the second attached page shows your team how.",
         ],
       },
       "Support: we answer on business days (Pacific Time). Mulemark is not an emergency service.",

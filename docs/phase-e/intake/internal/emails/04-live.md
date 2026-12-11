@@ -17,7 +17,7 @@ Your equipment pages are live: {{live_count}} machines ({{live_codes_summary}}),
 - Email can be delayed or filtered, so the Submissions page in the app is the record: please check it every day.
 - Your team: each person signs in with their own account. Sign-in links are personal; please don't forward them.
 - Staff: the first attached page shows how to scan a tag and open the staff workflow.
-- Putting the tags on: the second attached page shows how, for whoever attaches them.
+- Putting the tags on: the second attached page shows your team how.
 
 Support: we answer on business days (Pacific Time). Mulemark is not an emergency service.
 

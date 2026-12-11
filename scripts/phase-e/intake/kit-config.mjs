@@ -120,8 +120,11 @@ export const LISTS = {
   tagMounting: ["Adhesive", "Rivet", "Screw", "Zip tie", "Other", "Not sure"],
   tagSize: ["1.5in square", "2in square", "2in x 1in", "Custom", "Not sure"],
   tagMaterial: ["Anodized aluminum", "Stainless", "Acrylic", "Other", "Not sure"],
-  /** Who attaches the tags: still open commercially (D5), so the workbook records the answer per customer. */
-  tagInstaller: ["Customer", "Mulemark", "Not decided"],
+  /**
+   * Who attaches the tags (D5, decided 2026-12-11): the customer, unless their agreement says Mulemark does. Blank reads
+   * as Customer, and so does an older workbook's "Not decided" (lib/onboarding/batch/status.ts tagInstaller).
+   */
+  tagInstaller: ["Customer", "Mulemark"],
   brandColor: ["Match our logo"],
 };
 

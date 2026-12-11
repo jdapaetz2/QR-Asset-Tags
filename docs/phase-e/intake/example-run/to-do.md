@@ -1,7 +1,7 @@
 # To do: Northridge Rentals
 
 Batch `northridge-example-1` · checked 2026-12-09 · setup workbook 2.1 · field mapping 1.2.0
-Source: `EXAMPLE-setup-workbook-v2.1.xlsx` (SHA-256 `6a6928d3d44f7710…`) · inbox 19 files checked
+Source: `EXAMPLE-setup-workbook-v2.1.xlsx` (SHA-256 `7299b4c17cf8bb63…`) · inbox 19 files checked
 
 **47 machines, 4 models.** To ask the customer: 2 items. Your work: 6 items. Ready for the preview: 42 machines. 47 can be imported now as private drafts.
 

@@ -21,13 +21,13 @@
     },
     {
       "file": "customer/mulemark-tag-install.pdf",
-      "bytes": 62076,
-      "sha256": "6f2bfdf75a33dec64f7c828027b889f17e33b1bc52c48ed193bb5ba57c6f55cd"
+      "bytes": 62008,
+      "sha256": "1cf9c8383185c27ded849d29ba4aaa1f7355ada1dae2e52e83ea94dc05cd5950"
     },
     {
       "file": "customer/mulemark-what-to-expect.pdf",
-      "bytes": 83711,
-      "sha256": "15518d6162c0bb2cb1b4110d92f83353558a6bb21b2313a6bb37311a9c7e0471"
+      "bytes": 83731,
+      "sha256": "46e22ef66163543e4e4c5e6bc04199268a0262a155606a44b910fed17227000c"
     },
     {
       "file": "example-run/current-import.csv",
@@ -72,17 +72,17 @@
     {
       "file": "example-run/run.json",
       "bytes": 1669,
-      "sha256": "026a2a23501b071490315979d286dfd4cc822ef656c122c972ad0f6a70a2cac2"
+      "sha256": "d4962de07bb5aa47f0ca0bccb17adde8b8a3532129f07a0a092a0650bddaba0d"
     },
     {
       "file": "example-run/to-do.md",
       "bytes": 9653,
-      "sha256": "5a46488e654e22104abd2f44a143d57a00f6c12b7764f4c2e9bf92fa0b8ffeea"
+      "sha256": "4088dc17eec0344ba0a9577cf5aea08ad4e7bf4d7aa39f4855182ce14823164f"
     },
     {
       "file": "internal/EXAMPLE-setup-workbook-v2.1.xlsx",
-      "bytes": 71133,
-      "sha256": "6a6928d3d44f77108a74ed43004696c7641809083fd363f158084bce0f7e5ba5"
+      "bytes": 71125,
+      "sha256": "7299b4c17cf8bb63cbb2b2e5cc4987cbb0184da7c1cdf2449c34558f5748e67e"
     },
     {
       "file": "internal/baseline-queries.sql",
@@ -131,13 +131,13 @@
     },
     {
       "file": "internal/emails/04-live.docx",
-      "bytes": 11369,
-      "sha256": "28422da43c71db2d10efa946d5ceb68576b3f503dc411dd394248ea63d0668d5"
+      "bytes": 11364,
+      "sha256": "2933640c6725eaddc272b59ad59a9dea6bcc9329734818d1ec5e223d64089845"
     },
     {
       "file": "internal/emails/04-live.md",
-      "bytes": 1265,
-      "sha256": "3cd89fae852138231136590e8dc1a0f953ce2e4c7accfecc174eb9229b6e96ef"
+      "bytes": 1248,
+      "sha256": "777bf5606b7389dc28e073e8c201aae4e5df1f5f30cf6d9afc1eb2f5ccc9f935"
     },
     {
       "file": "internal/emails/05-check-in.docx",
@@ -156,13 +156,13 @@
     },
     {
       "file": "internal/field-mapping-1.2.0.csv",
-      "bytes": 17016,
-      "sha256": "c09a5a3e73a3dacdda29f8f68337917458b6f97af640cea8b52b52eb30c56e16"
+      "bytes": 17017,
+      "sha256": "d68765053e7f9d094b04879a34dab11bd6c6a56dd1710770c3874ddb37b406f2"
     },
     {
       "file": "internal/field-mapping-1.2.0.json",
-      "bytes": 38843,
-      "sha256": "bfc49807939617c0d49c4c7b7368f63bba55a76fb9a5db6796483aa97b75c4f8"
+      "bytes": 38884,
+      "sha256": "22d74eaed862b59ae581f684b03d88761c5b56e40924872c5110eaff7e07c8af"
     },
     {
       "file": "internal/intake.schema.json",
@@ -176,8 +176,8 @@
     },
     {
       "file": "internal/mulemark-setup-workbook-v2.1.xlsx",
-      "bytes": 67999,
-      "sha256": "480cc142d475cc443515e4c6ef88d0a2138b8f677598a0c704262d1912be458e"
+      "bytes": 67988,
+      "sha256": "bed4f6ba02db9598a4928173cfa8a83697ea48b961db3bbe96839aca79214293"
     },
     {
       "file": "internal/mulemark-staff-scan.docx",
@@ -186,13 +186,13 @@
     },
     {
       "file": "internal/mulemark-tag-install.docx",
-      "bytes": 39156,
-      "sha256": "98a202529fbb03f18d048539e6deee1aafdebaa68e503c0225d313988e893a44"
+      "bytes": 39153,
+      "sha256": "b4670eceb687de113c5b005fb814f935f303a6e9a2998f01878abdcfde51a284"
     },
     {
       "file": "internal/mulemark-what-to-expect.docx",
-      "bytes": 56387,
-      "sha256": "618a49ecd9ac8456beac0217b72e5909cf7cd136bd480c15626de2bcb05fc28e"
+      "bytes": 56390,
+      "sha256": "ea48d7c8b2fe22dd0f7152f940bef674907cfb9808c002b2897c271fc29bbe43"
     },
     {
       "file": "internal/pilot-baseline-v2.1.xlsx",
@@ -211,13 +211,13 @@
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.docx",
-      "bytes": 18509,
-      "sha256": "2747ce3e6431af6bcab45a418d2d66a921eb03c734a10244ff6f91e45fe8d07a"
+      "bytes": 18512,
+      "sha256": "c49e2220ae7445013d842b99d5170a60772feb4fbe6b07996f8f422ef5cb18a6"
     },
     {
       "file": "internal/scope-and-assumptions-DRAFT.pdf",
-      "bytes": 69263,
-      "sha256": "ea1719e76f12df8cd2166c8290f15c4684d8aaaa4d4b5892ec706270262e7550"
+      "bytes": 69289,
+      "sha256": "d5df53a29162015a85174ce69c02a304f80a034d679c4d6dd556f5833fe9b2c0"
     },
     {
       "file": "internal/tag-order-v2.1.xlsx",

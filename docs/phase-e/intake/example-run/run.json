@@ -6,7 +6,7 @@
   "source": {
     "kind": "xlsx",
     "file": "EXAMPLE-setup-workbook-v2.1.xlsx",
-    "sha256": "6a6928d3d44f77108a74ed43004696c7641809083fd363f158084bce0f7e5ba5"
+    "sha256": "7299b4c17cf8bb63cbb2b2e5cc4987cbb0184da7c1cdf2449c34558f5748e67e"
   },
   "batch_id": "northridge-example-1",
   "checked_at": "2026-12-09",

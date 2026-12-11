@@ -23,6 +23,14 @@ import { readTagOrder, readVerification } from "@/scripts/phase-e/intake/tracker
 
 import type { BatchPlan } from "./types";
 
+/**
+ * Who puts the tags on (D5, decided 2026-12-11): the customer, unless their agreement says Mulemark does. The workbook's
+ * tags.installer is Customer or Mulemark; a blank, and an older workbook's "Not decided", read as Customer.
+ */
+export function tagInstaller(value: unknown): "Customer" | "Mulemark" {
+  return typeof value === "string" && /mulemark/i.test(value) ? "Mulemark" : "Customer";
+}
+
 export type Owner = "customer" | "mulemark" | "installer";
 
 export const STAGES = [
@@ -95,7 +103,7 @@ export type StageStatus = {
   title: string;
   since: string | null;
   owner: Owner;
-  /** Who, in words (the installer is the customer, Mulemark or "whoever attaches the tags"). */
+  /** Who, in words (the installer is the customer, unless the agreement says Mulemark, or a name typed on the tag order). */
   owner_words: string;
   next: string;
   /** The draft to send now (relative to the batch folder), if any. */
@@ -143,7 +151,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
     title: STAGE(n).title,
     since: day(since),
     owner,
-    owner_words: ownerWords ?? (owner === "customer" ? "the customer" : owner === "mulemark" ? "Mulemark" : "whoever attaches the tags"),
+    owner_words: ownerWords ?? (owner === "mulemark" ? "Mulemark" : "the customer"),
     next,
     message: message && e.drafts.includes(message) ? message : null,
     notes,
@@ -183,7 +191,10 @@ export function deriveStage(e: StageEvidence): StageStatus {
   // 10: the tag files of the newest released version exist (or it needed no new tags).
   if (released && ((e.tags && e.tags.label === released.label) || released.new_tags === 0)) {
     const t = e.tagOrder;
-    const installer = t?.installer && !/not decided/i.test(t.installer) ? (/customer/i.test(t.installer) ? "the customer" : /mulemark/i.test(t.installer) ? "Mulemark" : t.installer) : "whoever attaches the tags";
+    // Who puts the tags on, from the tag order's HANDOFF: the customer unless it says Mulemark (a blank and an older
+    // "Not decided" mean the customer); a name typed there is shown as typed.
+    const typed = t?.installer?.trim() ?? "";
+    const installer = !typed || /not decided|customer/i.test(typed) ? "the customer" : /mulemark/i.test(typed) ? "Mulemark" : typed;
     if (released.new_tags === 0) return out(10, released.release_finished_at, "installer", "No new tags in this version. Scan one tagged machine, then a named person fills verification lines 9–10.", null, installer);
     if (t?.delivered) return out(10, t.delivered, "installer", `Delivered ${t.delivered}. Attach the tags (mulemark-tag-install.pdf), scan one, then a named person fills verification lines 9–10.`, null, installer);
     const step = t?.shipped ? `Shipped ${t.shipped}: type the delivered date on the tag order when they arrive.` : t?.ordered ? `Ordered ${t.ordered}: type the shipped date on the tag order.` : t?.proof_scan ? `Printed proof scanned ${t.proof_scan}: order the tags, then type the date.` : t?.proof ? `Proof approved ${t.proof}: scan the printed proof with a phone, then type the date.` : `Artwork ready: send it for a proof, then type each date on the tag order as it happens. Send check\\email-04-v${released.version}.txt if you haven't.`;

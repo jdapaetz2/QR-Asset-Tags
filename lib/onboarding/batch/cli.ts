@@ -64,7 +64,7 @@ import { convertCoverPhoto } from "./photos";
 import { buildPlan, UPDATABLE_FIELDS, updateProblems, type ContractManifest, type PackageFile, type Person } from "./plan";
 import { machineChecks, pacificDay, reportHtml, type LedgerItem, type ReportInput } from "./report";
 import { loadOrgSnapshot } from "./snapshot";
-import { deriveStage, loadStageEvidence, statusLines } from "./status";
+import { deriveStage, loadStageEvidence, statusLines, tagInstaller } from "./status";
 import type { BatchPlan } from "./types";
 
 export type CliContext = {
@@ -839,7 +839,7 @@ async function handoffFiles(ctx: CliContext, dir: string, rows: Awaited<ReturnTy
             approvedOn: a ? zonedDate(a.created_at) : null,
             releasedOn: version.release_finished_at ? zonedDate(version.release_finished_at) : null,
             test: test ? "Yes: TEST files, never manufactured" : "No",
-            installer: known(intake?.cv["tags.installer"]) ?? "Not decided",
+            installer: tagInstaller(intake?.cv["tags.installer"]),
             shipTo: rows[0].ship_to,
             contact: known(intake?.cv["tags.contact"]),
             size: rows[0].size,
