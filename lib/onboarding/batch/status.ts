@@ -221,7 +221,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
   if (latest?.status === "changes_requested") {
     const asked = `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}`;
     if (!(e.plan && later(e.plan.at, latest.status_changed_at))) {
-      return out(5, latest.status_changed_at, "mulemark", `${asked}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups that changed; page content: their Administrator, in the app), then launch a new version.`);
+      return out(5, latest.status_changed_at, "mulemark", `${asked}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups that changed; page content: their Administrator in the app, or Mulemark in the owner console on their instruction), then launch a new version.`);
     }
     notes.push(`${asked}. In progress: once the new plan is applied and its groups reviewed, launch a new version.`);
   }

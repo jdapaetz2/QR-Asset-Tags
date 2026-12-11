@@ -134,3 +134,35 @@ Design: [SECURITY_MODEL.md](../SECURITY_MODEL.md), "Machine deletion and history
    dump. No promotion is needed: the code Production serves already makes only the writes 0047 allows.
 
 Design: [SECURITY_MODEL.md](../SECURITY_MODEL.md), "History rows (migration 0047)".
+
+## 8. After E5B (decided 2026-12-11)
+
+Josh's answers to the E5B report, and the plan he approved the same day. No migration; no promotion (Production stays
+on `ef9808b` until Phase E is done).
+
+1. **Mulemark can edit a customer's page once it's drafted** (E5B finding 8): "While I don't want to have to do it for a
+   customer normally, I do need to have the ability." The owner console's Machines tab edits one machine's page text,
+   photo, return checklist and documents:
+   - **P1:** every save needs the customer's instruction (who, their title, how, when, a reference) and is recorded
+     with it in the activity log;
+   - **P2:** the editor never publishes or unpublishes;
+   - **P3:** a live page changes at once, as the customer's own edit would;
+   - **P4:** the showcase organization (plan `demo`) can't be edited: its pages come from the reviewed showcase data;
+   - **P5:** the facts from the customer's list (name, unit number, category, make, model, serial number, year, the
+     machine's own support contact) aren't in the editor; they change through the workbook and the batch's `--update`.
+2. **The review page's live machines** (finding 9) are fixed now rather than later: "Why would we leave this to a
+   later stage if we know there is a problem now?" A version that follows a partly released one shows the machines
+   already live as staying live.
+3. **One invalid contact email stopping the whole import** (finding 3) is accepted for now: "that is what it is for
+   now."
+4. **Who attaches the tags** (D5, closed): the customer, about 95% of the time; Mulemark only when the agreement says
+   so. The setup workbook defaults to the customer, and the kit's tag-install sheet speaks to the customer's team.
+5. **A group's review means "this group's exact content"** (finding 4, added to the plan by Josh: "Carry a group's
+   review forward when nothing in that group changed"). A new plan keeps the reviews of groups that didn't change, with
+   the original reviewer and date; a changed group is reviewed again; a rolled-back version is never a source.
+6. **Not decided:** a link check run by Mulemark (finding 2). Automatic link checking stays a non-goal until Josh says
+   otherwise.
+
+Design: [ONBOARDING_BATCH.md §7](ONBOARDING_BATCH.md#7-qa-and-review) (carried reviews),
+[SECURITY_MODEL.md](../SECURITY_MODEL.md), "The owner's page edits", and the runbook's §5
+([ONBOARDING_OPERATIONS_RUNBOOK.md](../ONBOARDING_OPERATIONS_RUNBOOK.md)).

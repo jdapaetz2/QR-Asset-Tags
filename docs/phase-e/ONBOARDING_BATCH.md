@@ -28,7 +28,7 @@ The first command for a batch folder names the organization with `--org`; the fo
 | `enrich` | Suggests manuals for model groups without one (§5). `--accept=<id> --reviewer="Name"` / `--reject=<id>` | Local files only |
 | `plan` | The plan for approval: `check\plan-v<k>.json` and its SHA-256 | Local files only |
 | `apply` | Creates the drafts from the approved plan (`--approved-plan=<file>`; local also `--apply`), in chunks of 25. Stop it at any time; run it again to resume | Database and Storage (drafts) |
-| `review` | Lists model groups, each with its review for this plan (who and when, or not yet) and how many are done (E5B); `--model=<key>` shows the checklist; `--approve --reviewer="Name"` records the human review and approves that group's manual. Then `apply` again links it | One revision's status, the ledger |
+| `review` | Lists model groups, each with its review for this plan (who and when, carried from an earlier plan, changed since its review, or not yet) and how many are done (E5B); `--model=<key>` shows the checklist; `--approve --reviewer="Name"` records the human review, with the group's fingerprint, and approves that group's manual. Then `apply` again links it. A new plan's `apply` carries a review forward when nothing in the group changed (§7) | One revision's status, the ledger |
 | `report` | The QA report: machine checks for every row plus the human review per model group | Local files only |
 | `time` | `--activity=<intake\|call\|correspondence\|preflight\|mapping\|research\|authoring\|review\|qa\|launch\|release\|tags\|install> --minutes=<n>` logs hands-on minutes; `report` totals them, research included, beside the dates the app records ("Time and dates") | `check\time-log.jsonl` |
 | `status` | E5B: the batch's stage (1–12), since when, who owns the next step, and which draft to send; `--json` for tools. Reads the batch folder and, once an organization is recorded, the batch's database records; stages 1–4 need no organization | Nothing |
@@ -170,6 +170,20 @@ manual, page text, return checklist, support contact). Each group and machine li
 (`/owner/organizations/<org>/assets/<asset>/preview`): the scan page's own view, inert. Automation cannot certify
 operating or safety information.
 
+**Carried reviews (decided 2026-12-11, after E5B).** A review stores the group's fingerprint
+(`lib/onboarding/batch/carry.ts`): the model; its manual (the file's hash or the link, title, who sees it, its rights
+basis); and for each machine the fields renters see (`LAUNCH_MACHINE_FIELDS`), its page template and text, and its
+photo's hash. Serial number, year, tag choice, notes, package paths and dates are left out. After the model steps,
+`apply` of a new plan gives each group without a review the group's newest earlier review from the same intake batch
+when the fingerprint matches: the original reviewer, date and plan are kept, and the review records where it was
+carried from. A rolled-back version is never a source, and a review stored without a fingerprint (before this change)
+is never carried. A machine that went live since counts as unchanged, because a batch writes nothing renters see to
+it. The same manual in a new package is a new revision row for the same file: `apply` approves it in the original
+reviewer's name, with a "Carried from plan vN" note, so it links on the same apply. A group that changed records what
+changed (`changed_since`) and is reviewed again. A review covers the plan's content: a change made in the app
+afterwards, by the customer or by Mulemark on their instruction, is not part of it, and the customer sees it in the
+launch version.
+
 The links open the app that runs against the target's database: the site itself on Production; on staging, the
 Preview in `QA_BASE_URL` (the one the staging smoke verifies; `NEXT_PUBLIC_SITE_URL` in the staging env file can name
 an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW_BASE_URL` overrides this on any target
@@ -179,7 +193,8 @@ an older Preview without the route); locally, the dev server. `ONBOARDING_REVIEW
 
 - **Interrupted or aborted:** run `apply` again; the same version resumes from the ledger. Unattached uploads go to
   the orphan process.
-- **Changed list:** `onboard:check`, `preflight`, `plan` (a new version with a diff), approve, `apply`.
+- **Changed list:** `onboard:check`, `preflight`, `plan` (a new version with a diff), approve, `apply`. The groups
+  that didn't change keep their review (§7); review the ones `apply` lists.
 - **Wrong batch:** `abort`, then `rollback` (dry run first). Rollback removes only machines the batch created that are
   still private and untouched; library rows stay (E4A has no purge).
 - **Rollback was a mistake:** `apply` the same approved plan again. It runs as a new version beside the rolled-back

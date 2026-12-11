@@ -51,7 +51,7 @@ The tag files and the tag order go in `tags\<version>\`.
 
 "Your work" is Mulemark's part, done on Days 1–2. It never holds the batch before Day 0.
 - **Manuals:** find the maker's official manual, up to 45 minutes a model, official sources only (or `enrich` after `plan`).
-- **"Prepare the equipment page from the manual and their rules, then review it":** every page starts as its category's template, and Mulemark has no page editor yet. So this item is done at the Day 2 group check (runbook, Day 2): the review records that the group's page, as drafted, fits the manual and their rules. Text that doesn't fit goes back to the customer, who changes it in the app (runbook §5).
+- **"Prepare the equipment page from the manual and their rules, then review it":** every page starts as its category's template, and Mulemark changes a drafted page only on the customer's instruction. So this item is done at the Day 2 group check (runbook, Day 2): the review records that the group's page, as drafted, fits the manual and their rules. Text that doesn't fit goes back to the customer, who changes it in the app or tells Mulemark what it should say (runbook §5).
 - **A model with an approved reusable pack** (from the content library):
   - put a `prepared.json` in the batch folder (the format is in `../example-run/inputs/prepared.json`);
   - rename the model on MODELS to the pack's `model_name`, and copy its manual link;

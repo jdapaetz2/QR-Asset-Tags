@@ -146,7 +146,7 @@ Exit codes: `apply` 2 = stopped by an error (here a forced one, `--fail-after`),
 | Mulemark's own items at Day 0 / warnings | 11 / 14 |
 | Caught at the group review | wrong manual, link can't open (2 of 10 groups) |
 | Package versions / plan versions / launch versions | 2 / 2 / 2 |
-| Groups reviewed again for plan v2 | 10 (0.8 min of calls) |
+| Groups reviewed again for plan v2 | 10 (0.8 min of calls). After finding 4 was built: 2, with 8 carried (0.2 min) |
 | Machines with a note in version 1 | 12 |
 | "No photo yet" in version 1 (approved with the rest) | 00201, 00203, C301-01, C301-03, DD10X-01, SL-013 |
 | Changed after approval, held back, then version 2 | TG 5762 |
@@ -204,13 +204,17 @@ Formulas: Mulemark's page checks = model groups × 8 min; manual research = mode
    - No tool opens a customer's links: automatic link checking is a listed non-goal, and opening customer URLs from a script is a risk of its own.
    - The `.invalid` link passed every machine check and the report. The person reviewing the group caught it, because the checklist says to open the manual.
    - Keep that step. A link check would be a later product decision.
-3. **One invalid contact email stops the whole batch (reported, not changed).**
+   - **2026-12-11:** still not decided ([DECISIONS.md §8](DECISIONS.md#8-after-e5b-decided-2026-12-11), item 6).
+3. **One invalid contact email stops the whole batch (reported; accepted for now, 2026-12-11).**
    - A person's invalid email is an organization blocker (`lib/onboarding/batch/plan.ts`, `person-email`), and `apply` refuses the whole batch while one exists (`apply.ts`).
    - In the rehearsal, `onboard:check` asks the customer first (one of the six questions), so it never reached `apply`.
-   - Letting the machines through and leaving only that person's invite out would change what an organization blocker means, so it is left for a decision.
-4. **A group's review belongs to its plan version (reported, not changed).**
+   - Letting the machines through and leaving only that person's invite out would change what an organization blocker means.
+   - **Decided (Josh, 2026-12-11):** "that is what it is for now". Unchanged ([DECISIONS.md §8](DECISIONS.md#8-after-e5b-decided-2026-12-11)).
+4. **A group's review belongs to its plan version (reported; built 2026-12-11).**
    - After the two corrections, plan v2 needed all of its groups reviewed again, including the unchanged ones.
-   - Carrying a review forward when a group's content is unchanged would save those calls, but it changes what a review record means. Left for a decision.
+   - Carrying a review forward when a group's content is unchanged would save those calls, but it changes what a review record means.
+   - **Built after E5B (`bf6c1bc`):** a review now means "this group's exact content". It stores the group's fingerprint, and `apply` of a new plan carries it forward when nothing in the group changed ([ONBOARDING_BATCH.md §7](ONBOARDING_BATCH.md#7-qa-and-review)).
+   - **The messy run again, on that code:** plan v2 carried 8 reviews from plan v1. Only the 2 corrected groups were reviewed, in 2 calls (9.7 s), against 10 calls (46.3 s) in E5B. Those 2 were never reviewed on plan v1, because their review caught the problems, so `apply` listed them as not reviewed yet.
 5. **One review per call (not changed).**
    - Each `review --approve` took about 4 seconds (median 4.2 s, slowest 5.3 s; §2), mostly Node's start-up and the database.
    - At 100 groups that's about 7 minutes of waiting in all, next to about 13 hours of checking (8 minutes per group).
@@ -222,14 +226,16 @@ Formulas: Mulemark's page checks = model groups × 8 min; manual research = mode
 7. **`npm audit`: 10 entries, all in dev tools** (`--omit=dev`: 0).
    - The new one is `unzipper` under `exceljs` (GHSA-2756-j7rr-9464). The kit's code reads workbooks through `exceljs`' JSZip path, never `unzipper`.
    - No dependency changed in E5B ([DEPENDENCY_ADVISORIES.md](../DEPENDENCY_ADVISORIES.md)).
-8. **Mulemark can't change a drafted page (reported, not changed).**
-   - The cold read's change request showed it (§5). A batch adds what's missing, but never replaces page text, a photo or a document already drafted, and the owner console has no page editor.
-   - Only the customer can change those, signed in to the app. The runbook (§5) says so, and what to tell them.
-   - A concierge service may want Mulemark to make such changes itself, with an owner-console page editor or a batch that can replace content. Left for a decision.
-9. **After a partly released version, the app's review page lists the live machines as removed (found; the email and report fixed).**
+8. **Mulemark can't change a drafted page (reported; built 2026-12-11).**
+   - The cold read's change request showed it (§5). A batch adds what's missing, but never replaces page text, a photo or a document already drafted, and the owner console had no page editor.
+   - Only the customer could change those, signed in to the app.
+   - A concierge service may want Mulemark to make such changes itself, with an owner-console page editor or a batch that can replace content.
+   - **Built after E5B (`fc2f618`):** the owner console's **Machines** tab edits one machine's page text, photo, return checklist and documents, on the customer's instruction. Every save records who asked, their title, how and when. It never publishes, and the launch rules still apply (runbook §5).
+9. **After a partly released version, the app's review page lists the live machines as removed (found; the email and report fixed; the page fixed 2026-12-11).**
    - The database links each new version to the one before it, whatever that version's status. The app's "What changed since version N" compares the two, so v2, which held only the machine kept back from v1, listed v1's 23 live machines as "Removed".
    - The messy run on `35d03f9` showed email 03 doing the same, under "This version replaces v1". `829ac8a` fixed the email and the launch report: a version after a release "follows" it, and both say the live machines stay live.
-   - The app's page is unchanged, since E5B changes no app screen. Left for a later change.
+   - The app's page was unchanged, since E5B changes no app screen.
+   - **Fixed after E5B (`b5d6523`):** the review page shows the machines a released version put live as staying live ("23 machines that version 1 put live stay live"), not as "Removed". It's the same for the customer and the owner, and a browser test covers it.
 
 ## 4. The service target and its limits
 
@@ -268,7 +274,7 @@ Formulas: Mulemark's page checks = model groups × 8 min; manual research = mode
 | Preflight pointed at a deleted questions email (F-h); stage 5 didn't move on after a clear preflight (F-k) | Fixed | `fdbeee6` |
 | Stage 9 said to send email 04, then run `tags`, but the tag status comes from `tags` (F-y) | `tags` first | `fdbeee6`; runbook §2, §5 |
 | The launch report didn't show "No photo yet" (F-w) | It lists the notes the customer sees in the app | `fdbeee6` |
-| `review` didn't show which groups were reviewed; one fix cost 8 reviews (F-n, F-s) | `review` shows each group's review for this plan and how many are done. Day 2: check every group before recording any review | `35d03f9`; runbook Day 2 |
+| `review` didn't show which groups were reviewed; one fix cost 8 reviews (F-n, F-s) | `review` shows each group's review for this plan and how many are done. Day 2: check every group before recording any review. *Since 2026-12-11, a new plan keeps the reviews of unchanged groups (finding 4), so a review is recorded as each group passes* | `35d03f9`; runbook Day 2; `bf6c1bc` |
 | Email 03 for v2 to v4 didn't say what changed, and asked again for notifications already set (F-x) | It says what's different, and the ask fits a repeat | `35d03f9` |
 | `status` kept the change request's step through the work (F-v) | It follows the work, and notes a newer plan behind an open version | `fdbeee6`, `35d03f9` |
 | "package v0", "(E5A)", and the waiting hours not shown (F-q, F-l, F-t) | Fixed | `35d03f9` |
@@ -286,7 +292,7 @@ Formulas: Mulemark's page checks = model groups × 8 min; manual research = mode
 - **F-a:** the workbook was already filled because the cold read's setup filled it, not `onboard:check`.
 - **F-e:** the warning names one category with its own return checklist, not all of them.
 - **F-r:** `apply`'s log says "file row claimed". It's an internal word, and harmless.
-- **F-z:** the tag-install sheet is the kit's general one, because who attaches the tags is still open (decision D5).
+- **F-z:** the tag-install sheet is the kit's general one, because who attaches the tags is still open (decision D5). *Closed 2026-12-11:* the customer attaches them unless their agreement says Mulemark does, and the sheet now speaks to the customer's team (`6f37fd9`).
 - **The approver's title:** the stand-in approved as "Operations Manager" while the CALL SHEET said "Rental manager". The approval records what the approver types, so nothing compares the two.
 
 **The messy run, re-run after each fix (verification only; the tables in §2 stay those of `436d35f`):**
@@ -296,6 +302,7 @@ Formulas: Mulemark's page checks = model groups × 8 min; manual research = mode
 | `fdbeee6` | 5 passed | 211 s | Nothing new |
 | `35d03f9` | 5 passed | 219 s | Email 03 for v2, after v1 was partly released, said "replaces v1" and listed the 23 live machines as "no longer in it" (finding 9) |
 | `829ac8a` | 5 passed | 215 s | Email 03 for v2 follows v1, and the live machines stay live. The test now checks that line |
+| `bf6c1bc` (2026-12-11, after E5B) | 5 passed | 298 s | Plan v2 carried 8 group reviews from plan v1, and only the 2 corrected groups were reviewed (finding 4) |
 
 `a4f64b6` changes one sentence of `status`. Its unit test covers it, so the batch wasn't run again.
 

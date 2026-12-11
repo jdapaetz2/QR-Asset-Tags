@@ -288,12 +288,36 @@ someone else or carrying any time (found in Engineering Phase E5A). Since 0045 i
 - **Unchanged:** the service role and the table owner. The onboarding batch writes its run lines with the service role
   and no actor; the Phase E audit, archive, reset and restore tools read and write as the service role or `postgres`.
   Foreign-key actions run as the table owner, so deleting an organization still removes its lines and deleting a
-  profile still clears `actor_user_id`. No app screen reads or writes the table.
+  profile still clears `actor_user_id`. One app screen uses the table: the owner's page editor (below) adds one
+  line per save, as the owner, and lists a machine's lines on its edit page.
 - **Local parity:** the grants sit in a `local-parity` block, re-applied after the local harness's blanket grant
   (`scripts/lib/local-stack.mjs`).
 - **Tests:** `tests/security/rls/activity-log.test.ts` (catalog and privileges; reads, inserts and refusals for
   admin_a, staff_a, admin_b, the owner and anon; members' edits and deletes change nothing; the owner and the service
   role keep their powers).
+
+## The owner's page edits (2026-12-11, no migration)
+
+After E5B, the platform owner can change one machine's page on the customer's instruction: Owner › Organizations › the
+customer › **Machines** › Edit (`app/(platform)/owner/organizations/[organizationId]/machines` and
+`.../assets/[assetId]/edit`). It changes the page text, the photo and return checklist, and the documents (add a file
+or a link, change one's title, type or who sees it, remove one).
+
+- **Who:** every page and every action calls `requireRole(PLATFORM_OWNER)`; anyone else is sent to their own landing.
+- **Which machine:** the actions read the machine through the owner's own client, filtered by the organization in the
+  URL, so another organization's machine is not found. The showcase organization (plan `demo`) is refused.
+- **No new power:** the work goes through the same cores as the customer's own edits (`lib/assets/page-core.ts`,
+  `lib/assets/cover-core.ts`, `lib/documents/core.ts`), with the owner's session. RLS already lets the owner write
+  pages, documents and machines, the storage policies let it write cover and document files, and the launch gate
+  (0044) still refuses publishing a held machine. Nothing here publishes or unpublishes.
+- **The record:** every save needs the customer's instruction (who, their title, how, when, a reference;
+  `lib/launch/instruction.ts`, shared with the launch approval). It writes one `activity_log` line,
+  `owner.page_edited`, with the owner as `actor_user_id` (0045 requires the caller), what changed and the
+  instruction. If that line can't be written, the change stays and the page says it wasn't recorded.
+- **Tests:** `lib/owner/page-edit-actions.test.ts` (all seven actions refuse a non-owner, another organization's
+  machine and the showcase; a save without the instruction is refused; the recorded line);
+  `tests/e2e/owner/page-edit.spec.ts` (the edits; another organization's machine and the showcase; the customer's
+  review page saying the machines changed; admins and staff refused). With the owner check removed, 8 of its 32 tests fail; with the organization filter removed, 7 fail.
 
 ## Machine deletion and history (migration 0046)
 

@@ -52,6 +52,14 @@ Every page was rendered and looked at.
 
 **Render quirk, not a defect.** In the tag order's page images, one "0" looks like a serif digit. Excel reports the cell as Arial 10, so nothing in the file changes.
 
+**After E5B: who attaches the tags (2026-12-11, `6f37fd9`).** The customer does, unless their agreement says Mulemark does ([DECISIONS.md §8](../DECISIONS.md#8-after-e5b-decided-2026-12-11)). The changed customer pages were rendered again in `qa-artifacts/intake/v2.1/tags-decision/` and looked at:
+- What to expect, PDF: 1 page. It still has exactly 220 visible words, with "plus putting tags on" and "You put the tags on, with our guide, unless agreed otherwise."
+- Tag install, PDF: 1 page, now for the customer's team.
+- Scope and assumptions (DRAFT), PDF: 3 pages. Its Tags row says the customer.
+- The Word copies of those three: 1, 1 and 3 pages. Email 04: 1 page.
+
+The kit was rebuilt twice that day: for the tag decision, then because the internal ZIP carries the runbook and guides updated for page editing and carried reviews. Each time `--check` matched all 45 generated files and both archive hashes. The customer ZIP's hash didn't change the second time.
+
 ## Real Excel (always on copies)
 
 | Check | Result |

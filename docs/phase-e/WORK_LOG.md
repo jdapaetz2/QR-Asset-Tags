@@ -2346,9 +2346,119 @@ The migrations from "`activity_log` append-only", "Machine deletion guard" and "
    - whether to check manual links automatically;
    - whether Mulemark should be able to change a drafted page itself (an owner-console editor, or a batch that replaces content). Today only the customer can, in the app;
    - the app's review page lists the machines already live as "Removed" in a version that follows a partly released one (an app change).
+
+   **Answered 2026-12-11** (next section): page editing and the review page built, carried reviews built, the invalid contact accepted for now, link checks not decided. Who attaches the tags: the customer.
 4. **A Production promotion**, once Phase E is done (the operator's decision, 2026-12-09).
 5. **The encrypted Production database password** stays until E5C decides; then `production-db.ps1 forget`.
 6. **Dependencies:** `cross-spawn` 7.1.2 and `minimatch` 11.0.10, in one change after 2026-12-14 19:39 UTC (DEPENDENCY_ADVISORIES).
+
+### Next command
+
+- **Stop:** E5C starts only when the operator runs it, never automatically.
+
+## After E5B — page editing, the review page, carried reviews and the tag decision (2026-12-11, done; no migration)
+
+**What it is:** the operator's answers to the E5B report, built in one round.
+- **Mulemark can edit a customer's page** once it's drafted or live, on the customer's instruction, in the owner console (E5B finding 8).
+- **The app's review page** shows the machines a released version put live as staying live, not as "Removed" (finding 9).
+- **A new plan keeps a group's review** when nothing in that group changed (finding 4).
+- **The customer attaches the tags** unless their agreement says Mulemark does (D5, closed).
+- **Accepted for now:** one invalid contact email stops the whole import (finding 3).
+- **Untouched:** no database change, and no staging or Production write. Production stays on `ef9808b` until Phase E is done.
+
+### Approvals
+
+| When | What | How |
+|---|---|---|
+| 2026-12-11 | Mulemark edits a page once it's drafted | "Yes, I want Mulemark to be able to edit a page once it's drafted. While I don't want to have to do it for a customer normally, I do need to have the ability." |
+| 2026-12-11 | Fix the review page now, not later | "Why would we leave this to a later stage if we know there is a problem now?" |
+| 2026-12-11 | One invalid contact stopping the import | "Ok, but that is what it is for now." |
+| 2026-12-11 | Who attaches the tags | "I'm going to say that the customer will put tags on 95% of the time." |
+| 2026-12-11 | Carried reviews, added to the round | On the plan card: "Carry a group's review forward when nothing in that group changed (finding 4). Add that to this round of fixes." |
+| 2026-12-11 | The revised plan, with the defaults P1–P5 unchanged | The approval card |
+
+**The defaults P1–P5** ([DECISIONS.md §8](DECISIONS.md#8-after-e5b-decided-2026-12-11)):
+- **P1:** every Mulemark save needs the customer's instruction and is logged.
+- **P2:** the editor never publishes or unpublishes.
+- **P3:** a live page changes at once.
+- **P4:** the showcase organization can't be edited.
+- **P5:** the facts from the customer's list (name, unit number, category, make, model, serial number, year, support contact) aren't in the editor; they change through the workbook and the batch.
+
+### What was built
+
+**Commit 1 `b5d6523`** (`fix(launch): machines already live stay live on the review page`):
+- `lib/launch/diff.ts` reports a machine that the previous version released, and the new one leaves out, as `live` instead of `removed`.
+- The review page, for the customer and the owner, shows one line for them ("23 machines that version 1 put live stay live. This version doesn't change them."), then the real changes.
+- The batch tool counts them from the same diff, so email 03 and the launch report no longer explain the page.
+- Tests: the diff and view unit tests, a browser test in `tests/e2e/launch/launch-review.spec.ts`, the email and report tests, and the messy rehearsal's email 03 line.
+
+**Commit 2 `fc2f618`** (`feat(owner): Mulemark edits a machine's page on the customer's instruction`):
+- A **Machines** tab under each organization in the owner console: every machine with its state, a filter, a preview and an editor. The draft preview that `report.html` links to has an Edit link too.
+- The editor changes the page text, the photo and return checklist, and the documents. Every save needs the customer's instruction and writes one `owner.page_edited` activity line, and the edit page lists them ([SECURITY_MODEL.md](../SECURITY_MODEL.md), "The owner's page edits").
+- The customer's actions keep their behaviour: their bodies moved into shared cores that take the organization.
+- Tests: `lib/owner/page-edit-actions.test.ts` (32 tests), with a mutation check (without the owner check, 8 of them fail; without the organization filter, 7), and the browser test `tests/e2e/owner/page-edit.spec.ts`.
+
+**Commit 3 `6f37fd9`** (`feat(onboarding): the customer attaches the tags unless agreed otherwise`):
+- The workbook's tag installer is Customer or Mulemark. A blank, or an older workbook's "Not decided", reads as Customer. `status` and the tag order say the customer.
+- The kit's one-pager, tag-install sheet, scope sheet and email 04 speak to the customer's team. Kit 2.1 was rebuilt and the changed pages looked at ([intake/QA.md](intake/QA.md)).
+
+**Commit 4 `bf6c1bc`** (`feat(onboarding): a group's review carries forward when nothing in it changed`):
+- `lib/onboarding/batch/carry.ts`: a review stores the group's fingerprint. `apply` of a new plan carries the newest earlier review from the same intake batch when it matches ([ONBOARDING_BATCH.md §7](ONBOARDING_BATCH.md#7-qa-and-review)).
+- `apply` prints what it carried, what to review again and what isn't reviewed yet. `review`, `report.html`, the launch report, the owner's launch page and `status` show a carried review.
+- Tests: 17 unit tests in `carry.test.ts`, with two mutation checks (with the rolled-back filter removed, or with every machine field counted, a test fails), and the messy rehearsal's Day 2.
+
+**Commit 5** (`docs(phase-e): page editing, the review-page fix, carried reviews and the tag decision`):
+- The runbook's Day 2 and §5, BATCH_QUICK_GUIDE and the internal README: the owner console's editor, on the customer's instruction, and carried reviews.
+- ONBOARDING_BATCH (the `review` row, §7 and §8), LAUNCH_APPROVAL, DECISIONS §8, SECURITY_MODEL, E5B_REHEARSAL (findings 3, 4, 8 and 9, F-z, a re-run row) and intake/QA.md.
+- `plan`'s `--update` refusal and `status`'s change-request step name the owner console too.
+- The kit rebuilt, since its internal ZIP carries the runbook and guides (`ARCHIVES.sha256`: the internal hash changed, the customer one didn't).
+
+### The messy run on carried reviews
+
+The messy 25-machine scenario at `bf6c1bc` passed (5 tests, 298 s). It's a check: E5B_REHEARSAL §2's tables stay those of `436d35f`.
+
+| | E5B (`436d35f`) | `bf6c1bc` |
+|---|---:|---:|
+| Plan v1: groups reviewed, and caught | 8 and 2 | 8 and 2 |
+| Plan v2: reviews carried | 0 | 8 |
+| Plan v2: groups reviewed | 10 | 2 |
+| Plan v2: time in review calls | 46.3 s | 9.7 s |
+
+- `apply` of plan v2 printed "Carried 8 group reviews from plan v1 (nothing in those groups changed)." and listed the 2 corrected groups as not reviewed yet.
+- Every command ran slower in this run than at E5B, including ones the change doesn't touch (preflight 8.9 s against 4.9 s, the first launch 8.7 s against 3.6 s). So compare the calls: 2 against 10.
+- The saving that matters is the checking: about 8 minutes a group (E5B), so about an hour on this batch.
+
+### Gates
+
+| Check | Result |
+|---|---|
+| Lint, typecheck | 0 errors; 1 warning, in the gitignored `qa-artifacts/focus-gap` |
+| `npm test` | 257 files: 3,382 passed, 1 skipped. One run in between, started right after the kit's rebuild, timed out 4 tests that scan or hash many files (5 s limit). Alone they pass in 1.3 s, and the next full run passed |
+| `npm run build` | Compiles |
+| `test:security` | 17 files, 235 tests, all passed (after `db:reset`). No policy changed |
+| Browser tests (all, no retries) | 129 passed, 8 skipped (4.0 min), including the new owner-editor and review-page tests |
+| `test:phase-e-local` | 4 files, 74 tests, all passed (13.8 min) |
+| The messy concierge scenario, on the final tree | 5 passed (237 s): 8 reviews carried and 2 groups reviewed again. `rehearsal.json` restored to the E5B measurement afterwards |
+| `phase-e:intake:build -- --check` | 45 generated files and both archive hashes match, after each rebuild |
+| `npm audit` | 10 entries, all dev-only (`--omit=dev`: 0). Unchanged; no dependency changed |
+
+### Differences from the plan
+
+1. **"Not reviewed yet" is a third list.** The plan's example had only "Review again". A group whose plan v1 review caught a problem was never reviewed, so there is nothing to carry or compare: `apply` lists it as not reviewed yet. Found by the messy rehearsal.
+2. **The manual is a new revision row.** The plan expected an unchanged file to be the same stored revision. A new package gives it a new date, so it's a new row. `apply` approves it in the original reviewer's name, with a "Carried from plan vN" note, so it still links on the same `apply`.
+3. **The fingerprint covers a little more than the plan listed:** the model's make, model and configuration, and the manual's rights basis. A machine that went live since counts as unchanged.
+4. **Two more texts changed:** `plan`'s `--update` refusal and `status`'s change-request step now name the owner console.
+5. **The kit was rebuilt twice:** for the tag decision (commit 3) and for the runbook and guides (commit 5).
+
+### Open, operator-pending
+
+1. **The commercial and legal review** of the DRAFT wording. Besides E5B's items (the customer's time, email 03's new lines), it now includes the tag lines: "plus putting tags on", "You put the tags on, with our guide, unless agreed otherwise", and email 04's line.
+2. **Link checks** (E5B finding 2): not decided. Checking manual links automatically stays a non-goal unless the operator says otherwise.
+3. **The tag maker and specification** (runbook §7).
+4. **A Production promotion**, once Phase E is done.
+5. **The encrypted Production database password** stays until E5C decides; then `production-db.ps1 forget`.
+6. **Dependencies:** `cross-spawn` 7.1.2 and `minimatch` 11.0.10, in one change after 2026-12-14 19:39 UTC (DEPENDENCY_ADVISORIES).
+7. *Optional:* try the editor on the staging Preview after the push.
 
 ### Next command
 

@@ -23,7 +23,7 @@ approve, or make a second code for a machine.
 |---|---|---|
 | An **active Administrator** of the customer | See the launch review (`/dashboard/launch`), ask for changes, approve, withdraw an approval before the release starts | Prepare or release a version |
 | **Staff** of the customer, invited-but-not-active users, disabled users, a suspended organization, any other organization | Nothing: the page is admin-only and every launch function refuses | |
-| The **platform owner**, in the app (`/owner/organizations/<org>/launch`) | See everything. Record changes, an approval or a withdrawal **on the customer's instruction** | Prepare or release (the CLI's job) |
+| The **platform owner**, in the app (`/owner/organizations/<org>/launch`) | See everything. Record changes, an approval or a withdrawal **on the customer's instruction**. Since 2026-12-11, also change a machine's page text, photo, return checklist or documents on their instruction (`/owner/organizations/<org>/machines`) | Prepare or release (the CLI's job); publish a held machine |
 | The **operator** (the batch CLI on Mulemark's machine, service role) | Prepare versions, release, write tag files | Approve |
 | **Anonymous** visitors | Nothing. A held machine is invisible, even to direct reads | |
 
@@ -63,7 +63,7 @@ need a clean git tree).
 
 | Command | What it does | Writes |
 |---|---|---|
-| `launch --operator="Name"` | Prepares the next version from the newest applied plan. A machine is included when its machine checks pass and its model's human review is recorded; the rest are left out with a reason. `--exclude=<code>,<code>` leaves more out at the customer's request. A new version replaces an open one (or one with changes asked for) and shows what changed. After a released or partly released version, the new one follows it: the machines already live stay live, and its report and email 03 say so, because the app's review page lists them as removed (E5B). Refused while an approved version awaits release | The version (database); `check\launch-v<k>.html` and the filled-in email `check\email-03-v<k>.txt` (nothing is sent) |
+| `launch --operator="Name"` | Prepares the next version from the newest applied plan. A machine is included when its machine checks pass and its model's human review is recorded; the rest are left out with a reason. `--exclude=<code>,<code>` leaves more out at the customer's request. A new version replaces an open one (or one with changes asked for) and shows what changed. After a released or partly released version, the new one follows it: the machines already live stay live, and its review page, report and email 03 say so (the review page since 2026-12-11; E5B finding 9). Refused while an approved version awaits release | The version (database); `check\launch-v<k>.html` and the filled-in email `check\email-03-v<k>.txt` (nothing is sent) |
 | `release --operator="Name"` | Releases the approved version, one machine at a time (§5). Run it again to resume | Pages and machines go live; one QR row per machine that wants a tag. Once it finishes (E5B): the go-live email `check\email-04-v<k>.txt`, written from what was actually released and the notification settings the app stores, and the staff-scan and tag-install sheets copied into `to-send\` |
 | `tags` | The tag manifest and artwork for the released machines (§6). Creates nothing in the database and never makes a code | `tags\<label>\` (staging and local: `tags\TEST-<label>\`). Once every file decodes (E5B): the version's tag order (§7) and the batch's `check\pilot-verification.xlsx`, each written once |
 | `status` | E5B: where the batch stands, as one of twelve stages, who owns the next step and which draft to send ([ONBOARDING_OPERATIONS_RUNBOOK.md §2](../ONBOARDING_OPERATIONS_RUNBOOK.md#2-the-twelve-stages)). Read-only | Nothing |
@@ -89,9 +89,9 @@ Exit codes: 0 done; 1 refused, or some machines were held back or stopped; 2 err
   approval is refused (`ML001`) and the page says so; Mulemark prepares a new version. After approval, that machine is
   held back at release.
 - **Changes:** "Ask for changes" records the text, and optionally the model groups it concerns, in the version's
-  history (`launch_review_events`, append-only). Mulemark corrects the drafts (owner console, or a new batch version),
-  then `launch` prepares the next version with a per-machine diff (added, removed, changed fields). Old versions are
-  kept as replaced, never deleted.
+  history (`launch_review_events`, append-only). Mulemark corrects the drafts (the owner console's Machines tab, on
+  the customer's instruction, or a new batch version), then `launch` prepares the next version with a per-machine diff
+  (added, removed, changed fields). Old versions are kept as replaced, never deleted.
 - **The approval** (`launch_approvals`, one per version, append-only) records who (the customer's Administrator, or
   the owner on instruction with the instruction's details), the typed name and title, the wording version, its exact
   text (rendered on the server by `launch_render_ack`) and its SHA-256, the version hash and the time.

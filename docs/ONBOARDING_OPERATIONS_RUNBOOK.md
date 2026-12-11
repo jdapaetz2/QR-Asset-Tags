@@ -164,30 +164,32 @@ A screenshot never moves a batch to 11 or 12: only a named person at the machine
 
 ### Day 2: one check per model group
 
-**What the check is.** Every page starts as its category's template: draft text, the same for every model in that category. `report.html` marks it red on each machine ("the page text is a category template") until that group's review is recorded. Mulemark has no page editor yet (§5), so the review checks each group's page as drafted:
+**What the check is.** Every page starts as its category's template: draft text, the same for every model in that category. `report.html` marks it red on each machine ("the page text is a category template") until that group's review is recorded. Mulemark changes a drafted page only on the customer's instruction (§5), so the review checks each group's page as drafted:
 - the photo is this model;
 - the manual matches the model and its configuration;
 - the template text doesn't contradict the manual or their rules;
 - the return checklist fits;
 - the support contact is right.
 
-**Check every group before you record any review.** A new plan starts with no reviews, so a fix that needs a new plan costs every review already recorded.
+**A new plan keeps the reviews of groups that didn't change.** When a fix needs a new plan, its `apply` carries each unchanged group's review forward, with the original reviewer and date, and lists the groups that changed or aren't reviewed yet. Only those need checking. So record each group's review as soon as it passes.
+- A group's review covers its exact content: its machines, their names and other details renters see, the page template and text, the photos and the manual. A serial number, year or tag choice doesn't count.
+- A review is never carried from a version that was rolled back.
 
-1. `npm.cmd run onboard:<t> -- review "Co"` lists the groups, and whether each is reviewed for this plan.
+1. `npm.cmd run onboard:<t> -- review "Co"` lists the groups, and whether each is reviewed for this plan, carried from an earlier plan, or changed since its review.
 2. **For each group, open a machine's preview link in `check\report.html`** and check the list above.
 3. **If a check fails:**
    - **Wrong or dead manual:** correct the MODELS row, or the file in `inbox\Model documents\<model>\`. If there's no right copy, research one (`enrich`, up to 45 minutes), or ask the customer in a short email (the clock pauses while you wait).
    - **A fact from their list** (a name, model or serial number): correct the workbook. For a machine already drafted, add the same `--update=<code>.<field>` to `plan` and `apply` (§5).
-   - **Template text that doesn't fit the model:** add a line to email 03 asking them to change it in the app before approving (§5).
+   - **Template text that doesn't fit the model:** add a line to email 03 asking them to change it in the app before approving, or to tell you what it should say. Then you make it in the owner console, on their instruction (§5).
    - **Can't be fixed in time:** leave that group's machines out for now, with their agreement (§4).
 
-   After any change to the workbook or `inbox\`: `onboard:check`, `plan`, then `apply` the new plan file.
-4. **Record each group's review** once every group passes:
+   After any change to the workbook or `inbox\`: `onboard:check`, `plan`, then `apply` the new plan file. `apply` prints which reviews it carried ("Carried 8 group reviews from plan v1"), and which groups to review again or haven't been reviewed.
+4. **Record each group's review** as it passes:
    ```powershell
    npm.cmd run onboard:<t> -- review "Co" --model=<key> --approve --reviewer="Your Name"
    ```
 5. **Run `apply` again with the newest plan file.** It links the reviewed manuals and ends "applied" once every group is reviewed.
-6. **Run `report "Co"`.** Each machine's template-text entry now shows as accepted at its group's review. Fix anything still red.
+6. **Run `report "Co"`.** Each machine's template-text entry now shows as accepted at its group's review, and a carried review says "carried from plan v1". Fix anything still red.
 
 ### Day 3: the version the customer approves
 
@@ -284,9 +286,13 @@ The field mapping marks them `safety`. A machine whose identity is unclear (mode
 1. **The customer approves.** Their Administrator opens the review link, checks one page per model on a phone, and approves in the app by typing their name and title.
    - **Replied "Approved" instead?** Record it in the owner console's **Launch** tab ("on the customer's instruction"). It shows as your record of their instruction, never as their approval.
    - **Asked for changes?** `status` quotes their words. What can change, and how:
-     - **A fact from their list** (a machine's name, category, make, model, serial number or year, or its own support phone or email): correct it in the workbook and run `onboard:check`. Then run `plan`, and `apply` the new plan file, both with the same `--update=<code>.<field>` for each machine already drafted: a batch updates only those fields, and only when asked. Review the model groups again (a new plan needs them), `apply` again, then `report`. A unit number isn't one of those fields: the plan treats a changed unit number as a new machine, and the old draft stays held, so talk it through with the customer first.
+     - **A fact from their list** (a machine's name, category, make, model, serial number or year, or its own support phone or email): correct it in the workbook and run `onboard:check`. Then run `plan`, and `apply` the new plan file, both with the same `--update=<code>.<field>` for each machine already drafted: a batch updates only those fields, and only when asked. Review the groups `apply` lists as changed (the others keep their review), `apply` again, then `report`. A unit number isn't one of those fields: the plan treats a changed unit number as a new machine, and the old draft stays held, so talk it through with the customer first.
      - **A photo or manual for a machine that has none yet:** save it in `inbox\`'s folders, then the same steps. A batch adds what's missing. It never replaces a photo, page text or document already there.
-     - **The page itself** (its text, photo or checklist, or a document and who sees it): only the customer can change these, signed in to the app (Assets › the machine: Page, Documents). Mulemark has no page editor yet. Tell them where, and once they've made the change, `launch` again.
+     - **The page itself** (its text, photo or checklist, or a document and who sees it): the customer changes these, signed in to the app (Assets › the machine: Page, Documents). Tell them where, and once they've made the change, `launch` again.
+       - **If they ask Mulemark to make the change:** owner console › Organizations › the customer › **Machines** › the machine › **Edit**. Choose page text, photo and return checklist, or documents.
+       - **Every save asks how the customer gave the instruction:** who, their title, how, when, and a reference. The save is recorded with it, and the machine's edit page lists Mulemark's earlier changes.
+       - **The editor never publishes or unpublishes.** A held machine stays held. In an open version, the customer's review page then says the machine changed, so `launch` again. If they already approved, the release holds it back ("changed since approval") for the next version. A live machine's page changes for renters at once, as their own edit would.
+       - The editor doesn't change the facts from their list: name, unit number, category, make, model, serial number, year or the machine's own support contact. Those go through the workbook (above).
      - **Can't be done yet:** leave the machine out for now (§4), only if they agree: the emails say it was left out at their request.
 
      Then `launch` again. In the new `launch-v<k>.html`, "Changes since" must name each machine you changed. If it names none, the change didn't land (§11). Email 03 for the new version says what's different, and the app's review page shows each change.
@@ -296,7 +302,7 @@ The field mapping marks them `safety`. A machine whose identity is unclear (mode
    ```
    It publishes the approved pages and makes one tag code per machine that wants a tag.
    - **Stopped?** Run it again: it resumes, and never makes a second code.
-   - **A machine changed after the approval** stays held ("changed since approval"). The version ends partly released; prepare a new version for that machine with `launch`. The new version follows the released one: the app's review page lists the live machines as removed from it, so its email 03 says they stay live.
+   - **A machine changed after the approval** stays held ("changed since approval"). The version ends partly released; prepare a new version for that machine with `launch`. The new version follows the released one: its review page, report and email 03 say that the machines already live stay live.
 3. **The go-live email.** `release` writes `check\email-04-v<k>.txt` from what was actually released, and copies the staff and tag-install sheets into `to-send\`. The email:
    - names the live machines, and any that aren't live, with the reason;
    - says where renter reports go, as stored in the app, or "not set yet";
@@ -410,9 +416,9 @@ The check-in carries observed counts only (scans, machines scanned, renter repor
 | `apply` refused (exit code 1): "the approved plan differs from the plan computed now" | Something changed since the plan. Run `plan` again, read it, then `apply` the new file |
 | `release` not finished (exit code 3) | Run it again: it resumes and never makes a second code |
 | A machine changed after approval (`release` ends "partly released", exit code 1) | It stays held. Send the go-live email for the rest, then `launch` a new version for it |
-| `plan` refuses an `--update` (exit code 1) | It names the fields a batch updates. Anything else on a page is changed by the customer, in the app (§5) |
-| The customer sends a corrected list | The check reads a list only the first time, so type the changes into ASSETS and MODELS. Then `onboard:check`, then `plan` and `apply` with the same `--update=<code>.<field>` for machines already drafted (§5), and review the model groups again. Edits already made are kept |
-| A change the customer asked for doesn't show in the new version ("0 machines changed") | It didn't land. A drafted machine keeps its old value without `--update`, and a batch never changes page text, photos or documents already there (§5) |
+| `plan` refuses an `--update` (exit code 1) | It names the fields a batch updates. Anything else on a page is changed by the customer in the app, or by Mulemark in the owner console on their instruction (§5) |
+| The customer sends a corrected list | The check reads a list only the first time, so type the changes into ASSETS and MODELS. Then `onboard:check`, then `plan` and `apply` with the same `--update=<code>.<field>` for machines already drafted (§5), and review the groups `apply` lists as changed. Edits already made are kept |
+| A change the customer asked for doesn't show in the new version ("0 machines changed") | It didn't land. A drafted machine keeps its old value without `--update`, and a batch never changes page text, photos or documents already there: those change in the app, or in the owner console on the customer's instruction (§5) |
 | Undo a batch's drafts | `abort "Co"` if `apply` is running, then `rollback "Co"` (it lists what it would remove and what it keeps), then `rollback "Co" --apply --approved-plan="check\rollback-plan.json"` |
 | Not sure where things stand | `status "Co"` |
 

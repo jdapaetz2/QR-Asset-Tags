@@ -144,7 +144,7 @@ async function prepare(ctx: CliContext, { runKitCheck, asOfPlan }: { runKitCheck
   const badUpdates = updateProblems(list(ctx, "update"));
   if (badUpdates.length) {
     throw new BatchRefusal(
-      `--update=${badUpdates.join(",")}: a batch updates only ${[...UPDATABLE_FIELDS].join(", ")}, as --update=<code>.<field>. Page text, photos and documents are changed in the app by the customer's Administrator (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §5).`
+      `--update=${badUpdates.join(",")}: a batch updates only ${[...UPDATABLE_FIELDS].join(", ")}, as --update=<code>.<field>. Page text, photos and documents are changed in the app by the customer's Administrator, or by Mulemark in the owner console on their instruction (docs/ONBOARDING_OPERATIONS_RUNBOOK.md §5).`
     );
   }
   if (runKitCheck) {
