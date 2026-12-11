@@ -25,6 +25,8 @@ export type LaunchGroup = {
   manual: string;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  /** Set when the group's review was carried from an earlier plan ("plan v1"); absent on older versions. */
+  reviewed_carried_from?: string | null;
 };
 
 /**

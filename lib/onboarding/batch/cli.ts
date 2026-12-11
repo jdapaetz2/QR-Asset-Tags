@@ -62,6 +62,7 @@ import {
 } from "./launch";
 import { convertCoverPhoto } from "./photos";
 import { buildPlan, UPDATABLE_FIELDS, updateProblems, type ContractManifest, type PackageFile, type Person } from "./plan";
+import { carrySummary, changesPhrase, reviewedIn, type GroupReview } from "./carry";
 import { machineChecks, pacificDay, reportHtml, type LedgerItem, type ReportInput } from "./report";
 import { loadOrgSnapshot } from "./snapshot";
 import { deriveStage, loadStageEvidence, statusLines, tagInstaller } from "./status";
@@ -524,6 +525,7 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
         ...(flag(ctx, "fail-after") ? { failAfter: Number(flag(ctx, "fail-after")) } : {}),
       });
       ctx.log(`batch v${result.version}: ${result.status} · ${Object.entries(result.counts).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+      for (const line of carrySummary(result.reviews)) ctx.log(line);
       const { items } = await ledger(ctx, p.planSha);
       const after = await loadOrgSnapshot(ctx.supabase, ctx.organizationId);
       const checks = machineChecks(p.plan, after, items);
@@ -532,19 +534,32 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       return result.status === "applied" ? 0 : 3;
     }
     case "review": {
-      const plan = readPlanFile(ctx);
+      const planFile = planFilePath(ctx);
+      const plan = JSON.parse(readFileSync(planFile, "utf8")) as BatchPlan;
       const sha = planHash(plan);
       const modelKey = flag(ctx, "model");
       if (!modelKey) {
-        // Which groups this plan's batch has a recorded review for (a new plan starts with none).
+        // Which groups this plan's batch has a review for: recorded on it, or carried from an earlier plan by apply
+        // when nothing in the group changed (carry.ts).
         const { items } = await ledger(ctx, sha);
         let done = 0;
+        let carried = 0;
         for (const m of plan.models) {
-          const r = items.get(m.item_key)?.result?.review as { reviewer?: string; at?: string } | undefined;
+          const result = items.get(m.item_key)?.result;
+          const r = result?.review as GroupReview | undefined;
+          const changed = result?.changed_since as { since: string; changes: string[] } | undefined;
           if (r) done += 1;
-          ctx.log(`${m.model_key}: ${m.asset_codes.length} machine${m.asset_codes.length === 1 ? "" : "s"} · manual ${m.manual.kind} · ${r ? `reviewed by ${r.reviewer ?? "?"} on ${pacificDay(r.at)}` : "not reviewed yet"}`);
+          if (r?.carried) carried += 1;
+          const state = r
+            ? `reviewed by ${r.reviewer ?? "?"} on ${pacificDay(r.at)}${r.carried ? ` (carried from ${reviewedIn(r)})` : ""}`
+            : changed
+              ? `not reviewed yet (${changesPhrase(changed.changes)} since ${changed.since})`
+              : "not reviewed yet";
+          ctx.log(`${m.model_key}: ${m.asset_codes.length} machine${m.asset_codes.length === 1 ? "" : "s"} · manual ${m.manual.kind} · ${state}`);
         }
-        ctx.log(`${done} of ${plan.models.length} groups reviewed for this plan (a new plan needs every group reviewed again).`);
+        ctx.log(
+          `${done} of ${plan.models.length} groups reviewed for this plan${carried ? ` (${carried} carried from an earlier plan)` : ""}. A new plan keeps the reviews of groups that didn't change.`
+        );
         ctx.log("Review one group with: review --model=<key>; record it with --approve --reviewer=\"Your Name\"");
         return 0;
       }
@@ -558,7 +573,7 @@ export async function runCommand(input: CliContext | StatusContext): Promise<num
       }
       const reviewer = flag(ctx, "reviewer");
       if (!reviewer) throw new BatchRefusal('--reviewer="Your Name" is required');
-      const out = await reviewModel(plan, sha, modelKey, reviewer, flag(ctx, "note"), { supabase: ctx.supabase });
+      const out = await reviewModel(plan, sha, modelKey, reviewer, flag(ctx, "note"), { supabase: ctx.supabase }, { planVersion: planFileVersion(planFile) });
       Object.assign(facts, { model: modelKey, reviewed: true, manual: out.state ?? "none" });
       if (out.revisionId) ctx.log(`${modelKey}: reviewed; manual ${out.state} (revision ${out.revisionId}). Run apply again to link its manual to the machines.`);
       else ctx.log(`${modelKey}: reviewed (no manual).`);

@@ -156,6 +156,9 @@ describe("the twelve stages", () => {
     const applied = { version: 1, status: "applied", open_items: 0, documents_waiting: 0, updated_at: T };
     expect(deriveStage(ev({ plan: PLAN, batch: applied, groups: { total: 10, reviewed: 3 } })).next).toMatch(/^Review the model groups \(3 of 10 done\)/);
     expect(deriveStage(ev({ plan: PLAN, batch: applied, groups: { total: 10, reviewed: 10 } })).next).toBe('Run report, check report.html, then launch --operator="Your Name".');
+    // Reviews carried from an earlier plan count as done, and the line says how many were carried.
+    expect(deriveStage(ev({ plan: PLAN, batch: applied, groups: { total: 10, reviewed: 8, carried: 8 } })).next).toMatch(/^Review the model groups \(8 of 10 done, 8 carried from an earlier plan\)/);
+    expect(deriveStage(ev({ plan: PLAN, batch: applied, groups: { total: 10, reviewed: 10, carried: 8 } })).next).toBe('Run report, check report.html, then launch --operator="Your Name".');
     const manuals = { ...applied, status: "partial", open_items: 4, documents_waiting: 4 };
     expect(deriveStage(ev({ plan: PLAN, batch: manuals, groups: { total: 10, reviewed: 9 } })).next).toMatch(/then apply again to link their manuals\.$/);
     expect(deriveStage(ev({ plan: PLAN, batch: manuals, groups: { total: 10, reviewed: 10 } }))).toMatchObject({ stage: 6, next: expect.stringMatching(/^Every group is reviewed: run apply again/) });
@@ -168,7 +171,7 @@ describe("the twelve stages", () => {
     expect(asked.next).toContain('"Fix the hitch pin note."');
     // E5B cold read: page content is the customer's Administrator's to edit in the app; facts go through the workbook.
     expect(asked.next).toContain("page content: their Administrator, in the app");
-    expect(asked.next).toContain("review the groups again");
+    expect(asked.next).toContain("review the groups that changed");
     // Once a new plan is written after the request, the stage follows that work and the request stays as a note.
     const request = version({ status: "changes_requested", status_changed_at: "2026-12-11T17:00:00.000Z", change_request: "Make the XP-2000 manual staff only." });
     const replanned = deriveStage(ev({ plan: { ...PLAN, version: 4, at: "2026-12-11T18:00:00.000Z" }, versions: [request] }));

@@ -111,6 +111,20 @@ describe("buildLaunchVersion", () => {
     ]);
   });
 
+  it("a group whose review was carried from an earlier plan says so, in the groups and the launch report", () => {
+    const p = plan([asset("00101")]);
+    const carried = done("model:bigtex.35sa", {
+      review: { reviewer: "Josh", at: "2026-12-04T10:00:00Z", plan_version: 1, batch_version: 1, carried: { at: "2026-12-09T18:00:00Z", from_batch_version: 1 } },
+    });
+    const draft = version(p, { ledger: [carried, done("asset:00101")] });
+    expect(draft.groups).toEqual([expect.objectContaining({ reviewed_by: "Josh", reviewed_carried_from: "plan v1" })]);
+    expect(draft.items.map((i) => i.code)).toEqual(["00101"]);
+    const html = launchReportHtml({ company: "Synthetic Rentals", target: "local", label: "v2-00000000", previousLabel: null, draft, diff: [], generatedAt: "2026-12-09T19:00:00Z", reviewUrl: null, consoleUrl: null });
+    expect(html).toContain("Josh, 2026-12-04 (carried from plan v1)");
+    // A review recorded on this plan says nothing more.
+    expect(version(p).groups).toEqual([expect.objectContaining({ reviewed_by: "Josh", reviewed_carried_from: null })]);
+  });
+
   it("warnings (the machine's and its model group's) make it ready with warnings, each once", () => {
     const p = plan(
       [asset("00101", { reasons: [reason({ message: "No photo." }), reason({ message: "No photo." })] })],

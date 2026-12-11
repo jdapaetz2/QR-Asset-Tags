@@ -87,7 +87,8 @@ export type StageEvidence = {
   preflight: { at: string; blockers: string[] } | null;
   plan: { version: number; sha256: string; at: string; machines: number; models: number } | null;
   batch: { version: number; status: string; open_items: number; documents_waiting: number; updated_at: string } | null;
-  groups: { total: number; reviewed: number } | null;
+  /** The newest plan's model groups: how many have a review, and how many of those were carried from an earlier plan. */
+  groups: { total: number; reviewed: number; carried?: number } | null;
   versions: VersionEvidence[];
   /** The newest tag files (tags\<label>\), with the tag order's typed dates. */
   tags: { label: string; dir: string; rows: number; ready: number; test: boolean; at: string } | null;
@@ -220,7 +221,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
   if (latest?.status === "changes_requested") {
     const asked = `The customer asked for changes to ${latest.label}${latest.change_request ? `: "${latest.change_request}"` : ""}`;
     if (!(e.plan && later(e.plan.at, latest.status_changed_at))) {
-      return out(5, latest.status_changed_at, "mulemark", `${asked}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups again; page content: their Administrator, in the app), then launch a new version.`);
+      return out(5, latest.status_changed_at, "mulemark", `${asked}. Make them as the runbook's §5 says (a fact from their list: the workbook, onboard:check, plan and apply, then review the groups that changed; page content: their Administrator, in the app), then launch a new version.`);
     }
     notes.push(`${asked}. In progress: once the new plan is applied and its groups reviewed, launch a new version.`);
   }
@@ -232,7 +233,7 @@ export function deriveStage(e: StageEvidence): StageStatus {
       const g = e.groups;
       const left = g ? g.total - g.reviewed : null;
       const next = left
-        ? `Review the model groups (${g!.reviewed} of ${g!.total} done): review --model=<key> --approve --reviewer="Your Name", then apply again${onlyManualsWait ? " to link their manuals" : ""}.`
+        ? `Review the model groups (${g!.reviewed} of ${g!.total} done${g!.carried ? `, ${g!.carried} carried from an earlier plan` : ""}): review --model=<key> --approve --reviewer="Your Name", then apply again${onlyManualsWait ? " to link their manuals" : ""}.`
         : onlyManualsWait
           ? "Every group is reviewed: run apply again to link the manuals, then report and launch."
           : 'Run report, check report.html, then launch --operator="Your Name".';
@@ -392,12 +393,16 @@ export async function loadStageEvidence(input: { batchDir: string; supabase: Sup
       evidence.batch = { version: row.version, status: row.status, open_items: row.counts?.open_items ?? 0, documents_waiting: row.counts?.documents_waiting_for_review ?? 0, updated_at: row.updated_at };
       const keys = plan.models.map((m) => m.item_key);
       const reviewed = new Set<string>();
+      const carried = new Set<string>();
       for (let from = 0; from < keys.length; from += 200) {
         const { data, error: e2 } = await supabase.from("onboarding_batch_items").select("item_key, result").eq("batch_id", row.id).eq("organization_id", organizationId).in("item_key", keys.slice(from, from + 200));
         if (e2) throw new Error(`reading the model groups failed (${e2.message})`);
-        for (const it of (data ?? []) as { item_key: string; result: { review?: unknown } | null }[]) if (it.result?.review) reviewed.add(it.item_key);
+        for (const it of (data ?? []) as { item_key: string; result: { review?: { carried?: unknown } } | null }[]) {
+          if (it.result?.review) reviewed.add(it.item_key);
+          if (it.result?.review?.carried) carried.add(it.item_key);
+        }
       }
-      evidence.groups = { total: keys.length, reviewed: reviewed.size };
+      evidence.groups = { total: keys.length, reviewed: reviewed.size, carried: carried.size };
     }
   }
 

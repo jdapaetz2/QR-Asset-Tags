@@ -168,6 +168,7 @@ export default async function OwnerLaunchPage({
               <li key={g.key}>
                 <span className="font-medium">{g.label}</span>: {g.count} {g.count === 1 ? "machine" : "machines"} ({g.codes_summary}), manual{" "}
                 {g.manual}, reviewed by {g.reviewed_by ?? "nobody yet"}
+                {g.reviewed_carried_from ? ` (carried from ${g.reviewed_carried_from})` : ""}
               </li>
             ))}
           </ul>

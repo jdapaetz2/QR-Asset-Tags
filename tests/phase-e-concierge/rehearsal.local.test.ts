@@ -564,7 +564,7 @@ describe("the messy concierge batch: 25 machines, every correction rehearsed", (
     expect((await stageAfter(m, company, "apply resumed")).stage).toBe(6);
   });
 
-  it("Day 2: the group review catches the wrong manual and the dead link; the corrected package is plan v2, reviewed again", async () => {
+  it("Day 2: the group review catches the wrong manual and the dead link; plan v2 keeps the 8 unchanged groups' reviews", async () => {
     const plan = readPlan(batchDir);
     // A person opens each group's manual. Stand-ins for what they see: a file that differs from the right model's (the
     // answer key's), and a link that can't open (.invalid never resolves). No tool compares or fetches these.
@@ -602,12 +602,31 @@ describe("the messy concierge batch: 25 machines, every correction rehearsed", (
     expect(plan2.models.some((g) => g.manual.kind === "link" && new URL(g.manual.url!).hostname.endsWith(".invalid"))).toBe(false);
     expect((await stageAfter(m, company, "plan v2")).stage).toBe(5);
 
-    await step(m, "apply v2", batchCli(["apply", company, `--root=${ROOT}`, `--approved-plan=${planFile(batchDir)}`]), [0, 3]);
+    const applied2 = await step(m, "apply v2", batchCli(["apply", company, `--root=${ROOT}`, `--approved-plan=${planFile(batchDir)}`]), [0, 3]);
     expect(await count(client, "select count(*)::int as n from public.assets where organization_id = $1", [org])).toBe(24);
-    // A group's review belongs to its plan version: plan v2's groups are reviewed again (a finding, not changed).
+    // A group's review carries forward when nothing in it changed (E5B finding 4, built after E5B; E5B reviewed all 10
+    // again): the 8 untouched groups keep plan v1's review, and only the 2 corrected groups are reviewed again.
+    const corrected = caught.map((c) => c.model_key);
+    const kept = plan2.models.length - corrected.length;
+    expect(applied2.out).toContain(`Carried ${kept} group reviews from plan v1 (nothing in those groups changed).`);
+    // The two corrected groups were never reviewed on plan v1 (their review caught the problem), so there is no review
+    // to carry: they are simply not reviewed yet. (A reviewed group that changed is "review again": carry.test.ts.)
+    const notYet = /Not reviewed yet: (.*)\./.exec(applied2.out)?.[1] ?? "";
+    expect(notYet.split(", ").sort()).toEqual([...corrected].sort());
+    expect(applied2.out).not.toContain("Review again:");
+    const listing = await step(m, "review v2 (list)", batchCli(["review", company, `--root=${ROOT}`]));
+    expect(listing.out).toContain(`${kept} of ${plan2.models.length} groups reviewed for this plan (${kept} carried from an earlier plan).`);
+    for (const key of corrected) expect(listing.out).toMatch(new RegExp(`^\\[onboard\\] ${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: .* · not reviewed yet\\r?$`, "m"));
+    expect((listing.out.match(/\(carried from plan v1\)/g) ?? []).length).toBe(kept);
+    const carriedStage = await stageAfter(m, company, "apply v2 (8 reviews carried)");
+    expect(carriedStage.stage).toBe(6);
+    expect(carriedStage.next).toContain(`${kept} of ${plan2.models.length} done, ${kept} carried from an earlier plan`);
+    // The carried groups' manuals are the same files in a new package: approved in the original reviewer's name, and
+    // linked on this same apply. Only the two corrected groups' manuals wait for their review.
+    expect(await count(client, "select count(*)::int as n from public.content_revisions where organization_id = $1 and review_status = 'approved' and review_note like 'Carried from plan v1%'", [org])).toBeGreaterThan(0);
     const again = Date.now();
-    for (const g of plan2.models) await step(m, `review v2 ${g.model_key}`, batchCli(["review", company, `--root=${ROOT}`, `--model=${g.model_key}`, "--approve", `--reviewer=${REVIEWER}`]));
-    m.review_v2 = { groups: plan2.models.length, ms: Date.now() - again };
+    for (const key of corrected) await step(m, `review v2 ${key}`, batchCli(["review", company, `--root=${ROOT}`, `--model=${key}`, "--approve", `--reviewer=${REVIEWER}`]));
+    m.review_v2 = { groups: plan2.models.length, carried: kept, reviewed_again: corrected.length, ms: Date.now() - again };
     await step(m, "apply v2 (manuals linked)", batchCli(["apply", company, `--root=${ROOT}`, `--approved-plan=${planFile(batchDir)}`]));
     await step(m, "report", batchCli(["report", company, `--root=${ROOT}`]));
     const s2 = await stageAfter(m, company, "report");

@@ -33,6 +33,7 @@ import { decodeRaster } from "@/scripts/lib/qr-raster-decode.mjs";
 import { codeSummary } from "@/scripts/phase-e/intake/codes.mjs";
 
 import { BatchRefusal } from "./apply";
+import { reviewedIn, type GroupReview } from "./carry";
 import { pacificDay, type LedgerItem, type MachineCheck } from "./report";
 import type { BatchPlan, PlannedModel, Reason } from "./types";
 
@@ -181,7 +182,7 @@ export function buildLaunchVersion(input: {
   for (const m of plan.models) {
     const mine = items.filter((i) => i.group_key === m.model_key);
     if (!mine.length) continue;
-    const review = ledger.get(m.item_key)?.result?.review as { reviewer?: string; at?: string } | undefined;
+    const review = ledger.get(m.item_key)?.result?.review as GroupReview | undefined;
     groups.push({
       key: m.model_key,
       label: [m.make, m.model].filter(Boolean).join(" ") || m.model_key,
@@ -193,6 +194,7 @@ export function buildLaunchVersion(input: {
       manual: m.manual.kind,
       reviewed_by: review?.reviewer ?? null,
       reviewed_at: review?.at ?? null,
+      reviewed_carried_from: review?.carried ? reviewedIn(review) : null,
     });
   }
 
@@ -296,7 +298,15 @@ export function launchReportHtml(input: LaunchReportInput): string {
     "<h2>Model groups</h2>",
     table(
       ["Group", "Machines", "Codes", "Manual", "Reviewed by"],
-      draft.groups.map((g) => row([g.label, g.count, g.codes_summary, g.manual, g.reviewed_by ? `${g.reviewed_by}${g.reviewed_at ? `, ${pacificDay(g.reviewed_at)}` : ""}` : "not reviewed"]))
+      draft.groups.map((g) =>
+        row([
+          g.label,
+          g.count,
+          g.codes_summary,
+          g.manual,
+          g.reviewed_by ? `${g.reviewed_by}${g.reviewed_at ? `, ${pacificDay(g.reviewed_at)}` : ""}${g.reviewed_carried_from ? ` (carried from ${g.reviewed_carried_from})` : ""}` : "not reviewed",
+        ])
+      )
     ),
     "<h2>Warnings for the whole version</h2>",
     draft.warnings.length ? `<ul>${draft.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>None.</p>",

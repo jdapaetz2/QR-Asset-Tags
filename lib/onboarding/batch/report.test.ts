@@ -71,6 +71,19 @@ describe("the batch report", () => {
     expect(after).toContain("Reviewed by Josh on 2026-12-04");
   });
 
+  it("says where a carried review came from, and what changed in a group that wasn't carried", () => {
+    const carried = {
+      item_key: "model:bigtex.35sa",
+      kind: "model",
+      status: "done",
+      last_error: null,
+      result: { review: { reviewer: "Josh", at: "2026-12-05T02:30:00Z", plan_version: 1, batch_version: 1, carried: { at: "2026-12-09T18:00:00Z", from_batch_version: 1 } } },
+    };
+    expect(html(new Map([[carried.item_key, carried]]))).toContain("Reviewed by Josh on 2026-12-04 (carried from plan v1)");
+    const changed = { ...carried, result: { changed_since: { since: "plan v1", changes: ["manual"] } } };
+    expect(html(new Map([[changed.item_key, changed]]))).toContain("<b>Not reviewed yet</b>: manual changed since plan v1 (run review)");
+  });
+
   it("names the plan's package version, no phase names, and the customer's waiting hours from the CALL SHEET", () => {
     const page = html(undefined, { packageVersion: 4, timeline: { dates: [], runs: [], wait_hours: 1.5 } });
     expect(page).toContain("package v4 ");

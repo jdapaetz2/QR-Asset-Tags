@@ -9,6 +9,7 @@
 import { codeSummary } from "@/scripts/phase-e/intake/codes.mjs";
 import { zonedDate } from "@/scripts/phase-e/intake/outputs.mjs";
 
+import { changesPhrase, reviewedIn } from "./carry";
 import type { OrgSnapshot } from "./snapshot";
 import { STATE_ORDER, type BatchPlan, type PlannedAsset, type PlannedModel, type Reason, type ReviewState } from "./types";
 
@@ -90,7 +91,8 @@ export function machineChecks(plan: BatchPlan, after: OrgSnapshot, items: Map<st
   return checks;
 }
 
-type GroupReview = { reviewer?: string; at?: string };
+/** A group's review as report.html reads it (carry.ts has the full shape). */
+type GroupReview = { reviewer?: string; at?: string; carried?: unknown; plan_version?: number | null; batch_version?: number };
 
 /** A date as the operator's calendar has it (Pacific Time, the kit's time zone). A value that isn't a date keeps its first 10 characters. */
 export function pacificDay(iso: string | null | undefined): string {
@@ -160,6 +162,14 @@ export function reportHtml(input: ReportInput): string {
     const machines = plan.assets.filter((a) => a.model_key === m.model_key);
     const first = machines.find((a) => ["create", "adopt"].includes(a.action));
     const review = reviewOf.get(m.model_key);
+    const changed = input.items?.get(m.item_key)?.result?.changed_since as { since: string; changes: string[] } | undefined;
+    const reviewNote = review
+      ? ` · Reviewed by ${esc(review.reviewer)} on ${esc(pacificDay(review.at))}${review.carried ? ` (carried from ${esc(reviewedIn(review))})` : ""}`
+      : changed
+        ? ` · <b>Not reviewed yet</b>: ${esc(changesPhrase(changed.changes))} since ${esc(changed.since)} (run review)`
+        : m.manual.kind !== "none"
+          ? " · <b>Not reviewed yet</b> (run review)"
+          : "";
     return `<section class="model">
 <h3>${esc([m.make, m.model, m.configuration].filter(Boolean).join(" ") || m.model_key)} <span class="state ${m.review_state}">${esc(STATE_LABEL[m.review_state])}</span></h3>
 <p>${machines.length} machine${machines.length === 1 ? "" : "s"}: ${esc(codeSummary(machines.map((a) => a.code)))}${first ? ` · Preview: ${link(first.target_id, first.code)}` : ""}</p>
@@ -169,7 +179,7 @@ export function reportHtml(input: ReportInput): string {
         : m.manual.kind === "link"
           ? `link to the maker's copy (<a href="${esc(m.manual.url)}">${esc(m.manual.url)}</a>)`
           : `the customer's file, ${m.manual.visibility === "public" ? "shown to renters" : "staff only"}`
-    }${review ? ` · Reviewed by ${esc(review.reviewer)} on ${esc(pacificDay(review.at))}` : m.manual.kind !== "none" ? " · <b>Not reviewed yet</b> (run review)" : ""}</p>
+    }${reviewNote}</p>
 ${reasonList(m.reasons, review)}
 <details><summary>Human review for this group</summary><ol>${CHECKLIST.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></details>
 </section>`;

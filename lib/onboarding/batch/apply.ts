@@ -8,6 +8,9 @@
  *
  * Re-running `apply` with the same plan resumes from the ledger. `abort` (status → aborted) stops a running apply at
  * the next chunk. `rollback` removes only the drafts this batch created that nobody has touched since.
+ *
+ * A model group's review is recorded on its ledger item with the group's fingerprint (carry.ts). Applying a new plan of
+ * the same intake batch carries a review forward when nothing in that group changed since.
  */
 import { randomUUID } from "node:crypto";
 
@@ -19,6 +22,7 @@ import { verifyClaimedObject } from "@/lib/storage/verify-object";
 import { approveRevision, storeRevision } from "@/scripts/lib/content-store.mjs";
 import { sha256 } from "@/scripts/lib/showcase-archive.mjs";
 
+import { decideCarry, groupFingerprint, type CarryOutcome, type EarlierReview, type GroupReview } from "./carry";
 import type { BatchPlan, PlannedAsset, PlannedDocument, PlannedModel } from "./types";
 
 export type CoverResult =
@@ -46,6 +50,8 @@ export type ApplyResult = {
   version: number;
   status: "applied" | "partial" | "aborted";
   counts: Record<string, number>;
+  /** Group reviews carried from an earlier version, the groups that changed since theirs, and those with none to carry (carry.ts). */
+  reviews: CarryOutcome;
 };
 
 export class BatchRefusal extends Error {
@@ -476,6 +482,102 @@ async function stepDocument(
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Carried reviews (carry.ts)
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function writeResult(deps: Pick<ApplyDeps, "supabase">, org: string, item: ItemRow, result: Record<string, unknown>) {
+  await must(
+    deps.supabase.from("onboarding_batch_items").update({ result, updated_at: new Date().toISOString() }).eq("id", item.id).eq("organization_id", org),
+    "recording the review"
+  );
+  item.result = result;
+}
+
+/**
+ * Give each group of this version that has no review yet its last review from an earlier version of the same intake
+ * batch, when nothing in the group changed since (carry.ts). A rolled-back version is never a source. Runs after the
+ * model steps, so a carried group's manual is approved in time to link on this same apply; the manual's approval
+ * names the original reviewer and says it was carried.
+ */
+async function carryReviews(plan: BatchPlan, batchId: string, items: Map<string, ItemRow>, deps: ApplyDeps): Promise<CarryOutcome> {
+  const { supabase } = deps;
+  const org = plan.organization.id;
+  const outcome: CarryOutcome = { carried: [], changed: [], unreviewed: [] };
+  const open = plan.models.filter((m) => {
+    const item = items.get(m.item_key);
+    return item?.status === "done" && !item.result?.review;
+  });
+  if (!open.length) return outcome;
+  const versions = (await must(
+    supabase.from("onboarding_batches").select("id, version, status").eq("organization_id", org).eq("intake_ref", plan.intake_ref).neq("id", batchId),
+    "reading earlier versions"
+  )) as { id: string; version: number; status: string }[] | null;
+  if (!versions?.length) return { ...outcome, unreviewed: open.map((m) => m.model_key) };
+  const versionOf = new Map(versions.map((v) => [v.id, v]));
+  const earlier = new Map<string, EarlierReview[]>();
+  const keys = open.map((m) => m.item_key);
+  for (let k = 0; k < keys.length; k += 200) {
+    for (let from = 0; ; from += 1000) {
+      const page = (await must(
+        supabase
+          .from("onboarding_batch_items")
+          .select("id, batch_id, item_key, result")
+          .eq("organization_id", org)
+          .in("batch_id", [...versionOf.keys()])
+          .in("item_key", keys.slice(k, k + 200))
+          .order("id")
+          .range(from, from + 999),
+        "reading earlier reviews"
+      )) as { batch_id: string; item_key: string; result: Record<string, unknown> | null }[] | null;
+      for (const row of page ?? []) {
+        const v = versionOf.get(row.batch_id);
+        if (!v || !row.result?.review) continue;
+        earlier.set(row.item_key, [...(earlier.get(row.item_key) ?? []), { batch_version: v.version, batch_status: v.status, review: row.result.review }]);
+      }
+      if (!page || page.length < 1000) break;
+    }
+  }
+  const codeOf = new Map(plan.assets.map((a) => [a.item_key, a.code]));
+  const at = (deps.now?.() ?? new Date()).toISOString();
+  for (const m of open) {
+    const item = items.get(m.item_key)!;
+    const decision = decideCarry(groupFingerprint(plan, m), earlier.get(m.item_key) ?? [], (key) => codeOf.get(key) ?? key, at);
+    if (decision.kind === "none") {
+      outcome.unreviewed.push(m.model_key);
+      continue;
+    }
+    if (decision.kind === "changed") {
+      outcome.changed.push({ model_key: m.model_key, since: decision.since, changes: decision.changes });
+      const changedSince = { since: decision.since, changes: decision.changes };
+      if (JSON.stringify(item.result?.changed_since ?? null) !== JSON.stringify(changedSince)) {
+        await writeResult(deps, org, item, { ...item.result, changed_since: changedSince });
+      }
+      continue;
+    }
+    // The same manual in a new package is a new revision row with the same file: approve it as the person did.
+    const revisionId = (item.result?.revision_id as string | undefined) ?? null;
+    if (revisionId) {
+      try {
+        await approveRevision(supabase, {
+          revisionId,
+          reviewer: decision.review.reviewer,
+          note: `Carried from ${decision.from} (reviewed by ${decision.review.reviewer} at ${decision.review.at}): nothing in this model group changed.`,
+        });
+      } catch (error) {
+        deps.log?.(`${m.model_key}: its review was not carried (${shortError(error)}); review it as usual`);
+        outcome.unreviewed.push(m.model_key);
+        continue;
+      }
+    }
+    const result: Record<string, unknown> = { ...item.result, review: decision.review };
+    delete result.changed_since;
+    await writeResult(deps, org, item, result);
+    outcome.carried.push({ model_key: m.model_key, from: decision.from });
+  }
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // apply
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -511,6 +613,7 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
   };
 
   let status: ApplyResult["status"] = "partial";
+  let reviews: CarryOutcome = { carried: [], changed: [], unreviewed: [] };
   try {
     const items = await ensureItems(plan, batchId, deps);
     const liveIds = await liveMachineIds(deps.supabase, org);
@@ -524,6 +627,15 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
         tick();
       });
     }
+
+    // Groups unchanged since their last review keep it (carry.ts), so their manuals link below on this same apply. A
+    // failure here stops nothing: those groups are reviewed as usual, and the next apply tries again.
+    try {
+      reviews = await carryReviews(plan, batchId, items, deps);
+    } catch (error) {
+      log(`carrying earlier reviews failed: ${shortError(error)} (review those groups as usual, or run apply again)`);
+    }
+    if (reviews.carried.length) counts.reviews_carried = reviews.carried.length;
 
     const assets = plan.assets.filter((a) => ["create", "adopt"].includes(a.action));
     for (let i = 0; i < assets.length; i += plan.policy.chunkSize) {
@@ -601,7 +713,7 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
       metadata_json: { version, status, ...counts },
     });
   }
-  return { batchId, version, status, counts };
+  return { batchId, version, status, counts, reviews };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -611,7 +723,8 @@ export async function applyPlan(plan: BatchPlan, planSha: string, deps: ApplyDep
 /**
  * Record that a person checked one model group (photo, page text, manual, return checklist, support contact) and
  * approve its manual when it has one. The review is recorded in the ledger even without a manual: the launch (E5A)
- * includes a machine only when its model group's review is recorded.
+ * includes a machine only when its model group's review is recorded. It stores the group's fingerprint, so a later
+ * plan in which nothing in the group changed keeps the review (carry.ts).
  */
 export async function reviewModel(
   plan: BatchPlan,
@@ -619,9 +732,12 @@ export async function reviewModel(
   modelKey: string,
   reviewer: string,
   note: string | null,
-  deps: Pick<ApplyDeps, "supabase">
+  deps: Pick<ApplyDeps, "supabase">,
+  opts: { planVersion?: number | null } = {}
 ): Promise<{ revisionId: string | null; state: string }> {
   const org = plan.organization.id;
+  const model = plan.models.find((m) => m.model_key === modelKey);
+  if (!model) throw new BatchRefusal(`no model group ${modelKey} in this plan`);
   const batch = await batchForPlan<{ id: string; version: number; status: string }>(deps.supabase, org, planSha, "id, version, status");
   if (!batch) throw new BatchRefusal("this plan has not been applied yet: run apply first");
   const item = await must(
@@ -640,12 +756,18 @@ export async function reviewModel(
   }
   const revisionId = (item.result?.revision_id as string | undefined) ?? null;
   const out = revisionId ? await approveRevision(deps.supabase, { revisionId, reviewer, note }) : { state: "no-manual" };
+  const review: GroupReview = {
+    reviewer,
+    note,
+    at: new Date().toISOString(),
+    fingerprint: groupFingerprint(plan, model),
+    plan_version: opts.planVersion ?? null,
+    batch_version: batch.version,
+  };
+  const result: Record<string, unknown> = { ...item.result, review };
+  delete result.changed_since;
   await must(
-    deps.supabase
-      .from("onboarding_batch_items")
-      .update({ result: { ...item.result, review: { reviewer, note, at: new Date().toISOString() } }, updated_at: new Date().toISOString() })
-      .eq("id", item.id)
-      .eq("organization_id", org),
+    deps.supabase.from("onboarding_batch_items").update({ result, updated_at: new Date().toISOString() }).eq("id", item.id).eq("organization_id", org),
     "recording the review"
   );
   return { revisionId, state: out.state };
